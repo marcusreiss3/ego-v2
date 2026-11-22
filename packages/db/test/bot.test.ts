@@ -57,6 +57,7 @@ describe('giro e linhagens', () => {
 
   it('2ª linhagem só no nível 10; secundária dá +1 no teto da especialidade', () => {
     const db = setup('isagi');
+    db.setAutoTree('u', false); // sem talentos de teto, para medir só o +1 da secundária
     db.grant('u', { coins: SPIN10_COST * 3 }, 'teste');
     for (let i = 0; i < 3; i++) db.spin('u', 10);
     const other = Object.keys(db.getCharacter('u')!.owned).find((id) => id !== 'isagi')!;
@@ -114,6 +115,61 @@ describe('ranking e configurações', () => {
     expect(db.ranking('gols')[0]).toMatchObject({ discordId: 'a', value: 1 });
     db.setSetting('x', '1');
     expect(db.getSetting('x')).toBe('1');
+    db.close();
+  });
+});
+
+describe('árvore e montagem', () => {
+  it('ficha nova já tem a 1ª técnica; compra na mão desliga o automático', async () => {
+    const { findNode, techPointsFree, getLineage: gl } = await import('@ego/content');
+    const db = setup('bachira');
+    const c0 = db.getCharacter('u')!;
+    expect(c0.loadout.length).toBe(1);
+    expect(c0.tree.length).toBe(1);
+    db.grantXp('u', 1200);
+    db.setAutoTree('u', false);
+    const c1 = db.getCharacter('u')!;
+    const node = gl('bachira')!.tree.find((n) => !c1.tree.includes(n.id) && (!n.requires || c1.tree.includes(n.requires)) && n.type !== 'despertar' && n.cost <= techPointsFree(c1));
+    if (node) {
+      const r = db.buyNode('u', node.id);
+      expect(r.ok).toBe(true);
+      expect(db.getCharacter('u')!.tree).toContain(node.id);
+      expect(findNode(node.id)).not.toBeNull();
+    }
+    expect(db.buyNode('u', 'nao-existe').ok).toBe(false);
+    db.close();
+  });
+
+  it('nó com requisito e Despertar antes do 20 são recusados', () => {
+    const db = setup('isagi');
+    db.setAutoTree('u', false);
+    const c = db.getCharacter('u')!;
+    const evo = c.tree[0].replace('#n', '#e2');
+    expect(db.buyNode('u', evo).ok).toBe(false);
+    expect(db.buyNode('u', 'isagi.despertar#n').ok).toBe(false);
+    db.close();
+  });
+
+  it('montagem respeita espaços e técnicas liberadas; refazer devolve os pontos', () => {
+    const db = setup('isagi');
+    const c = db.getCharacter('u')!;
+    expect(db.setLoadout('u', ['sae.x']).ok).toBe(false);
+    expect(db.setLoadout('u', [c.loadout[0], c.loadout[0]]).ok).toBe(false);
+    expect(db.setLoadout('u', []).ok).toBe(true);
+    expect(db.resetTree('u').ok).toBe(true);
+    expect(db.getCharacter('u')!.tree.length).toBe(0);
+    db.close();
+  });
+
+  it('login do site: token de uso único vira sessão', () => {
+    const db = setup();
+    const t = db.createLoginToken('u');
+    const s = db.consumeLoginToken(t);
+    expect(s?.discordId).toBe('u');
+    expect(db.consumeLoginToken(t)).toBeNull();
+    expect(db.sessionUser(s!.session)).toBe('u');
+    db.deleteSession(s!.session);
+    expect(db.sessionUser(s!.session)).toBeNull();
     db.close();
   });
 });

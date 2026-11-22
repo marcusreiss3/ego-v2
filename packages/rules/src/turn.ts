@@ -184,7 +184,8 @@ function payTech(p: PlayerState, def: TechDef, slot: TechSlot, s: MatchState): v
     p.fluxo = 0;
     p.awakenedHalf = s.half;
   } else p.folego -= def.cost;
-  p.cooldowns[def.id] = def.cooldown + 1; // +1 porque o início do próximo turno já desconta
+  // +1 porque o início do próximo turno já desconta; talento de recarga tira até ficar em 1
+  p.cooldowns[def.id] = (def.cooldown > 0 ? Math.max(1, def.cooldown - (p.gearFx?.cdReduce ?? 0)) : def.cooldown) + 1;
   if (p.copied === def.id) {
     p.copied = null;
   }

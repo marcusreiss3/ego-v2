@@ -23,7 +23,7 @@ import {
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, openDb, type CharacterRow, type Grant } from "@ego/db";
+import { dayKey, openDb, talentFx, type CharacterRow, type Grant } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
   applyTurn,
@@ -44,6 +44,7 @@ import {
   type TurnInput,
 } from "@ego/rules";
 import { eventsMs } from "../client/timing";
+import { handleSite, rememberPublicUrl } from "./site";
 
 const PORT = Number(process.env.ACTIVITY_PORT ?? 5173);
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID;
@@ -311,7 +312,8 @@ function applyCharacter(p: PlayerState, c: Conn) {
   p.techs = { ...ch.techs };
   p.variants = { ...ch.variants };
   p.gear = { ...g.gear };
-  p.gearFx = { folegoRegen: g.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, uniques: [...g.uniques] };
+  const tal = talentFx(ch);
+  p.gearFx = { folegoRegen: g.folegoRegen + tal.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, cdReduce: tal.cdReduce, uniques: [...g.uniques] };
   p.buffs = gearBuffs(p);
   if (g.uniques.includes("fluxo_inicial")) p.fluxo = Math.max(p.fluxo, 25);
   if (main) {
@@ -454,7 +456,11 @@ const vite = await createVite({
   server: { middlewareMode: true, hmr: false, allowedHosts: true },
 });
 
+const publicUrl = { url: "" };
+
 httpServer.on("request", async (req, res) => {
+  rememberPublicUrl(req, repo, publicUrl);
+  if (await handleSite(req, res, repo, devLoginAllowed)) return;
   if (req.method === "POST" && req.url === "/api/token") {
     try {
       const { code } = await readJson(req);

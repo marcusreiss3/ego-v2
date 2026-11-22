@@ -2,6 +2,7 @@
 // Usa o SQLite embutido do Node (node:sqlite), sem dependência nativa. A interface `Repo` é o que o resto
 // do projeto usa — trocar por Postgres no lançamento é reimplementar estas funções.
 
+import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -29,6 +30,14 @@ import {
   SPIN10_COST,
   dailyMissions,
   rollLineage as rollLineageGiro,
+  autoBuy,
+  buyProblem,
+  fillLoadout,
+  loadoutProblem,
+  nodesForTechs,
+  talentBonuses,
+  techsFromTree,
+  treeResetCost,
   type Area,
   type LineageDef,
   type MissionStat,
@@ -70,6 +79,10 @@ export interface CharacterRow {
   materials: Partial<Record<MaterialId, number>>;
   /** Gasta pontos sozinho ao subir de nível (desliga quando o jogador distribui na mão). */
   autoAttrs: boolean;
+  /** Nós da árvore comprados (técnicas, evoluções, talentos, Despertar). */
+  tree: string[];
+  /** Compra nós sozinho ao subir de nível (desliga quando o jogador compra na mão). */
+  autoTree: boolean;
   /** Linhagens que o jogador tem (cópias; acima de 1 vira Ressonância). */
   owned: Record<string, number>;
   /** Missões do dia: contadores, missões resgatadas e check-in. */
@@ -130,6 +143,16 @@ const MIGRATIONS = [
      reason TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS login_token (
+     token TEXT PRIMARY KEY,
+     discord_id TEXT NOT NULL,
+     expires INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS site_session (
+     id TEXT PRIMARY KEY,
+     discord_id TEXT NOT NULL,
+     expires INTEGER NOT NULL
+   )`,
   `CREATE TABLE IF NOT EXISTS setting (
      key TEXT PRIMARY KEY,
      value TEXT NOT NULL
@@ -157,6 +180,9 @@ function normalize(c: CharacterRow): CharacterRow {
   c.equipped ??= {};
   c.materials ??= {};
   c.autoAttrs ??= true;
+  c.autoTree ??= true;
+  // fichas antigas: técnicas vinham sem árvore → vira nós comprados
+  c.tree ??= nodesForTechs(c.techs ?? {});
   c.owned ??= Object.fromEntries(c.lineages.map((id) => [id, 1]));
   c.missions ??= { day: dayKey(), stats: {}, claimed: [], checkin: false };
   if (c.missions.day !== dayKey()) c.missions = { day: dayKey(), stats: {}, claimed: [], checkin: false };
@@ -164,14 +190,28 @@ function normalize(c: CharacterRow): CharacterRow {
 }
 
 /** Tetos de atributo: da linhagem principal, +1 na especialidade de cada secundária (máximo 20). */
-export function capsOf(c: Pick<CharacterRow, 'lineages'>): Attrs {
+export function capsOf(c: Pick<CharacterRow, 'lineages'> & { tree?: string[] }): Attrs {
   const main = getLineage(c.lineages[0]);
   const caps = { ...(main?.caps ?? { finalizacao: 10, passe: 10, drible: 10, velocidade: 10, defesa: 10, fisico: 10, reflexo: 10 }) };
   for (const id of c.lineages.slice(1)) {
     const l = getLineage(id);
     if (l) caps[l.specialty] = Math.min(20, caps[l.specialty] + 1);
   }
+  if (c.tree) for (const [k, v] of Object.entries(talentBonuses({ tree: c.tree, lineages: c.lineages }).caps) as [AttrKey, number][]) caps[k] = Math.min(20, caps[k] + v);
   return caps;
+}
+
+/** Talentos que valem na partida (fôlego por turno e recarga menor). */
+export function talentFx(c: Pick<CharacterRow, 'tree' | 'lineages'>): { folegoRegen: number; cdReduce: number } {
+  const b = talentBonuses(c);
+  return { folegoRegen: b.folegoRegen, cdReduce: b.cdReduce };
+}
+
+/** Recalcula técnicas e montagem a partir da árvore (e compra sozinho se o automático estiver ligado). */
+export function refreshTree(c: CharacterRow): void {
+  if (c.autoTree) autoBuy(c);
+  c.techs = techsFromTree(c.tree);
+  c.loadout = fillLoadout(c, c.loadout ?? []);
 }
 
 /** Espaços de linhagem pelo nível (1ª no 1, 2ª no 10, 3ª no 30). */
@@ -238,6 +278,20 @@ export interface Repo {
   lastDropId(): number;
   deleteCharacter(discordId: string): void;
   setArea(discordId: string, area: Area): ForgeResult;
+  /** Compra um nó da árvore (desliga a compra automática). */
+  buyNode(discordId: string, nodeId: string): ForgeResult;
+  /** Devolve todos os pontos de técnica (grátis até o nível 10). */
+  resetTree(discordId: string): ForgeResult;
+  setAutoTree(discordId: string, on: boolean): ForgeResult;
+  /** Escolhe as técnicas da partida (até N ativas + 1 Despertar). */
+  setLoadout(discordId: string, ids: string[]): ForgeResult;
+  /** Link de login do site (uso único, 10 minutos). */
+  createLoginToken(discordId: string): string;
+  /** Troca o token por uma sessão (7 dias). */
+  consumeLoginToken(token: string): { session: string; discordId: string } | null;
+  createSession(discordId: string): string;
+  sessionUser(session: string): string | null;
+  deleteSession(session: string): void;
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   close(): void;
 }
@@ -277,14 +331,14 @@ export function autoSpend(c: CharacterRow): void {
   }
 }
 
-/** Monta a montagem de técnicas pelo nível (temporário até existir a árvore no site). */
+/** Técnicas e montagem a partir da árvore (nome antigo mantido para quem já chamava). */
 export function autoLoadout(c: CharacterRow): void {
-  const ids = c.lineages.flatMap((id) => getLineage(id)?.techniques ?? []);
-  const actives = ids.filter((t) => t.kind !== 'despertar').slice(0, activeSlotsAt(c.level)).map((t) => t.id);
-  const aw = c.level >= AWAKENING_LEVEL ? ids.find((t) => t.kind === 'despertar')?.id : undefined;
-  c.loadout = aw ? [...actives, aw] : actives;
-  for (const id of c.loadout) if (c.techs[id] === undefined) c.techs[id] = 0;
+  c.tree ??= [];
+  c.autoTree ??= true;
+  refreshTree(c);
 }
+void activeSlotsAt;
+void AWAKENING_LEVEL;
 
 export function openDb(file: string): Repo {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -372,6 +426,8 @@ export function openDb(file: string): Repo {
         equipped: {},
         materials: {},
         autoAttrs: true,
+        tree: [],
+        autoTree: true,
         owned: { [lin.id]: 1 },
         missions: { day: dayKey(now), stats: {}, claimed: [], checkin: false },
         createdAt: now,
@@ -701,6 +757,81 @@ export function openDb(file: string): Repo {
       c.area = area;
       repo.saveCharacter(c);
       return { ok: true, item: null, character: c };
+    },
+
+    buyNode(discordId, nodeId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const prob = buyProblem(c, nodeId);
+      if (prob) return { ok: false, error: prob };
+      c.tree.push(nodeId);
+      c.autoTree = false;
+      refreshTree(c);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    resetTree(discordId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const cost = treeResetCost(c.level);
+      if (c.coins < cost) return { ok: false, error: `Refazer a árvore custa ${cost} moedas` };
+      if (cost) addCoins(c, -cost, 'refazer árvore');
+      c.tree = [];
+      c.loadout = [];
+      c.autoTree = false;
+      refreshTree(c);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    setAutoTree(discordId, on) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      c.autoTree = on;
+      refreshTree(c);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    setLoadout(discordId, ids) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const prob = loadoutProblem(c, ids);
+      if (prob) return { ok: false, error: prob };
+      c.loadout = [...ids];
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    createLoginToken(discordId) {
+      const token = randomBytes(24).toString('base64url');
+      db.prepare('DELETE FROM login_token WHERE expires < ?').run(Date.now());
+      db.prepare('INSERT INTO login_token (token, discord_id, expires) VALUES (?, ?, ?)').run(token, discordId, Date.now() + 10 * 60_000);
+      return token;
+    },
+
+    consumeLoginToken(token) {
+      const r = db.prepare('SELECT discord_id AS id, expires FROM login_token WHERE token = ?').get(token) as { id: string; expires: number } | undefined;
+      db.prepare('DELETE FROM login_token WHERE token = ?').run(token);
+      if (!r || r.expires < Date.now()) return null;
+      return { session: repo.createSession(r.id), discordId: r.id };
+    },
+
+    createSession(discordId) {
+      const id = randomBytes(32).toString('base64url');
+      db.prepare('DELETE FROM site_session WHERE expires < ?').run(Date.now());
+      db.prepare('INSERT INTO site_session (id, discord_id, expires) VALUES (?, ?, ?)').run(id, discordId, Date.now() + 7 * 86_400_000);
+      return id;
+    },
+
+    sessionUser(session) {
+      const r = db.prepare('SELECT discord_id AS id, expires FROM site_session WHERE id = ?').get(session) as { id: string; expires: number } | undefined;
+      return r && r.expires > Date.now() ? r.id : null;
+    },
+
+    deleteSession(session) {
+      db.prepare('DELETE FROM site_session WHERE id = ?').run(session);
     },
 
     close() {

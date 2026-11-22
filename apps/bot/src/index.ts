@@ -21,6 +21,7 @@ import {
 import { openDb, type Repo } from "@ego/db";
 import {
   ApplicationCommandOptionType,
+  ButtonBuilder,
   Client,
   Events,
   GatewayIntentBits,
@@ -49,7 +50,7 @@ import {
   type RankKind,
   type Who,
 } from "./screens";
-import { BAD, BRAND, OK, RARITY_COLOR, card, e, edit, loadEmojis, notice, text, view } from "./ui";
+import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
@@ -74,6 +75,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     options: [{ name: "tipo", description: "O que contar", type: ApplicationCommandOptionType.String, choices: [{ name: "Nível", value: "nivel" }, { name: "Vitórias", value: "vitorias" }, { name: "Gols", value: "gols" }] }],
   },
   { name: "jogar", description: "Abre a Activity do EGO" },
+  { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
   {
     name: "admin",
     description: "Ferramentas da staff",
@@ -196,6 +198,17 @@ async function onCommand(i: ChatInputCommandInteraction) {
     }
     case "jogar":
       return i.launchActivity();
+    case "site": {
+      if (!needChar(i)) return;
+      const base = repo.getSetting("public_url") ?? "http://localhost:5173";
+      const link = `${base}/site/entrar?t=${repo.createLoginToken(uid)}`;
+      const linkBtn = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel("Abrir o portal");
+      const em = emo("bola");
+      if (em) linkBtn.setEmoji(em);
+      const warn = base.includes("localhost") ? "\n-# Endereço público ainda desconhecido (só abre neste PC). Abra a Activity uma vez pelo Discord e peça o link de novo." : "";
+      const md = `## ${e("check-in")} Portal do EGO\nÁrvore de habilidades, montagem, atributos, linhagens e mochila.\n-# Link só seu, vale 10 minutos e uma vez. Não compartilhe.${warn}`;
+      return i.reply(view(card(BRAND, [section(md, emojiUrl("check-in")), row(linkBtn)]), { ephemeral: true }));
+    }
     case "admin":
       return onAdmin(i);
   }

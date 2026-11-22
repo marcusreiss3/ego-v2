@@ -91,6 +91,8 @@ export interface GearFx {
   fluxoGanho?: number;
   /** Soma no custo da corrida. */
   sprintCusto?: number;
+  /** Recarga a menos nas técnicas (talento da árvore, mínimo 1). */
+  cdReduce?: number;
   /** Efeitos únicos de itens lendários. */
   uniques?: string[];
 }

@@ -104,7 +104,7 @@ export function triggerReaction(ctx: Ctx, p: PlayerState, trigger: Trigger): Rea
   const techId = p.armed;
   p.armed = null;
   p.armedCost = 0;
-  p.cooldowns[techId] = def.cooldown;
+  p.cooldowns[techId] = def.cooldown > 0 ? Math.max(1, def.cooldown - (p.gearFx?.cdReduce ?? 0)) : def.cooldown;
   ctx.ev.push({ t: 'tech', id: p.id, tech: techId, awakening: false });
   const mods: Mod[] = [];
   let adv: Adv = 0;

@@ -116,6 +116,16 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - `apps/bot/scripts/check-screens.ts` monta todas as telas e confere os limites do Discord (componentes e texto) sem enviar nada.
 - Verificado: 190 testes (165 + 25 do banco), typecheck limpo, 12 telas dentro dos limites, bot online com 68 emojis e comandos registrados.
 
+## Fase 10 — Site ✅ (sem loja e passe)
+- **Onde**: no mesmo servidor da Activity, em `/site/` (local: `http://localhost:5173/site/`; pelo túnel: `https://<túnel>/site/`).
+- **Login**: comando `/site` no Discord manda um link pessoal (uso único, 10 minutos) → sessão em cookie (7 dias, HttpOnly, SameSite=Lax, Secure pelo túnel). Teste local: `/site/dev?nome=Fulano[&aba=arvore]` (só com `ACTIVITY_DEV_LOGIN=1` e direto em localhost). O servidor guarda o endereço público do túnel quando recebe acesso por ele, e o bot usa esse endereço no link.
+- **Abas**: Perfil (nível, moedas, área, pontos de técnica, últimas partidas, atributos com barra até o teto, +1/+5, automático, redistribuir) · **Árvore** (colunas por técnica com evoluções ligadas, Despertar, talentos, passivas; nó comprado/disponível/trancado; painel com descrição, "o que a evolução muda" e "Efeitos e regras" geradas dos dados; comprar; compra automática; refazer) · Montagem (espaços por nível + Despertar, escolher e salvar) · Linhagens (espaços, coleção, principal/secundárias, atalho para a árvore) · Mochila (equipados, materiais, itens; equipar, aprimorar, reforjar, desmontar com confirmação).
+- **Árvore de verdade**: pontos de técnica = nível + 2; técnica 3, evolução 2, talento 1, Despertar 5 (nível 20). A compra automática (ligada por padrão) mantém quem não abre o site evoluindo; comprar na mão desliga. Talentos valem: teto +1, fôlego por turno, recarga −1 (mínimo 1). Fichas antigas viram nós comprados sozinhas.
+- **Segurança**: o servidor revalida tudo (compra, montagem, atributos, forja); ações só com o cabeçalho `X-EGO: 1` (bloqueia formulário de outro site); sessão e token aleatórios de 32/24 bytes.
+- Capturas: `docs/screens/site-perfil.png`, `site-arvore.png`, `site-montagem.png`, `site-mochila.png`.
+- Verificado: 194 testes (165 + 29 do banco), typecheck limpo, API testada de ponta a ponta (login, refazer árvore, comprar nó, pedido sem cabeçalho recusado), site respondendo pelo túnel.
+- Fica para depois: loja e passe (moeda premium/compras), XP e nível de linhagem, variantes A/B, cosméticos.
+
 ## Resumo da madrugada
 Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 159 testes passando, typecheck limpo.
 
@@ -153,5 +163,8 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 - **Giro** custa 500 moedas (10× por 4.500); repetida vira Ressonância (guardada, ainda sem efeito).
 - **Trocar linhagem** devolve os pontos de atributo de graça (os tetos mudam); se o automático estiver ligado, redistribui na hora.
 - **Missões**: 3 por dia sorteadas de um grupo de 10 (fixas por jogador e dia), mais check-in (50 moedas + 2 fragmentos).
+- **Login do site pelo bot** (link pessoal) em vez de OAuth com redirecionamento: o endereço do túnel muda a cada reinício e o OAuth exigiria cadastrar o endereço novo no portal toda vez.
+- **Pontos de técnica = nível + 2**: com 1 por nível, a 1ª técnica (3 pontos) só sairia no nível 3; o plano libera 1 espaço de ativa no nível 1.
+- **Talento "fôlego"** dá +1 de fôlego por turno a cada 10 do valor do talento.
 - **Comandos de servidor** em vez de globais (aparecem na hora e não mexem no `launch` da Activity). O `DISCORD_GUILD_ID` antigo do `.env` aponta para um servidor onde o bot não está, então o bot registra em todos os servidores em que estiver.
 
