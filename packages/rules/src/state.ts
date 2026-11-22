@@ -1,0 +1,171 @@
+import { DICE_BY_RARITY, getMode, MOVE_BY_SPEED, STAMINA, type ModeConfig } from '@ego/content';
+import { cheb, getPlayer, midY, ownGoalX, otherTeam } from './grid';
+import { rngFrom, seedFrom, type Rng } from './rng';
+import type { Cell, MatchSetup, MatchState, PlayerState, PlayerStats, Status, StatusId, Team } from './types';
+
+export const modeOf = (s: MatchState): ModeConfig => getMode(s.setup.mode);
+export const rngOf = (s: MatchState): Rng => rngFrom(s.rng);
+
+export function emptyStats(): PlayerStats {
+  return { goals: 0, assists: 0, shots: 0, passes: 0, passesOk: 0, dribbles: 0, dribblesOk: 0, tackles: 0, tacklesOk: 0, interceptions: 0, saves: 0, turns: 0 };
+}
+
+export function createMatch(setup: MatchSetup): MatchState {
+  const m = getMode(setup.mode);
+  const players: PlayerState[] = setup.players.map((p) => ({
+    ...p,
+    pos: { x: 0, y: 0 },
+    folego: STAMINA.max,
+    fluxo: 0,
+    statuses: [],
+    profile: { ...DICE_BY_RARITY[p.rarity] },
+    cooldowns: {},
+    armed: null,
+    awakenedHalf: 0,
+    keeperGuess: null,
+    oncePerMatch: {},
+    flags: {},
+    stats: emptyStats(),
+  }));
+  const s: MatchState = {
+    setup,
+    players,
+    ball: { holder: null, pos: { x: Math.floor(m.width / 2), y: midY(m) } },
+    score: { A: 0, B: 0 },
+    half: 1,
+    teamTurns: { A: 0, B: 0 },
+    turn: 0,
+    actor: '',
+    nextTeam: 'A',
+    nextIdx: { A: 0, B: 0 },
+    focusNext: { A: true, B: true },
+    kickoffTeam: 'A',
+    lastPass: null,
+    lastTouch: null,
+    finished: false,
+    winner: null,
+    rng: { s: seedFrom(setup.seed) },
+  };
+  kickoff(s, 'A');
+  return s;
+}
+
+const mirror = (c: Cell, m: ModeConfig): Cell => ({ x: m.width - 1 - c.x, y: c.y });
+
+/** Recoloca todos na formação de saída com a posse de `team`. */
+export function kickoff(s: MatchState, team: Team): void {
+  const m = modeOf(s);
+  for (const p of s.players) {
+    p.statuses = p.statuses.filter((st) => st.id === 'em_fluxo');
+    if (p.keeper) {
+      p.pos = { x: ownGoalX(p.team, m), y: midY(m) };
+      continue;
+    }
+    const slot = p.id.slice(1);
+    const f = m.formation.find((x) => x.slot === slot) ?? m.formation[0];
+    const base = p.team === team && f.kickoff ? f.kickoff : f.pos;
+    p.pos = p.team === 'A' ? { ...base } : mirror(base, m);
+  }
+  const starter = s.players.find((p) => p.team === team && !p.keeper && p.id.endsWith('1')) ?? s.players.find((p) => p.team === team && !p.keeper)!;
+  s.ball = { holder: starter.id, pos: { ...starter.pos } };
+  s.kickoffTeam = team;
+  s.nextTeam = team;
+  s.nextIdx = { A: 1 % m.outfield, B: 1 % m.outfield };
+  s.focusNext = { A: true, B: true };
+  s.lastPass = null;
+  s.lastTouch = starter.id;
+  advanceActor(s);
+}
+
+// ---------- estados ----------
+
+export const hasStatus = (p: PlayerState, id: StatusId) => p.statuses.some((s) => s.id === id);
+export const getStatus = (p: PlayerState, id: StatusId) => p.statuses.find((s) => s.id === id);
+
+export function addStatus(p: PlayerState, id: StatusId, turns = 0, uses = 0, by?: string): void {
+  p.statuses = p.statuses.filter((s) => s.id !== id);
+  p.statuses.push({ id, turns, uses, by } as Status);
+}
+
+export function removeStatus(p: PlayerState, id: StatusId): void {
+  p.statuses = p.statuses.filter((s) => s.id !== id);
+}
+
+/** Não pode reagir (interceptar, bloquear, disputar). */
+export function cannotReact(p: PlayerState): boolean {
+  return hasStatus(p, 'caido') || hasStatus(p, 'fora_posicao');
+}
+
+export function isTired(p: PlayerState): boolean {
+  return p.folego < STAMINA.tiredBelow;
+}
+
+/** Marcado só vale enquanto o marcador estiver colado e de pé. */
+export function markedBy(s: MatchState, p: PlayerState): PlayerState | null {
+  const st = getStatus(p, 'marcado');
+  if (!st?.by) return null;
+  const m = s.players.find((x) => x.id === st.by);
+  if (!m || hasStatus(m, 'caido') || cheb(m.pos, p.pos) > 1) return null;
+  return m;
+}
+
+// ---------- movimento ----------
+
+export function baseMoveRange(p: PlayerState): number {
+  const v = p.attrs.velocidade;
+  for (const [min, cells] of MOVE_BY_SPEED) if (v >= min) return cells;
+  return 2;
+}
+
+// ---------- ordem dos turnos ----------
+
+/** Jogadores que entram no rodízio do time (goleiro só se for humano). */
+function rotation(s: MatchState, team: Team): PlayerState[] {
+  return s.players.filter((p) => p.team === team && (!p.keeper || p.human));
+}
+
+/**
+ * Próximo a agir: goleiro (bot) com a bola age na hora; senão os times alternam e, dentro do time,
+ * alternam turno de foco (portador / quem está mais perto da bola) e turno de rodízio.
+ */
+export function advanceActor(s: MatchState): void {
+  const holder = s.ball.holder ? getPlayer(s, s.ball.holder) : null;
+  if (holder?.keeper && !holder.human) {
+    s.actor = holder.id;
+    s.nextTeam = otherTeam(holder.team);
+    return;
+  }
+  for (let guard = 0; guard < 6; guard++) {
+    const team = s.nextTeam;
+    s.nextTeam = otherTeam(team);
+    const list = rotation(s, team);
+    const ready = list.filter((p) => !hasStatus(p, 'caido'));
+    // caído perde exatamente um turno do próprio time
+    for (const p of list) {
+      const c = getStatus(p, 'caido');
+      if (c) {
+        c.turns -= 1;
+        if (c.turns <= 0) removeStatus(p, 'caido');
+      }
+    }
+    if (!ready.length) continue;
+    if (s.focusNext[team]) {
+      s.focusNext[team] = false;
+      const focus = holder && holder.team === team
+        ? ready.find((p) => p.id === holder.id)
+        : [...ready].filter((p) => !p.keeper).sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos))[0];
+      if (focus) { s.actor = focus.id; return; }
+    }
+    s.focusNext[team] = true;
+    const m = modeOf(s);
+    const slots = [...m.formation.map((f) => team + f.slot), team + 'G'];
+    for (let i = 0; i < slots.length; i++) {
+      const idx = s.nextIdx[team] % slots.length;
+      s.nextIdx[team] = (idx + 1) % slots.length;
+      const p = ready.find((x) => x.id === slots[idx]);
+      if (p) { s.actor = p.id; return; }
+    }
+  }
+  // todo mundo caído dos dois lados: passa para o primeiro de pé
+  s.actor = s.players.find((p) => !p.keeper)!.id;
+}

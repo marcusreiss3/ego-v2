@@ -1,2 +1,12 @@
-// Motor v2 (docs/PLANO.md seções 3–7). Preenchido nas fases 1–4.
-export {};
+// Motor v2 (docs/PLANO.md seções 3–7).
+export * from './types';
+export * from './rng';
+export * from './dice';
+export * from './grid';
+export * from './state';
+export * from './modifiers';
+export * from './actions';
+export * from './turn';
+export * from './chances';
+export * from './bots';
+export * from './ai';
