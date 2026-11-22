@@ -40,7 +40,8 @@ export interface Ctx {
 // ---------- utilidades ----------
 
 export function gainFlow(ctx: Ctx, p: PlayerState, amount: number): void {
-  p.fluxo = Math.min(FLOW.max, p.fluxo + Math.round(amount * ctx.m.flowGain));
+  const gear = 1 + (p.gearFx?.fluxoGanho ?? 0) / 100;
+  p.fluxo = Math.min(FLOW.max, p.fluxo + Math.round(amount * ctx.m.flowGain * gear));
 }
 
 export function giveBall(ctx: Ctx, to: PlayerState | null, pos: Cell): void {

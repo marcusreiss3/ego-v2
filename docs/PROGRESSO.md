@@ -73,6 +73,29 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Verificado: 9 testes do banco; partida completa via cliente automático gravou XP e a partida; depois de reiniciar o servidor a mesma ficha voltou.
 - Utilitário: `node --import tsx apps/activity/scripts/check-db.ts dev:Nome` mostra ficha e partidas.
 
+## Ícones do Codex na Activity ✅
+- `apps/activity/scripts/icons.ts` **lê** `assets/icons/` (sem editar) e gera cópias leves em `client/public/icons/` (WebP 128 px: 13 MB → 0,5 MB). Roda sozinho no `corepack pnpm dev`; a pasta gerada fica fora do git.
+- Onde aparecem: botões de ação e submenus (passe, chute, drible, cruzamento, proteger, desarme, marcar, pedir, repor, ler, comandar, corrida, Fluxo, Despertar, confirmar; técnicas usam a gema da raridade da linhagem), barras de fôlego/Fluxo, linhagem no painel, estados sobre o token (caído, desequilibrado, fora de posição, marcado, humilhado, embalado, em fluxo, protegendo, pedindo e cansado), banner de gol, cut-in do Despertar, saguão, treinos e tela de fim.
+- Sem o arquivo do ícone, o texto aparece sozinho (nada quebra).
+
+## Fase 7 — Grind ✅
+- `packages/content`:
+  - `items.ts`: espaços (chuteira, caneleira, meião, munhequeira, faixa, luvas só de goleiro), rolagem de item (principal por raridade, 0–2 secundários sorteados, qualidade 0–100%, troca da épica, efeito único da lendária), aprimorar +1 a +10 (+1–+5 seguro, depois 80→30% com garantia de +15% por falha; +5 e +10 dão fôlego em vez de número), reforjar 1 secundário, desmontar (material + fragmentos + essência), resumo para o motor.
+  - `drops.ts`: recompensa por dificuldade (moedas, sorteios, tabela de raridade), bônus de foco (10 primeiras partidas do dia com drop em dobro), sequência de vitórias (1× → 3×), escolha 1 de 3 cartas (um degrau de raridade acima), áreas que liberam dificuldades/treinos/raridade máxima.
+  - `training.ts`: 5 treinos focados (Finalização, Rondo, Circuito, Muralha, Reflexo só goleiro) × 3 níveis, 8 tentativas com 3 opções (segura/média/ousada), recompensa em material do equipamento.
+- `packages/rules`: equipamento na partida — bônus de rolagem (fonte "equipamento", teto +2), fôlego extra por turno, Fluxo extra, custo da corrida, efeitos únicos (primeira rolagem do tipo com vantagem, começar com 25 de Fluxo, Segundo Fôlego). `drills.ts`: motor do treino focado.
+- `packages/db`: tabelas `item`, `currency_ledger` (toda moeda passa por ele) e `drop_log`; moedas, materiais, área, sequência e partidas do dia na ficha (fichas antigas ganham os campos sozinhas); `grant`, `equip`, `upgrade`, `reforge`, `dismantle`, `countMatch`, `ledger`.
+- Activity:
+  - **Saguão** antes da partida: perfil resumido (linhagem, nível e XP, moedas, foco, sequência, equipamento com raridade e detalhes ao passar o mouse, materiais), partida contra bots (modo + dificuldade com cadeado quando trancada) ou entre jogadores, treinos focados com nível.
+  - **Partida contra bots**: humanos ficam todos no Azul; o Vermelho segue a dificuldade (nível e raridade). Entre jogadores: humanos alternam os times, só moedas e XP.
+  - **Fim de partida**: XP enchendo, moedas com sequência e foco, drops reais virando com brilho por raridade, escolha 1 de 3 cartas (sorteadas no servidor), "Jogar de novo" e "Saguão".
+  - **Treino focado**: 3 opções com %, dado animado, 8 bolinhas de acerto, recompensa no fim.
+  - Token com brilho dourado no aro quando o jogador usa item lendário.
+- `?mode=5v5` na URL continua começando a partida direto (agora também `&diff=dificil` e `&kind=jogadores`). Demonstrações novas: `?demo=drill[&drill=rondo]`, `?demo=end` com recompensas de exemplo.
+- Capturas novas em `docs/screens/`: saguao, treino, fim, turno-5v5.
+- Capturas agora por `apps/activity/scripts/shot.ts` (protocolo de depuração do Chrome); o `--virtual-time-budget` do Chrome travava com o WebSocket aberto.
+- Verificado: 181 testes (165 motor/conteúdo + 16 banco), typecheck limpo, simulador igual ao da fase 4 (bots sem equipamento), cliente automático jogou uma partida contra bots Difícil até o fim e recebeu XP, moedas, 4 drops (foco dobrou) e a carta escolhida.
+
 ## Resumo da madrugada
 Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 159 testes passando, typecheck limpo.
 
@@ -82,8 +105,8 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 3. Pelo Discord: `corepack pnpm tunnel` e atualize o Alvo no portal (o endereço do túnel muda a cada reinício).
 
 **O que falta / próximos passos**
-- Fase 7 (grind): treinos focados, drops reais, equipamentos com rolagem, aprimorar/reforjar/desmontar.
-- Fase 8 (bot): `/ficha`, `/perfil`, `/atributos`, `/giro`, `/ranking`. Até lá, pontos de atributo e técnicas são gastos automaticamente pela linhagem (temporário).
+- ~~Fase 7 (grind)~~ feita (ver acima). Faltam do grind: treino com jogadores com XP de linhagem ×2 (não existe XP de linhagem ainda), chefe semanal e escada.
+- Fase 8 (bot): também a mochila (equipar, aprimorar, reforjar, desmontar) e os emojis a partir de `assets/icons/`: `/ficha`, `/perfil`, `/atributos`, `/giro`, `/ranking`. Até lá, pontos de atributo e técnicas são gastos automaticamente pela linhagem (temporário).
 - Fase 9 (competições) e 10 (site).
 - Ajuste fino: chutes por posse ainda acima da meta; turno mínimo por jogador às vezes 5–7.
 - Imagens de cut-in: coloque PNGs sem fundo em `apps/activity/client/public/cutins/` e liste em `cutins.json` (`{ "isagi": "isagi.png" }`).
@@ -99,4 +122,12 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 - **Duração**: "turnos de time" = turnos de CADA time por tempo (5v5: 20 de cada time por tempo).
 - **Cabeçada e defesa aérea** são automáticas (a IA de quem ganha a disputa decide), porque acontecem no turno de outro jogador.
 - **Goleiro humano** marca a zona com a ação "Ler"; sem isso, a leitura é automática.
+- **Equipamento automático**: item novo é equipado sozinho se o espaço estiver vazio ou se for melhor (nota pelos atributos principais da linhagem). Temporário até a mochila do bot/site (o plano põe inventário fora da Activity).
+- **Meião e faixa** têm como principal fôlego por turno (+2/+3) e Fluxo extra (+10%/+20%); os outros espaços dão bônus de rolagem no atributo.
+- **Troca da épica** (+2/−1): o −1 virou +2 no custo da corrida, porque bônus negativo de equipamento some no teto da seção 3.4 (mínimo 0).
+- **Efeitos únicos da lendária**: Pé Calibrado, Primeiro Toque, Visão Aberta, Bote Certo, Mão Firme (primeira rolagem do tipo com vantagem), Faixa Acesa (começa com 25 de Fluxo), Segundo Fôlego (+6 de fôlego por turno quando Cansado).
+- **Aprimorar**: a falha gasta só o material; as moedas são cobradas no sucesso.
+- **Áreas**: a ficha começa no Regional (Fácil/Normal, treino nível 1, drop até rara). Como as competições (fase 9) ainda não existem, o login de teste local e `ACTIVITY_UNLOCK_ALL=1` liberam tudo.
+- **Contra bots, humanos todos no Azul**; antes alternavam os times. "Entre jogadores" mantém o jeito antigo.
+- **Bots não usam equipamento** por enquanto (a dificuldade já sobe nível e raridade).
 

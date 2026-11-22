@@ -1,7 +1,7 @@
-import { DICE_BY_RARITY, getMode, MOVE_BY_SPEED, STAMINA, type ModeConfig } from '@ego/content';
+import { DICE_BY_RARITY, getMode, MOVE_BY_SPEED, STAMINA, type ModeConfig, type RollTag } from '@ego/content';
 import { cheb, getPlayer, midY, ownGoalX, otherTeam } from './grid';
 import { rngFrom, seedFrom, type Rng } from './rng';
-import type { Cell, MatchSetup, MatchState, PlayerState, PlayerStats, Status, StatusId, Team } from './types';
+import type { Buff, Cell, MatchSetup, MatchState, PlayerSetup, PlayerState, PlayerStats, Status, StatusId, Team } from './types';
 
 export const modeOf = (s: MatchState): ModeConfig => getMode(s.setup.mode);
 export const rngOf = (s: MatchState): Rng => rngFrom(s.rng);
@@ -16,7 +16,7 @@ export function createMatch(setup: MatchSetup): MatchState {
     ...p,
     pos: { x: 0, y: 0 },
     folego: STAMINA.max,
-    fluxo: 0,
+    fluxo: p.gearFx?.uniques?.includes('fluxo_inicial') ? 25 : 0,
     statuses: [],
     profile: { ...DICE_BY_RARITY[p.rarity] },
     cooldowns: {},
@@ -25,7 +25,7 @@ export function createMatch(setup: MatchSetup): MatchState {
     keeperGuess: null,
     oncePerMatch: {},
     flags: {},
-    buffs: [],
+    buffs: gearBuffs(p),
     copied: null,
     armedCost: 0,
     stats: emptyStats(),
@@ -53,6 +53,22 @@ export function createMatch(setup: MatchSetup): MatchState {
   };
   kickoff(s, 'A');
   return s;
+}
+
+/** Efeitos únicos de itens lendários que viram "primeira rolagem com vantagem". */
+const UNIQUE_BUFF: Record<string, { roll: RollTag; label: string }> = {
+  primeiro_chute: { roll: 'chute', label: 'Pé Calibrado' },
+  primeiro_drible: { roll: 'drible', label: 'Primeiro Toque' },
+  primeiro_passe: { roll: 'passe', label: 'Visão Aberta' },
+  primeiro_desarme: { roll: 'desarme', label: 'Bote Certo' },
+  primeira_defesa: { roll: 'defesa_gk', label: 'Mão Firme' },
+};
+
+export function gearBuffs(p: PlayerSetup): Buff[] {
+  return (p.gearFx?.uniques ?? []).flatMap((u) => {
+    const b = UNIQUE_BUFF[u];
+    return b ? [{ roll: b.roll, value: 0, adv: 1 as const, uses: 1, turns: 9999, label: b.label }] : [];
+  });
 }
 
 const mirror = (c: Cell, m: ModeConfig): Cell => ({ x: m.width - 1 - c.x, y: c.y });

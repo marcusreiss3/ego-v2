@@ -40,7 +40,7 @@ export async function playCutin(opts: { lineage: string | null; tech: string; pl
       <div class="cutin-lines"></div>
       <div class="cutin-art">${art}</div>
       <div class="cutin-text">
-        ${opts.awakening ? '<div class="cutin-tag">DESPERTAR</div>' : ""}
+        ${opts.awakening ? '<div class="cutin-tag"><img class="ico big" src="/icons/despertar.webp" alt="" onerror="this.remove()"> DESPERTAR</div>' : ""}
         <div class="cutin-name">${escapeHtml(opts.tech)}</div>
         <div class="cutin-player">${escapeHtml(opts.player)}</div>
       </div>

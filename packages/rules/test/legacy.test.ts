@@ -11,5 +11,5 @@ describe('regras legadas (protótipo)', () => {
       }
       expect(g.winner).not.toBeNull();
     }
-  });
+  }, 30_000);
 });

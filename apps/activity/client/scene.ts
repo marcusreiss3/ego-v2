@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import type { ModeConfig } from "@ego/content";
+import { STAMINA, type ModeConfig } from "@ego/content";
 import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
+import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
 
 const S = 2; // tamanho de uma casa em unidades do mundo
@@ -163,7 +164,53 @@ export function textSprite(text: string, opts: { color?: string; bg?: string; si
   return s;
 }
 
-const STATUS_SHORT: Partial<Record<StatusId, { t: string; c: string }>> = {
+/** Linha de ícones de estado sobre o token (texto curto quando falta o ícone). */
+function statusSprite(ids: (StatusId | "cansado")[]): THREE.Sprite {
+  const S2 = 72, pad = 8;
+  const w = ids.length * S2 + pad * 2, h = S2 + pad * 2;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const draw = () => {
+    const ctx = canvas.getContext("2d")!;
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = "rgba(15,17,23,0.78)";
+    ctx.beginPath();
+    ctx.roundRect(0, 0, w, h, h / 2);
+    ctx.fill();
+    ids.forEach((id, i) => {
+      const name = STATUS_ICON[id];
+      const img = name ? images[name] : null;
+      const x = pad + i * S2;
+      if (img?.complete && img.naturalWidth) ctx.drawImage(img, x + 2, pad + 2, S2 - 4, S2 - 4);
+      else {
+        const s = STATUS_SHORT[id as StatusId] ?? { t: id, c: "#e8eaf0" };
+        ctx.fillStyle = s.c;
+        ctx.font = "700 22px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(s.t.slice(0, 6), x + S2 / 2, h / 2);
+      }
+    });
+    tex.needsUpdate = true;
+  };
+  const images: Record<string, HTMLImageElement> = {};
+  for (const id of ids) {
+    const name = STATUS_ICON[id];
+    if (name) images[name] = iconImage(name, draw);
+  }
+  draw();
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  const k = 0.0075;
+  s.scale.set(w * k, h * k, 1);
+  s.renderOrder = 11;
+  return s;
+}
+
+const STATUS_SHORT: Partial<Record<StatusId | "cansado", { t: string; c: string }>> = {
+  cansado: { t: "Cansado", c: "#ffb86b" },
   caido: { t: "Caído", c: "#ff7a85" },
   desequilibrado: { t: "Deseq.", c: "#ffb86b" },
   fora_posicao: { t: "Fora", c: "#ffb86b" },
@@ -238,18 +285,29 @@ export class Token {
     this.group.add(this.label);
   }
 
-  setStatuses(ids: StatusId[]) {
-    const shown = ids.map((id) => STATUS_SHORT[id]).filter(Boolean) as { t: string; c: string }[];
-    const key = shown.map((s) => s.t).join("|");
+  setStatuses(ids: (StatusId | "cansado")[]) {
+    const shown = ids.filter((id) => STATUS_ICON[id] || STATUS_SHORT[id as StatusId]);
+    const key = shown.join("|");
     if (key === this.statusKey) return;
     this.statusKey = key;
     if (this.statusSprite) this.group.remove(this.statusSprite);
     this.statusSprite = null;
     if (!shown.length) return;
-    this.statusSprite = textSprite(shown.map((s) => s.t).join(" · "), { bg: "rgba(15,17,23,0.8)", color: shown[0].c, size: 26 });
-    this.statusSprite.position.y = 1.7;
+    this.statusSprite = statusSprite(shown);
+    this.statusSprite.position.y = 1.78;
     this.group.add(this.statusSprite);
   }
+
+  /** Brilho dourado no aro quando o jogador usa item lendário (seção 8). */
+  setLegendary(on: boolean) {
+    if (on === !!this.glow) return;
+    if (this.glow) { this.figure.remove(this.glow); this.glow = null; return; }
+    this.glow = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.05, 10, 56), new THREE.MeshBasicMaterial({ color: "#f5c542", transparent: true, opacity: 0.9 }));
+    this.glow.rotation.x = -Math.PI / 2;
+    this.glow.position.y = 0.43;
+    this.figure.add(this.glow);
+  }
+  glow: THREE.Mesh | null = null;
 
   face(dir: THREE.Vector3) {
     if (dir.lengthSq() < 1e-6) return;
@@ -454,6 +512,13 @@ export class Stage {
 
   // ---------- estado ----------
 
+  /** Tira todos os tokens (partida nova). */
+  resetTokens() {
+    for (const t of this.tokens.values()) this.scene.remove(t.group);
+    this.tokens.clear();
+    this.activeId = null;
+  }
+
   sync(s: MatchState, you: string | null) {
     for (const p of s.players) {
       let t = this.tokens.get(p.id);
@@ -467,7 +532,10 @@ export class Stage {
       t.p = p;
       t.setLabel(p.human ? p.name : `${p.name} · bot`, p.id === you);
       t.setDown(p.statuses.some((x) => x.id === "caido"));
-      t.setStatuses(p.statuses.map((x) => x.id).filter((id) => id !== "caido" && id !== "tabela" && id !== "reposicao" && id !== "comandado"));
+      const ids: (StatusId | "cansado")[] = p.statuses.map((x) => x.id).filter((id) => id !== "caido" && id !== "tabela" && id !== "reposicao" && id !== "comandado");
+      if (p.folego < STAMINA.tiredBelow) ids.push("cansado");
+      t.setStatuses(ids);
+      t.setLegendary(!!p.gearFx?.uniques?.length);
     }
   }
 

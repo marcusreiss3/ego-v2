@@ -5,3 +5,6 @@ export * from './techniques';
 export * from './registry';
 export * from './lineages/index';
 export * from './progression';
+export * from './items';
+export * from './drops';
+export * from './training';

@@ -4,15 +4,16 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file-if-exists=../../.env --import tsx server/index.ts",
+    "dev": "node --import tsx scripts/icons.ts && node --env-file-if-exists=../../.env --import tsx server/index.ts",
     "tunnel": "cloudflared tunnel --url http://localhost:5173",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "icons": "node --import tsx scripts/icons.ts"
   },
   "dependencies": {
-    "@ego/db": "workspace:*",
-    "@ego/content": "workspace:*",
-    "@ego/rules": "workspace:*",
     "@discord/embedded-app-sdk": "^2.5.0",
+    "@ego/content": "workspace:*",
+    "@ego/db": "workspace:*",
+    "@ego/rules": "workspace:*",
     "three": "^0.187.0",
     "ws": "^8.23.0"
   },
@@ -20,6 +21,7 @@
     "@types/node": "22.18.0",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.18.2",
+    "sharp": "0.34.4",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vite": "^8.3.8"

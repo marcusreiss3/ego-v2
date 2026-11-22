@@ -13,8 +13,23 @@ import {
   getLineage,
   rarityPointsAt,
   rollLineage,
+  applyUpgrade,
+  dismantleYield,
+  gearSummary,
+  itemScore,
+  reforge,
+  reforgeCost,
+  upgradeChance,
+  upgradeCost,
+  MAX_PLUS,
+  SLOTS,
+  type Area,
   type Attrs,
   type AttrKey,
+  type GearSlot,
+  type GearSummary,
+  type Item,
+  type MaterialId,
   type PityState,
 } from '@ego/content';
 
@@ -33,6 +48,17 @@ export interface CharacterRow {
   loadout: string[];
   variants: Record<string, 'A' | 'B'>;
   pity: PityState;
+  /** Moeda de jogo (toda mudança passa pelo currency_ledger). */
+  coins: number;
+  /** Maior área alcançada (libera dificuldades e treinos). */
+  area: Area;
+  /** Vitórias seguidas contra bots. */
+  streak: number;
+  /** Partidas do dia (horário de Brasília) para o bônus de foco. */
+  daily: { day: string; matches: number };
+  /** Item equipado por espaço. */
+  equipped: Partial<Record<GearSlot, string>>;
+  materials: Partial<Record<MaterialId, number>>;
   createdAt: number;
   updatedAt: number;
 }
@@ -73,7 +99,56 @@ const MIGRATIONS = [
      xp INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS match_player_discord ON match_player(discord_id)`,
+  `CREATE TABLE IF NOT EXISTS item (
+     id TEXT PRIMARY KEY,
+     discord_id TEXT NOT NULL,
+     data TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS item_discord ON item(discord_id)`,
+  `CREATE TABLE IF NOT EXISTS currency_ledger (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     discord_id TEXT NOT NULL,
+     currency TEXT NOT NULL,
+     delta INTEGER NOT NULL,
+     balance INTEGER NOT NULL,
+     reason TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS drop_log (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     discord_id TEXT NOT NULL,
+     source TEXT NOT NULL,
+     data TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   )`,
 ];
+
+/** Dia no horário de Brasília (UTC−3), para o bônus de foco. */
+export function dayKey(now = Date.now()): string {
+  return new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
+}
+
+/** Preenche campos novos em fichas antigas. */
+function normalize(c: CharacterRow): CharacterRow {
+  c.coins ??= 0;
+  c.area ??= 'regional';
+  c.streak ??= 0;
+  c.daily ??= { day: dayKey(), matches: 0 };
+  c.equipped ??= {};
+  c.materials ??= {};
+  return c;
+}
+
+export interface Grant {
+  coins?: number;
+  materials?: Partial<Record<MaterialId, number>>;
+  items?: Item[];
+}
+
+export type ForgeResult =
+  | { ok: true; item: Item | null; success?: boolean; chance?: number; character: CharacterRow; gained?: Partial<Record<MaterialId, number>> }
+  | { ok: false; error: string };
 
 export interface Repo {
   getCharacter(discordId: string): CharacterRow | null;
@@ -82,6 +157,22 @@ export interface Repo {
   /** Soma XP, sobe de nível e gasta os pontos novos (temporário até existir a tela de atributos). */
   grantXp(discordId: string, gained: number): { before: CharacterRow; after: CharacterRow; levelsUp: number } | null;
   recordMatch(m: MatchRecord): number;
+  /** Itens do jogador. */
+  items(discordId: string): Item[];
+  /** Itens equipados (na ordem dos espaços). */
+  equippedItems(discordId: string): Item[];
+  /** Resumo do equipamento para a partida. */
+  gearOf(discordId: string): GearSummary;
+  /** Dá moedas, materiais e itens (registra no ledger e no drop_log). Itens melhores são equipados sozinhos. */
+  grant(discordId: string, g: Grant, source: string): CharacterRow | null;
+  /** Conta uma partida do dia e a sequência de vitórias. Devolve partidas do dia ANTES desta e a sequência DEPOIS. */
+  countMatch(discordId: string, result: 'win' | 'draw' | 'loss', vsBots: boolean): { matchesToday: number; streak: number } | null;
+  equip(discordId: string, itemId: string): ForgeResult;
+  unequip(discordId: string, slot: GearSlot): ForgeResult;
+  upgrade(discordId: string, itemId: string, rng?: () => number): ForgeResult;
+  reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
+  dismantle(discordId: string, itemId: string): ForgeResult;
+  ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   close(): void;
 }
@@ -141,10 +232,39 @@ export function openDb(file: string): Repo {
     'INSERT INTO character (discord_id, data, level, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET data = excluded.data, level = excluded.level, updated_at = excluded.updated_at',
   );
 
+  const itemsStmt = db.prepare('SELECT data FROM item WHERE discord_id = ? ORDER BY created_at DESC');
+  const itemStmt = db.prepare('SELECT data FROM item WHERE id = ? AND discord_id = ?');
+  const insItem = db.prepare('INSERT INTO item (id, discord_id, data, created_at) VALUES (?, ?, ?, ?)');
+  const updItem = db.prepare('UPDATE item SET data = ? WHERE id = ? AND discord_id = ?');
+  const delItem = db.prepare('DELETE FROM item WHERE id = ? AND discord_id = ?');
+  const ledgerStmt = db.prepare('INSERT INTO currency_ledger (discord_id, currency, delta, balance, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+  const dropStmt = db.prepare('INSERT INTO drop_log (discord_id, source, data, created_at) VALUES (?, ?, ?, ?)');
+
+  const getItem = (discordId: string, id: string): Item | null => {
+    const r = itemStmt.get(id, discordId) as { data: string } | undefined;
+    return r ? (JSON.parse(r.data) as Item) : null;
+  };
+  const saveItem = (discordId: string, it: Item) => updItem.run(JSON.stringify(it), it.id, discordId);
+
+  /** Toda moeda passa pelo ledger (seção 13). */
+  const addCoins = (c: CharacterRow, delta: number, reason: string) => {
+    c.coins += delta;
+    ledgerStmt.run(c.discordId, 'coins', delta, c.coins, reason, Date.now());
+  };
+
+  /** Equipa o item novo se o espaço está vazio ou se ele é melhor (temporário até existir a mochila no bot/site). */
+  const autoEquip = (c: CharacterRow, it: Item) => {
+    if (SLOTS[it.slot].keeperOnly && c.position !== 'goleiro') return;
+    const curId = c.equipped[it.slot];
+    const cur = curId ? getItem(c.discordId, curId) : null;
+    const main = spendOrder(c.lineages[0]).slice(0, 2);
+    if (!cur || itemScore(it, main) > itemScore(cur, main)) c.equipped[it.slot] = it.id;
+  };
+
   const repo: Repo = {
     getCharacter(discordId) {
       const row = getStmt.get(discordId) as { data: string } | undefined;
-      return row ? (JSON.parse(row.data) as CharacterRow) : null;
+      return row ? normalize(JSON.parse(row.data) as CharacterRow) : null;
     },
 
     createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random }) {
@@ -171,6 +291,12 @@ export function openDb(file: string): Repo {
         loadout: [],
         variants: {},
         pity,
+        coins: 0,
+        area: 'regional',
+        streak: 0,
+        daily: { day: dayKey(now), matches: 0 },
+        equipped: {},
+        materials: {},
         createdAt: now,
         updatedAt: now,
       };
@@ -217,6 +343,131 @@ export function openDb(file: string): Repo {
           'SELECT m.id, m.mode, mp.team, mp.xp, m.winner, m.created_at AS createdAt FROM match_player mp JOIN match m ON m.id = mp.match_id WHERE mp.discord_id = ? ORDER BY m.id DESC LIMIT ?',
         )
         .all(discordId, limit) as { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
+    },
+
+    items(discordId) {
+      return (itemsStmt.all(discordId) as { data: string }[]).map((r) => JSON.parse(r.data) as Item);
+    },
+
+    equippedItems(discordId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return [];
+      const out: Item[] = [];
+      for (const slot of Object.keys(SLOTS) as GearSlot[]) {
+        const id = c.equipped[slot];
+        const it = id ? getItem(discordId, id) : null;
+        if (it) out.push(it);
+      }
+      return out;
+    },
+
+    gearOf(discordId) {
+      return gearSummary(repo.equippedItems(discordId));
+    },
+
+    grant(discordId, g, source) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return null;
+      const now = Date.now();
+      db.exec('BEGIN');
+      try {
+        if (g.coins) addCoins(c, g.coins, source);
+        for (const [m, q] of Object.entries(g.materials ?? {}) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
+        for (const it of g.items ?? []) {
+          insItem.run(it.id, discordId, JSON.stringify(it), now);
+          autoEquip(c, it);
+        }
+        repo.saveCharacter(c);
+        dropStmt.run(discordId, source, JSON.stringify(g), now);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+      return c;
+    },
+
+    countMatch(discordId, result, vsBots) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return null;
+      const today = dayKey();
+      if (c.daily.day !== today) c.daily = { day: today, matches: 0 };
+      const matchesToday = c.daily.matches;
+      c.daily.matches++;
+      if (vsBots) c.streak = result === 'win' ? c.streak + 1 : 0;
+      repo.saveCharacter(c);
+      return { matchesToday, streak: c.streak };
+    },
+
+    equip(discordId, itemId) {
+      const c = repo.getCharacter(discordId);
+      const it = getItem(discordId, itemId);
+      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
+      if (SLOTS[it.slot].keeperOnly && c.position !== 'goleiro') return { ok: false, error: 'Só goleiro usa luvas' };
+      c.equipped[it.slot] = it.id;
+      repo.saveCharacter(c);
+      return { ok: true, item: it, character: c };
+    },
+
+    unequip(discordId, slot) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      delete c.equipped[slot];
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    upgrade(discordId, itemId, rng = Math.random) {
+      const c = repo.getCharacter(discordId);
+      const it = getItem(discordId, itemId);
+      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
+      if (it.plus >= MAX_PLUS) return { ok: false, error: 'Já está no máximo' };
+      const cost = upgradeCost(it);
+      if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
+      if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
+      const chance = upgradeChance(it);
+      const success = rng() < chance;
+      // falha gasta só o material; as moedas são cobradas apenas no sucesso
+      c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
+      if (success) addCoins(c, -cost.coins, `aprimorar ${it.id} +${it.plus + 1}`);
+      const next = applyUpgrade(it, success);
+      saveItem(discordId, next);
+      repo.saveCharacter(c);
+      return { ok: true, item: next, success, chance, character: c };
+    },
+
+    reforge(discordId, itemId, index, rng = Math.random) {
+      const c = repo.getCharacter(discordId);
+      const it = getItem(discordId, itemId);
+      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
+      if (!it.secondaries[index]) return { ok: false, error: 'Esse efeito não existe' };
+      const cost = reforgeCost(it);
+      if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
+      if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
+      c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
+      addCoins(c, -cost.coins, `reforjar ${it.id}`);
+      const next = reforge(it, index, rng);
+      saveItem(discordId, next);
+      repo.saveCharacter(c);
+      return { ok: true, item: next, character: c };
+    },
+
+    dismantle(discordId, itemId) {
+      const c = repo.getCharacter(discordId);
+      const it = getItem(discordId, itemId);
+      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
+      const gained = dismantleYield(it);
+      for (const [m, q] of Object.entries(gained) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
+      if (c.equipped[it.slot] === it.id) delete c.equipped[it.slot];
+      delItem.run(it.id, discordId);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c, gained };
+    },
+
+    ledger(discordId, limit = 20) {
+      return db
+        .prepare('SELECT delta, balance, reason, created_at AS createdAt FROM currency_ledger WHERE discord_id = ? ORDER BY id DESC LIMIT ?')
+        .all(discordId, limit) as { delta: number; balance: number; reason: string; createdAt: number }[];
     },
 
     close() {

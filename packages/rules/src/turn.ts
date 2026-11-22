@@ -17,7 +17,7 @@ import {
 import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
 import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, teammates } from './grid';
-import { addStatus, advanceActor, baseMoveRange, hasStatus, kickoff, modeOf, removeStatus, rngOf } from './state';
+import { addStatus, advanceActor, baseMoveRange, hasStatus, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
 import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, TurnInput, TurnResult, Zone } from './types';
 
 // ---------- movimento ----------
@@ -31,8 +31,13 @@ export function moveRange(s: MatchState, p: PlayerState, sprint: boolean): numbe
   return Math.max(0, Math.min(m.moveCap, r));
 }
 
+/** Custo da corrida com o equipamento (nunca abaixo de 5). */
+export function sprintCost(p: PlayerState): number {
+  return Math.max(5, STAMINA.sprintCost + (p.gearFx?.sprintCusto ?? 0));
+}
+
 export function canSprint(p: PlayerState): boolean {
-  return p.folego >= STAMINA.sprintCost;
+  return p.folego >= sprintCost(p);
 }
 
 /** Área onde o goleiro pode andar (área + alcance extra de passiva). */
@@ -290,7 +295,9 @@ export function validateAction(s: MatchState, id: string, a: ActionInput): boole
 // ---------- aplicar ----------
 
 function startOfTurn(s: MatchState, p: PlayerState): void {
-  p.folego = Math.min(STAMINA.max, p.folego + STAMINA.regenPerTurn);
+  const tired = isTired(p);
+  const regen = STAMINA.regenPerTurn + (p.gearFx?.folegoRegen ?? 0) + (tired && p.gearFx?.uniques?.includes('segundo_folego') ? 6 : 0);
+  p.folego = Math.min(STAMINA.max, p.folego + regen);
   removeStatus(p, 'fora_posicao');
   removeStatus(p, 'protegendo');
   removeStatus(p, 'pedindo');
@@ -316,7 +323,7 @@ function endOfTurn(p: PlayerState): void {
 
 function doMove(ctx: Ctx, p: PlayerState, to: Cell, sprint: boolean): void {
   const s = ctx.s;
-  if (sprint) p.folego -= STAMINA.sprintCost;
+  if (sprint) p.folego -= sprintCost(p);
   const withBall = s.ball.holder === p.id;
   const path = line(p.pos, to).slice(1);
   let stop = path.length;

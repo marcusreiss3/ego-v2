@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { getMode, getTechnique, getLineage, FLOW, STAMINA, type ModeId } from "@ego/content";
+import { getMode, getTechnique, getLineage, rollItem, DIFFICULTY_LABEL, FLOW, type ModeId } from "@ego/content";
 import {
   DRIBBLE_INFO,
   actionOptions,
@@ -11,6 +11,7 @@ import {
   moveCells,
   passChance,
   shotChance,
+  sprintCost,
   tackleChance,
   techProblem,
   withPos,
@@ -25,6 +26,8 @@ import {
 } from "@ego/rules";
 import { playCutin } from "./cutin";
 import { playRoll } from "./dice";
+import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
+import { hideDrill, hideLobby, renderDrill, renderLobby, renderPick, renderRewards, type DrillMsg, type LobbyMsg, type MatchProgress } from "./lobby";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
 
@@ -33,10 +36,11 @@ declare const __DISCORD_CLIENT_ID__: string;
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
 const stage = new Stage($("stage"));
+stage.setMode(getMode("5v5"));
 const qs = new URLSearchParams(location.search);
 
-type Progress = { xp: number; level: number; levelsUp: number; xpInto: number };
-type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; progress?: Progress | null };
+type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null };
 
 let s: MatchState | null = null;
 let you: string | null = null;
@@ -102,14 +106,20 @@ function closeMenus() {
 
 // ---------- desenho do painel ----------
 
-function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; click: () => void }): HTMLButtonElement {
+function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; icon?: string; click: () => void }): HTMLButtonElement {
   const b = document.createElement("button");
-  b.innerHTML = `${label}<small>${sub}</small>`;
+  b.innerHTML = `${opts.icon ? icon(opts.icon, "ico btn-ico") : ""}<span>${label}</span><small>${sub}</small>`;
   if (opts.on) b.classList.add("on");
   if (opts.cls) b.classList.add(opts.cls);
   b.disabled = !!opts.disabled;
   b.onclick = (e) => { e.stopPropagation(); opts.click(); };
   return b;
+}
+
+/** Técnicas usam a gema da raridade da linhagem principal. */
+function techIcon(p: PlayerState): string {
+  const l = p.lineages[0] ? getLineage(p.lineages[0]) : null;
+  return rarityIcon(l?.rarity ?? "comum");
 }
 
 const ACTION_LABEL: Record<string, string> = {
@@ -154,44 +164,44 @@ function render() {
   const kindOn = (k: string) => plan.action?.kind === k;
 
   if (p.keeper && o.carrier) {
-    list.push(btn("Repor", "passe +1", { on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
+    list.push(btn("Repor", "passe +1", { icon: ACTION_ICON.repor, on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
   } else if (o.carrier) {
     const bestPass = Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, "rasteiro", getPlayer(s!, id)))));
-    list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
-    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
-    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
-    if (o.cross) list.push(btn("Cruzar", "na área", { on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
-    list.push(btn("Proteger", "+3 vs desarme", { on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
+    list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { icon: ACTION_ICON.passe, on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
+    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { icon: ACTION_ICON.chute, on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
+    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { icon: ACTION_ICON.drible, on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
+    if (o.cross) list.push(btn("Cruzar", "na área", { icon: ACTION_ICON.cruzamento, on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
+    list.push(btn("Proteger", "+3 vs desarme", { icon: ACTION_ICON.proteger, on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
   } else if (p.keeper) {
-    list.push(btn("Ler o chute", "escolhe a zona", { on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
-    list.push(btn("Comandar", "+1 a um defensor", { on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
+    list.push(btn("Ler o chute", "escolhe a zona", { icon: ACTION_ICON.ler, on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
+    list.push(btn("Comandar", "+1 a um defensor", { icon: ACTION_ICON.comandar, on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
   } else {
     const tk = o.tackle[0];
-    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
-    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
-    list.push(btn("Pedir bola", "+1 no passe", { on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
+    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { icon: ACTION_ICON.desarme, on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { icon: ACTION_ICON.marcar, on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
+    list.push(btn("Pedir bola", "+1 no passe", { icon: ACTION_ICON.pedir, on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
   // técnicas de ação
   const acts = p.loadout.concat(p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === "acao");
-  if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { on: kindOn("tecnica"), cls: "tech", click: () => openTechMenu("acao") }));
+  if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { on: kindOn("tecnica"), cls: "tech", icon: techIcon(p), click: () => openTechMenu("acao") }));
   list.push(btn("Ficar", "sem ação", { on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
-  const go = btn("Confirmar", plan.action ? "enviar jogada" : "escolha a ação", { cls: "go", disabled: !plan.action, click: sendTurn });
+  const go = btn("Confirmar", plan.action ? "enviar jogada" : "escolha a ação", { cls: "go", icon: ACTION_ICON.confirmar, disabled: !plan.action, click: sendTurn });
   actions.replaceChildren(...list, go);
 
   // extras: corrida, apoio, reação, Fluxo
   const extras = $("extras");
   const ex: HTMLButtonElement[] = [];
-  ex.push(btn("Corrida", p.folego >= STAMINA.sprintCost ? `+2 casas · ${STAMINA.sprintCost} fôlego` : "sem fôlego", { on: plan.sprint, disabled: p.folego < STAMINA.sprintCost, click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
+  ex.push(btn("Corrida", p.folego >= sprintCost(p) ? `+2 casas · ${sprintCost(p)} fôlego` : "sem fôlego", { icon: ACTION_ICON.corrida, on: plan.sprint, disabled: p.folego < sprintCost(p), click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
   const supports = p.loadout.filter((id) => getTechnique(id)?.kind === "apoio");
-  if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", click: () => openTechMenu("apoio") }));
+  if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", icon: techIcon(p), click: () => openTechMenu("apoio") }));
   const reacts = p.loadout.filter((id) => getTechnique(id)?.kind === "reacao");
-  if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", click: () => openReactMenu(reacts) }));
+  if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", icon: techIcon(p), click: () => openReactMenu(reacts) }));
   if (p.fluxo >= FLOW.max) {
-    ex.push(btn("Fluxo", "vantagem 2 ações", { on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
+    ex.push(btn("Fluxo", "vantagem 2 ações", { icon: ACTION_ICON.fluxo, on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
     const aw = p.loadout.find((id) => getTechnique(id)?.kind === "despertar");
     if (aw) {
       const prob = techProblem(s, p, aw, "despertar");
-      ex.push(btn("Despertar", prob ?? getTechnique(aw)!.name, { on: plan.flow?.use === "despertar", disabled: !!prob, cls: "tech", click: () => { plan.flow = plan.flow?.use === "despertar" ? null : { use: "despertar", tech: aw }; render(); } }));
+      ex.push(btn("Despertar", prob ?? getTechnique(aw)!.name, { on: plan.flow?.use === "despertar", disabled: !!prob, cls: "tech", icon: ACTION_ICON.despertar, click: () => { plan.flow = plan.flow?.use === "despertar" ? null : { use: "despertar", tech: aw }; render(); } }));
     }
   }
   extras.replaceChildren(...ex);
@@ -260,9 +270,9 @@ function openPassMenu() {
   const o = atPlan(() => actionOptions(s!, p.id));
   const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, style, getPlayer(s!, id)))));
   showMenu([
-    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("No espaço", "casa vazia", { click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
+    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: ACTION_ICON.passe, click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: ACTION_ICON.alto, click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("No espaço", "casa vazia", { icon: ACTION_ICON.espaco, click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
   ]);
 }
 
@@ -272,7 +282,7 @@ function openDribbleTypes(target: string) {
   const d = o.dribble.find((x) => x.target === target);
   if (!d) return;
   showMenu(d.types.map((t: DribbleType) =>
-    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { click: () => setAction({ kind: "drible", type: t, target }) }),
+    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { icon: ACTION_ICON.drible, click: () => setAction({ kind: "drible", type: t, target }) }),
   ));
 }
 
@@ -286,6 +296,7 @@ function openTechMenu(slot: "acao" | "apoio") {
     const baseNeedsParam = def.base && def.base !== "nenhuma";
     const prob = noTarget && !baseNeedsParam ? atPlan(() => techProblem(s!, p, id, slot)) : cd > 0 ? `recarga ${cd}` : p.folego < def.cost ? "sem fôlego" : null;
     return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, {
+      icon: techIcon(p),
       disabled: !!prob,
       on: (slot === "apoio" && plan.support?.tech === id) || (plan.action?.kind === "tecnica" && plan.action.tech === id),
       click: () => {
@@ -307,7 +318,7 @@ function openReactMenu(ids: string[]) {
   showMenu(ids.map((id) => {
     const def = getTechnique(id)!;
     const prob = techProblem(s!, p, id, "reacao");
-    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
+    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { icon: techIcon(p), disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
   }));
 }
 
@@ -455,13 +466,12 @@ let bannerTimer = 0;
 function banner(text: string, tone: string, ms: number) {
   const b = $("banner");
   b.textContent = text;
+  if (tone === "goal") b.insertAdjacentHTML("afterbegin", icon("bola", "ico big"));
   b.className = `hud panel show ${tone}`;
   clearTimeout(bannerTimer);
   bannerTimer = window.setTimeout(() => b.classList.remove("show"), ms);
 }
 
-const RARITY_COLOR: Record<string, string> = { comum: "#9CA3AF", rara: "#3B82F6", epica: "#A855F7", lendaria: "#F5C542", mitica: "#22D3EE" };
-const TEST_DROPS = ["Chuteira", "Caneleira", "Meião", "Munhequeira", "Faixa", "Essência", "Fragmento", "Moedas"];
 
 function renderHud(msg: StateMsg) {
   const st = msg.match;
@@ -480,7 +490,7 @@ function renderHud(msg: StateMsg) {
   if (p) {
     const lin = p.lineages[0] ? getLineage(p.lineages[0]) : null;
     $("meName").textContent = p.name;
-    $("meLin").textContent = lin ? `${lin.name} · ${lin.rarity}` : "";
+    $("meLin").innerHTML = lin ? `${icon(rarityIcon(lin.rarity), "ico xs")}${lin.name} · ${RARITY_LABEL[lin.rarity]}` : "";
     $("folegoN").textContent = String(Math.round(p.folego));
     $("fluxoN").textContent = String(Math.round(p.fluxo));
     ($("folego").firstElementChild as HTMLElement).style.width = `${p.folego}%`;
@@ -493,24 +503,27 @@ function renderHud(msg: StateMsg) {
     if (!end.classList.contains("show")) {
       const w = st.winner;
       const myTeam = p?.team ?? null;
-      $("endText").textContent = w === "draw" ? `Empate · ${st.score.A} x ${st.score.B}` : `${w === myTeam ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${st.score.A} x ${st.score.B}`;
-      const prog = msg.progress;
-      const xpLine = prog ? ` · +${prog.xp} XP · nível ${prog.level}${prog.levelsUp ? ` (subiu ${prog.levelsUp}!)` : ""}` : "";
-      $("endStats").textContent = p ? `Você: ${p.stats.goals} gol(s) · ${p.stats.assists} assist. · ${p.stats.passesOk}/${p.stats.passes} passes · ${p.stats.dribblesOk} dribles · ${p.stats.tacklesOk} desarmes${xpLine}` : "";
-      const cards = $("cards");
-      cards.replaceChildren(...[0, 1, 2].map((i) => {
-        const rar = ["comum", "rara", "epica", "lendaria", "mitica"][Math.min(4, Math.floor(Math.random() ** 2 * 5))];
-        const item = TEST_DROPS[Math.floor(Math.random() * TEST_DROPS.length)];
-        const c = document.createElement("div");
-        c.className = "card";
-        c.innerHTML = `<div class="in"><div class="f">?</div><div class="b" style="--rar:${RARITY_COLOR[rar]}">${item}<small>${rar}</small></div></div>`;
-        setTimeout(() => c.classList.add("flip"), 500 + i * 450);
-        return c;
-      }));
+      const won = !!myTeam && w === myTeam;
+      $("endText").innerHTML = `${won ? icon("trofeu-regional", "ico big") : ""}${w === "draw" ? "Empate" : won ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${st.score.A} x ${st.score.B}`;
+      const cfg = msg.cfg;
+      $("endMode").textContent = cfg ? `${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
+      $("endStats").innerHTML = p
+        ? [
+            [ACTION_ICON.chute, `${p.stats.goals} gol(s)`],
+            [ACTION_ICON.passe, `${p.stats.passesOk}/${p.stats.passes} passes`],
+            [ACTION_ICON.drible, `${p.stats.dribblesOk} dribles`],
+            [ACTION_ICON.desarme, `${p.stats.tacklesOk} desarmes`],
+            ...(p.keeper ? [[ACTION_ICON.ler, `${p.stats.saves} defesas`]] : []),
+          ].map(([ic, tx]) => `<span>${icon(ic, "ico sm")}${tx}</span>`).join("")
+        : "";
+      lastProgress = msg.progress ?? null;
+      renderRewards($("rewards"), msg.progress, sendMsg);
     }
     end.classList.add("show");
   } else end.classList.remove("show");
 }
+
+let lastProgress: MatchProgress | null = null;
 
 setInterval(() => {
   const bar = $("timer").firstElementChild as HTMLElement;
@@ -519,7 +532,13 @@ setInterval(() => {
   bar.style.width = `${Math.max(0, Math.min(1, left / 30000)) * 100}%`;
 }, 200);
 
-for (const b of document.querySelectorAll<HTMLButtonElement>("#end button[data-mode]")) b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "restart", mode: b.dataset.mode })));
+$("endAgain").addEventListener("click", () => { if (lastCfg) sendMsg({ type: "start", cfg: lastCfg }); });
+$("endLobby").addEventListener("click", () => sendMsg({ type: "lobby" }));
+
+function sendMsg(m: Record<string, unknown>) {
+  if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m));
+}
+let lastCfg: MatchCfg | null = null;
 
 // ---------- animar eventos ----------
 
@@ -571,9 +590,12 @@ async function applyState(msg: StateMsg) {
     for (const e of msg.events) await playEvent(e);
     animating = false;
   }
+  if (s && s.setup.seed !== msg.match.setup.seed) stage.resetTokens();
   s = msg.match;
   you = msg.you;
   deadline = msg.deadline;
+  if (msg.cfg) lastCfg = msg.cfg;
+  if (you) hideLobby();
   stage.setMode(getMode(s.setup.mode));
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
@@ -593,6 +615,40 @@ function onState(msg: StateMsg) {
   chain = chain.then(() => applyState(msg)).catch((e) => console.error(e));
 }
 
+// ---------- saguão e treino ----------
+
+let drillChain: Promise<void> = Promise.resolve();
+let demoStarted = false;
+
+function onLobby(msg: LobbyMsg) {
+  // sem partida na sala: o saguão aparece por cima do campo
+  if (msg.phase === "lobby") {
+    $("end").classList.remove("show");
+    $("plan").classList.remove("show");
+    $("me").classList.remove("show");
+    if (s) { stage.resetTokens(); s = null; you = null; }
+  }
+  if ($("drill").classList.contains("show")) return;
+  renderLobby(msg, sendMsg);
+  if (qs.get("demo") === "drill" && !demoStarted) {
+    demoStarted = true;
+    sendMsg({ type: "drill_start", drill: qs.get("drill") ?? "finalizacao", level: 1 });
+  }
+}
+
+function onDrill(msg: DrillMsg) {
+  drillChain = drillChain.then(async () => {
+    const who = msg.roll?.who ?? "";
+    await renderDrill(msg, sendMsg, { [who]: who });
+    // demonstração: joga sozinho até o fim
+    if (qs.get("demo") === "drill" && !msg.view.finished) sendMsg({ type: "drill", option: msg.view.attempt % 3 });
+  });
+}
+
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("drill").classList.contains("show")) { hideDrill(); sendMsg({ type: "drill_exit" }); }
+});
+
 // ---------- telas de demonstração (para capturas de tela no navegador) ----------
 
 async function demo(kind: string) {
@@ -610,7 +666,19 @@ async function demo(kind: string) {
   if (kind === "end") {
     // só visual: mostra a tela final com o estado atual marcado como encerrado
     const fake = { ...s, finished: true, winner: "A" as const, score: { A: 3, B: 1 } };
-    renderHud({ type: "state", seq: 0, match: fake, you, events: null, actor: null, feed: [], deadline: 0, now: Date.now() });
+    const r = Math.random;
+    const progress: MatchProgress = {
+      xp: 182, level: 7, levelsUp: 1, xpInto: 60, xpNeed: 340, coins: 135, focus: true, streak: 3, streakMult: 2,
+      drops: [
+        { kind: "item", item: rollItem(r, "chuteira", "epica") },
+        { kind: "material", material: "travas", qty: 3, rarity: "rara" },
+        { kind: "item", item: rollItem(r, "faixa", "lendaria") },
+        { kind: "material", material: "essencia_rara", qty: 1, rarity: "rara" },
+      ],
+      cards: 3,
+      picked: null,
+    };
+    renderHud({ type: "state", seq: 0, match: fake, you, events: null, actor: null, feed: [], deadline: 0, now: Date.now(), cfg: { mode: s.setup.mode, kind: "bots", difficulty: "dificil" }, progress });
   }
   if (kind === "zones" && myTurn()) openZones();
   if (kind === "menu" && myTurn()) openTechMenu("acao");
@@ -620,7 +688,9 @@ async function demo(kind: string) {
 
 function connect(join: Record<string, unknown>) {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", mode: qs.get("mode") ?? undefined, ...join })));
+  // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil] já começa a partida
+  const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal" } : undefined;
+  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", start, ...join })));
   ws.addEventListener("message", (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "state") {
@@ -628,6 +698,20 @@ function connect(join: Record<string, unknown>) {
       const first = !s;
       onState(msg);
       if (first && qs.get("demo")) chain = chain.then(() => { void demo(qs.get("demo")!); });
+    } else if (msg.type === "lobby") {
+      statusEl.classList.add("hide");
+      onLobby(msg as LobbyMsg);
+    } else if (msg.type === "drill") {
+      statusEl.classList.add("hide");
+      onDrill(msg as DrillMsg);
+    } else if (msg.type === "picked") {
+      if (lastProgress) {
+        lastProgress.picked = { index: msg.index, cards: msg.cards };
+        lastProgress.cards = 0;
+        renderPick(lastProgress, sendMsg);
+      }
+    } else if (msg.type === "error") {
+      banner(msg.text, "bad", 1600);
     }
   });
   ws.addEventListener("close", () => {

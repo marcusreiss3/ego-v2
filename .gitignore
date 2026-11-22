@@ -8,3 +8,4 @@ data/
 .turbo
 coverage
 *.tsbuildinfo
+apps/activity/client/public/icons/

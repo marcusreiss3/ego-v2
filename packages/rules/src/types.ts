@@ -76,10 +76,23 @@ export interface PlayerSetup {
   variants?: Record<string, "A" | "B">;
   /** Bônus de rolagem vindo de equipamento por atributo (já limitado pelo item). */
   gear: Partial<Record<keyof Attrs, number>>;
+  /** Efeitos de equipamento fora da rolagem (docs/PLANO.md seção 8). */
+  gearFx?: GearFx;
   /** Usuário do Discord que controla; null = bot. */
   human: string | null;
   /** Dificuldade quando é bot. */
   difficulty: Difficulty;
+}
+
+export interface GearFx {
+  /** Fôlego a mais por turno. */
+  folegoRegen?: number;
+  /** Fluxo ganho a mais, em %. */
+  fluxoGanho?: number;
+  /** Soma no custo da corrida. */
+  sprintCusto?: number;
+  /** Efeitos únicos de itens lendários. */
+  uniques?: string[];
 }
 
 export type Difficulty = 'facil' | 'normal' | 'dificil' | 'infernal';

@@ -2,17 +2,45 @@ import { createServer, type IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createServer as createVite } from "vite";
 import { WebSocketServer, type WebSocket } from "ws";
-import { DICE_BY_RARITY, HUMAN_TURN_MS, getLineage, matchXp, type ModeId } from "@ego/content";
-import { openDb, type CharacterRow } from "@ego/db";
 import {
+  DICE_BY_RARITY,
+  DIFFICULTIES,
+  DIFFICULTY_AREA,
+  DRILL_DEFS,
+  DRILL_LEVEL_AREA,
+  DRILLS,
+  HUMAN_TURN_MS,
+  areaReached,
+  friendlyReward,
+  getLineage,
+  matchReward,
+  matchXp,
+  xpToNext,
+  type BotDifficulty,
+  type Drop,
+  type DrillId,
+  type ItemRarity,
+  type MaterialId,
+  type ModeId,
+} from "@ego/content";
+import { dayKey, openDb, type CharacterRow, type Grant } from "@ego/db";
+import {
+  DIFFICULTY_LEVEL_OFFSET,
   applyTurn,
   botTurn,
+  createDrill,
   createMatch,
+  drillAttempt,
+  drillChances,
+  drillResult,
+  gearBuffs,
   getPlayer,
   quickSetup,
+  type DrillState,
   type MatchEvent,
   type MatchState,
   type PlayerState,
+  type RollView,
   type TurnInput,
 } from "@ego/rules";
 import { eventsMs } from "../client/timing";
@@ -30,6 +58,8 @@ const root = fileURLToPath(new URL("../client", import.meta.url));
 const MODES: ModeId[] = ["3v3", "4v4", "5v5"];
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
 const repo = openDb(DB_FILE);
+/** Libera todas as dificuldades e níveis de treino (testes; as áreas só avançam com as competições da fase 9). */
+const UNLOCK_ALL = process.env.ACTIVITY_UNLOCK_ALL === "1";
 
 // ---------- Discord ----------
 
@@ -67,16 +97,36 @@ function readJson(req: IncomingMessage): Promise<any> {
   });
 }
 
-// ---------- Salas (uma partida por instância da Activity) ----------
+// ---------- Salas (uma por instância da Activity): saguão → partida → saguão ----------
 
-type Conn = { userId: string; name: string; char: CharacterRow };
-/** Progresso de fim de partida por usuário (mostrado na tela final). */
-type Progress = { xp: number; level: number; levelsUp: number; xpInto: number };
+type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null };
+/** Tipo de partida: treino contra bots (com dificuldade e drops) ou entre jogadores (humanos alternando times). */
+type MatchKind = "bots" | "jogadores";
+type MatchCfg = { mode: ModeId; kind: MatchKind; difficulty: BotDifficulty };
+
+/** Recompensas de fim de partida de cada usuário (mostradas na tela final). */
+type Progress = {
+  xp: number;
+  level: number;
+  levelsUp: number;
+  xpInto: number;
+  xpNeed: number;
+  coins: number;
+  drops: Drop[];
+  focus: boolean;
+  streak: number;
+  streakMult: number;
+  /** Cartas viradas esperando escolha (o conteúdo fica no servidor). */
+  cards: number;
+  picked: { index: number; cards: Drop[] } | null;
+};
+
 type Room = {
   id: string;
-  mode: ModeId;
+  phase: "lobby" | "match";
+  cfg: MatchCfg;
   sockets: Map<WebSocket, Conn>;
-  match: MatchState;
+  match: MatchState | null;
   timer: NodeJS.Timeout | null;
   /** Antes disso o cliente ainda está animando o lance anterior. */
   readyAt: number;
@@ -85,24 +135,75 @@ type Room = {
   feed: string[];
   seq: number;
   progress: Record<string, Progress>;
+  /** Cartas sorteadas que o jogador ainda não escolheu. */
+  pending: Record<string, Drop[]>;
 };
 const rooms = new Map<string, Room>();
-
-/** Ordem em que humanos de linha ocupam os lugares (atacantes primeiro, alternando os times). */
-function humanSlots(mode: ModeId): string[] {
-  const n = mode === "3v3" ? 2 : mode === "4v4" ? 3 : 4;
-  const out: string[] = [];
-  for (let i = 1; i <= n; i++) out.push(`A${i}`, `B${i}`);
-  return out;
-}
 
 function send(ws: WebSocket, msg: unknown) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
 }
 
+// ---------- perfil e liberações ----------
+
+function unlocked(c: Conn) {
+  const all = UNLOCK_ALL || c.dev;
+  return {
+    difficulties: Object.fromEntries(DIFFICULTIES.map((d) => [d, all || areaReached(c.char.area, DIFFICULTY_AREA[d])])) as Record<BotDifficulty, boolean>,
+    drillLevels: ([1, 2, 3] as const).map((l) => all || areaReached(c.char.area, DRILL_LEVEL_AREA[l])),
+  };
+}
+
+function profile(c: Conn) {
+  const ch = c.char;
+  const lin = getLineage(ch.lineages[0]);
+  return {
+    name: c.name,
+    level: ch.level,
+    xp: ch.xp,
+    xpNeed: xpToNext(ch.level),
+    position: ch.position,
+    lineage: lin ? { id: lin.id, name: lin.name, rarity: lin.rarity } : null,
+    coins: ch.coins,
+    area: ch.area,
+    streak: ch.streak,
+    matchesToday: ch.daily.day === dayKey() ? ch.daily.matches : 0,
+    equipped: repo.equippedItems(c.userId),
+    materials: ch.materials,
+    unlocked: unlocked(c),
+  };
+}
+
+function sendLobby(room: Room, ws: WebSocket, c: Conn) {
+  send(ws, {
+    type: "lobby",
+    phase: room.phase,
+    cfg: room.cfg,
+    profile: profile(c),
+    players: [...new Set([...room.sockets.values()].map((x) => x.name))],
+    inMatch: !!room.match?.players.some((p) => p.human === c.userId),
+  });
+}
+
+function lobbyAll(room: Room) {
+  for (const [ws, c] of room.sockets) sendLobby(room, ws, c);
+}
+
+// ---------- partida ----------
+
+/** Ordem em que humanos de linha ocupam os lugares. Contra bots: todos no Azul. Entre jogadores: alternando. */
+function humanSlots(mode: ModeId, kind: MatchKind): string[] {
+  const n = mode === "3v3" ? 2 : mode === "4v4" ? 3 : 4;
+  const out: string[] = [];
+  for (let i = 1; i <= n; i++) kind === "bots" ? out.push(`A${i}`) : out.push(`A${i}`, `B${i}`);
+  return out;
+}
+
 function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null) {
+  if (!room.match) return;
   room.seq++;
   for (const [ws, c] of room.sockets) {
+    if (c.drill) continue;
     const you = room.match.players.find((p) => p.human === c.userId)?.id ?? null;
     send(ws, {
       type: "state",
@@ -114,6 +215,7 @@ function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null
       feed: room.feed,
       deadline: room.deadline,
       now: Date.now(),
+      cfg: room.cfg,
       progress: room.progress[c.userId] ?? null,
     });
   }
@@ -124,7 +226,7 @@ function schedule(room: Room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
   const s = room.match;
-  if (s.finished) {
+  if (!s || s.finished) {
     room.deadline = 0;
     return;
   }
@@ -139,25 +241,52 @@ function schedule(room: Room) {
   }
 }
 
-/** Fim de partida: XP para cada humano, grava ficha e partida. */
+/** Converte drops no que o banco grava. */
+function dropsToGrant(drops: Drop[], coins = 0): Grant {
+  const g: Grant = { coins, materials: {}, items: [] };
+  for (const d of drops) {
+    if (d.kind === "item") g.items!.push(d.item);
+    else if (d.kind === "material") g.materials![d.material] = (g.materials![d.material] ?? 0) + d.qty;
+    else g.coins! += d.qty;
+  }
+  return g;
+}
+
+/** Fim de partida: XP, moedas, drops e cartas para cada humano; grava ficha e partida. */
 function finishMatch(room: Room) {
-  const s = room.match;
-  const record = { mode: room.mode, scoreA: s.score.A, scoreB: s.score.B, winner: s.winner ?? "draw", players: [] as { discordId: string; team: "A" | "B"; stats: object; xp: number }[] };
+  const s = room.match!;
+  const record = { mode: room.cfg.mode, scoreA: s.score.A, scoreB: s.score.B, winner: s.winner ?? "draw", players: [] as { discordId: string; team: "A" | "B"; stats: object; xp: number }[] };
   for (const p of s.players.filter((x) => x.human)) {
+    const uid = p.human!;
     const result = s.winner === "draw" ? "draw" : s.winner === p.team ? "win" : "loss";
     const xp = matchXp(p.stats, result);
-    const r = repo.grantXp(p.human!, xp);
+    const vsBots = room.cfg.kind === "bots";
+    const count = repo.countMatch(uid, result, vsBots);
+    const char = repo.getCharacter(uid);
+    if (!count || !char) continue;
+    let coins = 0;
+    let drops: Drop[] = [];
+    let cards: Drop[] = [];
+    let focus = false;
+    let streakMult = 1;
+    if (vsBots) {
+      const r = matchReward(Math.random, { difficulty: room.cfg.difficulty, result, goals: p.stats.goals, keeper: p.keeper, matchesToday: count.matchesToday, streak: count.streak, area: UNLOCK_ALL || [...room.sockets.values()].some((c) => c.userId === uid && c.dev) ? "copa" : char.area });
+      ({ coins, drops, cards, focus, streakMult } = r);
+    } else coins = friendlyReward(result, p.stats.goals).coins;
+    repo.grant(uid, dropsToGrant(drops, coins), `partida ${room.cfg.kind} ${room.cfg.difficulty}`);
+    const r = repo.grantXp(uid, xp);
+    if (cards.length) room.pending[uid] = cards;
     if (r) {
-      room.progress[p.human!] = { xp, level: r.after.level, levelsUp: r.levelsUp, xpInto: r.after.xp };
-      // a ficha atualizada vale para a próxima partida
-      for (const c of room.sockets.values()) if (c.userId === p.human) c.char = r.after;
+      room.progress[uid] = { xp, level: r.after.level, levelsUp: r.levelsUp, xpInto: r.after.xp, xpNeed: xpToNext(r.after.level), coins, drops, focus, streak: count.streak, streakMult, cards: cards.length, picked: null };
+      for (const c of room.sockets.values()) if (c.userId === uid) c.char = r.after;
     }
-    record.players.push({ discordId: p.human!, team: p.team, stats: p.stats, xp });
+    record.players.push({ discordId: uid, team: p.team, stats: p.stats, xp });
   }
   if (record.players.length) repo.recordMatch(record);
 }
 
 function play(room: Room, input: TurnInput) {
+  if (!room.match) return;
   const r = applyTurn(room.match, input);
   if (room.match.finished) finishMatch(room);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
@@ -166,10 +295,11 @@ function play(room: Room, input: TurnInput) {
   broadcast(room, r.events, r.actor);
 }
 
-/** A ficha entra no lugar do bot: atributos, linhagens, técnicas e perfil de dado. */
+/** A ficha entra no lugar do bot: atributos, linhagens, técnicas, perfil de dado e equipamento. */
 function applyCharacter(p: PlayerState, c: Conn) {
   const ch = c.char;
   const main = getLineage(ch.lineages[0]);
+  const g = repo.gearOf(c.userId);
   p.human = c.userId;
   p.name = c.name;
   p.attrs = { ...ch.attrs };
@@ -177,6 +307,10 @@ function applyCharacter(p: PlayerState, c: Conn) {
   p.loadout = [...ch.loadout];
   p.techs = { ...ch.techs };
   p.variants = { ...ch.variants };
+  p.gear = { ...g.gear };
+  p.gearFx = { folegoRegen: g.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, uniques: [...g.uniques] };
+  p.buffs = gearBuffs(p);
+  if (g.uniques.includes("fluxo_inicial")) p.fluxo = Math.max(p.fluxo, 25);
   if (main) {
     p.rarity = main.rarity;
     p.profile = { ...DICE_BY_RARITY[main.rarity] };
@@ -185,8 +319,11 @@ function applyCharacter(p: PlayerState, c: Conn) {
 
 /** Devolve o lugar ao bot original. */
 function restoreBot(room: Room, p: PlayerState) {
-  const o = room.match.setup.players.find((x) => x.id === p.id);
+  const o = room.match!.setup.players.find((x) => x.id === p.id);
   p.human = null;
+  p.gear = {};
+  p.gearFx = undefined;
+  p.buffs = [];
   if (!o) return;
   p.name = o.name;
   p.attrs = { ...o.attrs };
@@ -199,39 +336,105 @@ function restoreBot(room: Room, p: PlayerState) {
 
 function assignSlot(room: Room, c: Conn) {
   const s = room.match;
-  if (s.players.some((p) => p.human === c.userId)) return;
-  const slots = c.char.position === "goleiro" ? ["AG", "BG"] : humanSlots(room.mode);
+  if (!s || c.drill || s.players.some((p) => p.human === c.userId)) return;
+  const keeper = c.char.position === "goleiro";
+  const slots = keeper ? (room.cfg.kind === "bots" ? ["AG"] : ["AG", "BG"]) : humanSlots(room.cfg.mode, room.cfg.kind);
   const free = slots.map((id) => getPlayer(s, id)).find((p) => !p.human);
   if (!free) return; // sala cheia: assiste
   applyCharacter(free, c);
 }
 
 function releaseSlot(room: Room, userId: string) {
-  if ([...room.sockets.values()].some((c) => c.userId === userId)) return;
-  const p = room.match.players.find((x) => x.human === userId);
+  if ([...room.sockets.values()].some((c) => c.userId === userId && !c.drill)) return;
+  const p = room.match?.players.find((x) => x.human === userId);
   if (!p) return;
   restoreBot(room, p);
-  if (room.match.actor === p.id) schedule(room);
+  if (room.match!.actor === p.id) schedule(room);
 }
 
-function newMatch(room: Room, mode: ModeId) {
-  room.mode = mode;
+const FOE_RARITY: Record<BotDifficulty, "rara" | "epica" | "lendaria"> = { facil: "rara", normal: "epica", dificil: "epica", infernal: "lendaria" };
+
+function newMatch(room: Room, cfg: MatchCfg) {
+  room.cfg = cfg;
+  room.phase = "match";
   room.progress = {};
-  // nível dos bots acompanha a média dos humanos (mínimo 5)
-  const conns = [...room.sockets.values()];
+  room.pending = {};
+  const conns = [...room.sockets.values()].filter((c) => !c.drill);
+  // nível dos bots acompanha a média dos humanos (mínimo 5); contra bots, o adversário segue a dificuldade
   const avg = conns.length ? Math.round(conns.reduce((a, c) => a + c.char.level, 0) / conns.length) : 10;
+  const base = Math.max(5, avg);
   // ACTIVITY_FIRST_TO (só para testes): encerra no N-ésimo gol
   const firstTo = Number(process.env.ACTIVITY_FIRST_TO) || null;
-  room.match = createMatch(quickSetup(mode, { seed: `${room.id}-${Date.now()}`, level: Math.max(5, avg), rarity: "epica", firstTo }));
+  const seed = `${room.id}-${Date.now()}`;
+  const setup =
+    cfg.kind === "bots"
+      ? quickSetup(cfg.mode, {
+          seed,
+          firstTo,
+          teams: {
+            A: { level: base, rarity: "epica", difficulty: "normal" },
+            B: { level: Math.max(1, Math.min(50, base + DIFFICULTY_LEVEL_OFFSET[cfg.difficulty])), rarity: FOE_RARITY[cfg.difficulty], difficulty: cfg.difficulty },
+          },
+        })
+      : quickSetup(cfg.mode, { seed, level: base, rarity: "epica", firstTo });
+  room.match = createMatch(setup);
   const seen = new Set<string>();
   for (const c of conns) {
     if (seen.has(c.userId)) continue;
     seen.add(c.userId);
     assignSlot(room, c);
   }
-  room.feed = [`Nova partida ${mode}!`];
+  room.feed = [`Nova partida ${cfg.mode}${cfg.kind === "bots" ? ` · bots ${cfg.difficulty}` : " · entre jogadores"}!`];
   room.readyAt = Date.now() + 900;
   schedule(room);
+}
+
+function toLobby(room: Room) {
+  if (room.timer) clearTimeout(room.timer);
+  room.timer = null;
+  room.phase = "lobby";
+  room.match = null;
+  room.pending = {};
+  lobbyAll(room);
+}
+
+/** Valida a configuração pedida pelo cliente contra o que o jogador já liberou. */
+function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
+  const mode: ModeId = MODES.includes(raw?.mode) ? raw.mode : fallback.mode;
+  const kind: MatchKind = raw?.kind === "jogadores" ? "jogadores" : "bots";
+  const difficulty: BotDifficulty = DIFFICULTIES.includes(raw?.difficulty) ? raw.difficulty : fallback.difficulty;
+  if (kind === "bots" && !unlocked(c).difficulties[difficulty]) return "Dificuldade ainda trancada";
+  return { mode, kind, difficulty };
+}
+
+// ---------- treino focado ----------
+
+function drillView(st: DrillState) {
+  return { drill: st.drill, level: st.level, attempt: st.attempt, score: st.score, hits: st.hits, crits: st.crits, finished: st.finished, log: st.log, chances: st.finished ? [] : drillChances(st) };
+}
+
+function startDrill(c: Conn, raw: any): DrillState | string {
+  const id = raw?.drill as DrillId;
+  const level = Number(raw?.level) as 1 | 2 | 3;
+  if (!DRILLS.includes(id) || ![1, 2, 3].includes(level)) return "Treino inválido";
+  const def = DRILL_DEFS[id];
+  if (def.keeperOnly && c.char.position !== "goleiro") return "Treino só para goleiros";
+  if (!unlocked(c).drillLevels[level - 1]) return "Nível de treino trancado";
+  const main = getLineage(c.char.lineages[0]);
+  const gear = repo.gearOf(c.userId).gear;
+  return createDrill(id, level, c.char.attrs, gear, main ? DICE_BY_RARITY[main.rarity] : undefined, `${c.userId}-${Date.now()}`);
+}
+
+function finishDrill(c: Conn, st: DrillState) {
+  const r = drillResult(st);
+  const materials: Partial<Record<MaterialId, number>> = { [r.material]: r.qty };
+  if (r.essence) materials[r.essence] = 1;
+  repo.grant(c.userId, { coins: r.coins, materials }, `treino ${st.drill} ${st.level}`);
+  const x = repo.grantXp(c.userId, r.xp);
+  if (x) c.char = x.after;
+  const rarity: ItemRarity = st.level === 3 ? "epica" : st.level === 2 ? "rara" : "comum";
+  const drops: Drop[] = Object.entries(materials).map(([m, q]) => ({ kind: "material", material: m as MaterialId, qty: q!, rarity }));
+  return { xp: r.xp, coins: r.coins, drops, level: c.char.level, levelsUp: x?.levelsUp ?? 0, xpInto: c.char.xp, xpNeed: xpToNext(c.char.level) };
 }
 
 // ---------- HTTP + Vite ----------
@@ -284,6 +487,7 @@ function devLoginAllowed(req: IncomingMessage) {
 wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
   let room: Room | null = null;
   let conn: Conn | null = null;
+  const err = (text: string) => send(ws, { type: "error", text });
 
   ws.on("message", async (raw) => {
     let msg: any;
@@ -316,21 +520,29 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
             lineage: dev && typeof msg.lin === "string" ? msg.lin : undefined,
             position: dev && msg.pos === "goleiro" ? "goleiro" : "linha",
           });
-        conn = { userId: u.id, name: display, char };
+        conn = { userId: u.id, name: display, char, dev, drill: null };
         room = rooms.get(msg.instanceId) ?? null;
         if (!room) {
-          const mode: ModeId = MODES.includes(msg.mode) ? msg.mode : "5v5";
-          room = { id: msg.instanceId, mode, sockets: new Map(), match: null as unknown as MatchState, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {} };
+          room = { id: msg.instanceId, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {} };
           rooms.set(room.id, room);
-          room.sockets.set(ws, conn);
-          newMatch(room, mode);
-        } else {
-          room.sockets.set(ws, conn);
-          assignSlot(room, conn);
         }
-        if (getPlayer(room.match, room.match.actor).human === conn.userId) schedule(room);
+        room.sockets.set(ws, conn);
         console.log(`[${room.id}] entrou ${u.username} (${room.sockets.size} conexões) · ${char.lineages.join("/")} nível ${char.level}`);
-        broadcast(room, null, null);
+        // atalho de teste: ?mode= na URL já começa a partida
+        if (room.phase === "lobby" && msg.start) {
+          const cfg = parseCfg(msg.start, conn, room.cfg);
+          if (typeof cfg !== "string") {
+            newMatch(room, cfg);
+            broadcast(room, null, null);
+            return;
+          }
+        }
+        if (room.phase === "match") {
+          assignSlot(room, conn);
+          if (room.match && getPlayer(room.match, room.match.actor).human === conn.userId) schedule(room);
+          broadcast(room, null, null);
+        }
+        lobbyAll(room);
       } catch (e) {
         console.error(e);
         ws.close();
@@ -339,21 +551,75 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
     }
 
     if (!room || !conn) return;
+    const r = room;
+    const c = conn;
 
-    if (msg.type === "turn") {
-      const s = room.match;
-      const actor = getPlayer(s, s.actor);
-      if (s.finished || actor.human !== conn.userId) return;
-      if (Date.now() < room.readyAt - 150) return;
-      if (!msg.input || typeof msg.input !== "object" || !msg.input.action) return;
-      // o motor valida tudo (partes inválidas viram "ficar parado")
-      play(room, msg.input as TurnInput);
-      return;
-    }
-
-    if (msg.type === "restart" && room.match.finished) {
-      newMatch(room, MODES.includes(msg.mode) ? msg.mode : room.mode);
-      broadcast(room, null, null);
+    switch (msg.type) {
+      case "turn": {
+        const s = r.match;
+        if (!s || c.drill) return;
+        const actor = getPlayer(s, s.actor);
+        if (s.finished || actor.human !== c.userId) return;
+        if (Date.now() < r.readyAt - 150) return;
+        if (!msg.input || typeof msg.input !== "object" || !msg.input.action) return;
+        // o motor valida tudo (partes inválidas viram "ficar parado")
+        play(r, msg.input as TurnInput);
+        return;
+      }
+      case "start": {
+        if (r.phase === "match" && r.match && !r.match.finished) return;
+        const cfg = parseCfg(msg.cfg ?? msg, c, r.cfg);
+        if (typeof cfg === "string") return err(cfg);
+        newMatch(r, cfg);
+        broadcast(r, null, null);
+        lobbyAll(r);
+        return;
+      }
+      case "lobby": {
+        if (r.match && !r.match.finished) return;
+        toLobby(r);
+        return;
+      }
+      case "pick": {
+        const cards = r.pending[c.userId];
+        const idx = Number(msg.index);
+        if (!cards || !(idx >= 0 && idx < cards.length)) return;
+        delete r.pending[c.userId];
+        repo.grant(c.userId, dropsToGrant([cards[idx]]), "carta");
+        c.char = repo.getCharacter(c.userId) ?? c.char;
+        const prog = r.progress[c.userId];
+        if (prog) prog.picked = { index: idx, cards };
+        send(ws, { type: "picked", index: idx, cards });
+        return;
+      }
+      case "drill_start": {
+        if (c.drill) return;
+        const st = startDrill(c, msg);
+        if (typeof st === "string") return err(st);
+        c.drill = st;
+        releaseSlot(r, c.userId);
+        send(ws, { type: "drill", view: drillView(st), roll: null, result: null });
+        return;
+      }
+      case "drill": {
+        const st = c.drill;
+        if (!st || st.finished) return;
+        const res = drillAttempt(st, Number(msg.option));
+        if (!res) return;
+        const roll: RollView = { ...res.roll, who: c.name };
+        const result = st.finished ? finishDrill(c, st) : null;
+        send(ws, { type: "drill", view: drillView(st), roll, result });
+        return;
+      }
+      case "drill_exit": {
+        c.drill = null;
+        if (r.phase === "match") {
+          assignSlot(r, c);
+          broadcast(r, null, null);
+        }
+        sendLobby(r, ws, c);
+        return;
+      }
     }
   });
 
@@ -368,9 +634,10 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
     }
     releaseSlot(room, conn.userId);
     broadcast(room, null, null);
+    lobbyAll(room);
   });
 });
 
 httpServer.listen(PORT, () => {
-  console.log(`Activity rodando em http://localhost:${PORT} · banco: ${DB_FILE}`);
+  console.log(`Activity rodando em http://localhost:${PORT} · banco: ${DB_FILE}${UNLOCK_ALL ? " · tudo liberado" : ""}`);
 });

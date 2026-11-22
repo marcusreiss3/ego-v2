@@ -11,3 +11,4 @@ export * from './turn';
 export * from './chances';
 export * from './bots';
 export * from './ai';
+export * from './drills';
