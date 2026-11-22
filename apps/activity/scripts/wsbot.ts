@@ -1,7 +1,7 @@
 // Cliente de teste: entra como jogador dev e joga os próprios turnos com a IA.
 // Uso (servidor com ACTIVITY_DEV_LOGIN=1): node --import tsx scripts/wsbot.ts [segundos] [nome]
 import WebSocket from "ws";
-import { botAction, type Game } from "../shared/game";
+import { botAction, type Game } from "@ego/rules/legacy";
 
 const secs = Number(process.argv[2] ?? 40);
 const name = process.argv[3] ?? "Tester";

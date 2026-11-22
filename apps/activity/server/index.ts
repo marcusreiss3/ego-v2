@@ -14,7 +14,7 @@ import {
   type Action,
   type Game,
   type TurnEvent,
-} from "../shared/game";
+} from "@ego/rules/legacy";
 
 const PORT = Number(process.env.ACTIVITY_PORT ?? 5173);
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID;

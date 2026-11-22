@@ -10,6 +10,7 @@
     "sim": "node --import tsx scripts/sim.ts"
   },
   "dependencies": {
+    "@ego/rules": "workspace:*",
     "@discord/embedded-app-sdk": "^2.5.0",
     "three": "^0.187.0",
     "ws": "^8.23.0"

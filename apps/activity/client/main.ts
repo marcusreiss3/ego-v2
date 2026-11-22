@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { eq, getP, options, type Action, type Cell, type Game, type Options, type Step, type TurnEvent } from "../shared/game";
+import { eq, getP, options, type Action, type Cell, type Game, type Options, type Step, type TurnEvent } from "@ego/rules/legacy";
 import { Stage, wait } from "./scene";
 
 declare const __DISCORD_CLIENT_ID__: string;

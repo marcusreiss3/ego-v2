@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { FIELD, GOAL_ROWS, type Cell, type Game, type Player, type Team } from "../shared/game";
+import { FIELD, GOAL_ROWS, type Cell, type Game, type Player, type Team } from "@ego/rules/legacy";
 import { makePortrait } from "./portrait";
 
 const S = 2; // tamanho de uma casa em unidades do mundo

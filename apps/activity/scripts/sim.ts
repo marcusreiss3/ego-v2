@@ -1,5 +1,5 @@
 // Simula partidas só com bots pra checar regras: npx tsx scripts/sim.ts
-import { applyAction, botAction, createGame, eq, type Game } from '../shared/game';
+import { applyAction, botAction, createGame, eq, type Game } from '@ego/rules/legacy';
 
 function checkInvariants(g: Game) {
   for (const a of g.players)

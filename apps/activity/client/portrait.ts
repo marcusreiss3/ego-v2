@@ -3,7 +3,7 @@
 // Personalizado: coloque imagens em client/public/portraits/ e liste em portraits.json:
 //   { "A1": "camisa9.png", "B1": "rival.png" }   (chave = id do slot: A1..A4, AG, B1..B4, BG)
 
-import type { Player } from "../shared/game";
+import type { Player } from "@ego/rules/legacy";
 
 const SIZE = 256;
 
