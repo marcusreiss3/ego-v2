@@ -185,7 +185,7 @@ function render() {
   const acts = p.loadout.concat(p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === "acao");
   if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { on: kindOn("tecnica"), cls: "tech", icon: techIcon(p), click: () => openTechMenu("acao") }));
   list.push(btn("Ficar", "sem ação", { on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
-  const go = btn("Confirmar", plan.action ? "enviar jogada" : "escolha a ação", { cls: "go", icon: ACTION_ICON.confirmar, disabled: !plan.action, click: sendTurn });
+  const go = btn("Confirmar", !plan.action ? "escolha a ação" : plan.action.kind === "nada" && plan.move ? "só andar" : "enviar jogada", { cls: "go", icon: ACTION_ICON.confirmar, disabled: !plan.action, click: sendTurn });
   actions.replaceChildren(...list, go);
 
   // extras: corrida, apoio, reação, Fluxo
@@ -386,9 +386,9 @@ function onFieldClick(playerId: string | null, cell: Cell | null) {
       // mover: clicar numa casa verde (ou de novo na mesma para desfazer)
       if (cell && moveCells(s, p.id, plan.sprint).some((c) => eq(c, cell))) {
         plan.move = plan.move && eq(plan.move, cell) ? null : cell;
-        // trocou de lugar: a ação escolhida pode não valer mais
-        plan.action = null;
-        plan.step = "action";
+        // trocou de lugar: a ação escolhida pode não valer mais; andar sozinho já pode ser confirmado ("Ficar")
+        plan.action = plan.move ? { kind: "nada" } : null;
+        plan.step = plan.move ? "ready" : "action";
         render();
       } else if (playerId === p.id) {
         plan.move = null;
