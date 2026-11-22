@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@ego/db": "workspace:*",
     "@ego/content": "workspace:*",
     "@ego/rules": "workspace:*",
     "@discord/embedded-app-sdk": "^2.5.0",

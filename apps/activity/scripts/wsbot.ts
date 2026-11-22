@@ -7,11 +7,12 @@ const secs = Number(process.argv[2] ?? 40);
 const name = process.argv[3] ?? "Tester";
 const room = process.argv[4] ?? "dev";
 const mode = process.argv[5] ?? "5v5";
+const lin = process.argv[6];
 const ws = new WebSocket("ws://localhost:5173/ws");
 let events = 0, myTurns = 0, last: MatchState | null = null, lastSeq = -1;
 const t0 = Date.now();
 
-ws.on("open", () => ws.send(JSON.stringify({ type: "join", dev: true, instanceId: room, name, mode })));
+ws.on("open", () => ws.send(JSON.stringify({ type: "join", dev: true, instanceId: room, name, mode, lin })));
 ws.on("message", (raw) => {
   const msg = JSON.parse(String(raw));
   if (msg.type !== "state") return;

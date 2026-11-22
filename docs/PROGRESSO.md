@@ -65,7 +65,33 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Capturas em `docs/screens/`: turno-5v5, zonas, tecnicas, dado, cutin, despertar, fim, campo-3v3, celular.
 - Verificado: typecheck limpo, 150 testes, cliente automático (`scripts/wsbot.ts`) jogando 34 lances contra o servidor sem erro.
 
+## Fase 6 — Banco + ficha ✅
+- `packages/db`: SQLite embutido do Node (`node:sqlite`, sem dependência nativa) com migração automática. Tabelas: `account`, `character` (ficha em JSON + nível), `match`, `match_player`. Arquivo em `data/ego.db` (ignorado pelo git; troque com `ACTIVITY_DB`).
+- Repositório: criar ficha (linhagem sorteada pelo giro com garantia, ou escolhida no teste local com `?lin=` e `?pos=goleiro`), ler, salvar, ganhar XP (sobe de nível, libera pontos e técnicas), registrar partida e histórico.
+- `packages/content/src/progression.ts`: curva de XP (100 + 40 por nível), XP por partida (participação, resultado, gols, assistências, passes, dribles, desarmes, interceptações, defesas), pontos por nível + raridade, espaços de técnica, giro com chances e garantia (lendária em 60, mítica suave a partir de 150 e certa no 200).
+- Servidor: ao entrar carrega (ou cria) a ficha; o jogador entra em campo com atributos, linhagens, técnicas e perfil de dado da ficha (goleiro vai para o gol); bots acompanham o nível médio dos humanos; no fim da partida grava XP/nível e a partida; a tela final mostra "+XP · nível".
+- Verificado: 9 testes do banco; partida completa via cliente automático gravou XP e a partida; depois de reiniciar o servidor a mesma ficha voltou.
+- Utilitário: `node --import tsx apps/activity/scripts/check-db.ts dev:Nome` mostra ficha e partidas.
+
+## Resumo da madrugada
+Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 159 testes passando, typecheck limpo.
+
+**Para testar agora**
+1. `corepack pnpm install`
+2. `corepack pnpm dev` (com `ACTIVITY_DEV_LOGIN=1` dá para abrir `http://localhost:5173/?dev=SeuNome&mode=5v5` no navegador)
+3. Pelo Discord: `corepack pnpm tunnel` e atualize o Alvo no portal (o endereço do túnel muda a cada reinício).
+
+**O que falta / próximos passos**
+- Fase 7 (grind): treinos focados, drops reais, equipamentos com rolagem, aprimorar/reforjar/desmontar.
+- Fase 8 (bot): `/ficha`, `/perfil`, `/atributos`, `/giro`, `/ranking`. Até lá, pontos de atributo e técnicas são gastos automaticamente pela linhagem (temporário).
+- Fase 9 (competições) e 10 (site).
+- Ajuste fino: chutes por posse ainda acima da meta; turno mínimo por jogador às vezes 5–7.
+- Imagens de cut-in: coloque PNGs sem fundo em `apps/activity/client/public/cutins/` e liste em `cutins.json` (`{ "isagi": "isagi.png" }`).
+
 ## Decisões tomadas pelo agente
+- **Banco**: `node:sqlite` (embutido no Node 24) no lugar do Drizzle por enquanto — zero dependência nativa no Windows. A interface `Repo` isola o banco; trocar por Postgres no lançamento é reimplementar o repositório.
+- **Ficha nova** ganha a linhagem por um giro (com as chances do plano). No teste local dá para escolher.
+- **Pontos e técnicas automáticos** até existir a tela de atributos/árvore (bot/site): pontos vão para os tetos mais altos da linhagem principal; a montagem segue a ordem das técnicas da linhagem conforme os espaços do nível.
 - **Soma dos tetos** passou a ser comum 56 · rara 64 · épica 72 · lendária 80 · mítica 88 (formas: comum 10/10/10/9/9/8 … mítica 17/17/14/14/13/13). Os valores antigos do plano (78–94) não cabiam com picos de 10 a 17. Pontos de atributo que não cabem nos tetos ficam guardados para quando o teto subir (linhagem secundária, nível 5 da linhagem, ascensão de raridade).
 - **Evolução II** existe para todas as raridades menos comum (mais profundidade de grind); por isso as árvores de rara/épica/lendária ficaram um pouco maiores que no plano. Com 50 pontos de técnica continua impossível completar três linhagens altas.
 - **Modelo de rolagem**: quem age rola o d20; quem defende faz uma checagem contra o total (empate = defesa), limitada a 5%–95%. Numa disputa, a chance final fica entre ~4% e ~96% (desvantagem pode puxar um pouco abaixo de 5%).

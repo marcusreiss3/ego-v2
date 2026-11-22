@@ -29,6 +29,9 @@ importers:
       '@ego/content':
         specifier: workspace:*
         version: link:../../packages/content
+      '@ego/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@ego/rules':
         specifier: workspace:*
         version: link:../../packages/rules
@@ -60,7 +63,11 @@ importers:
 
   packages/content: {}
 
-  packages/db: {}
+  packages/db:
+    dependencies:
+      '@ego/content':
+        specifier: workspace:*
+        version: link:../content
 
   packages/rules:
     dependencies:

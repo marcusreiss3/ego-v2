@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createServer as createVite } from "vite";
 import { WebSocketServer, type WebSocket } from "ws";
-import { HUMAN_TURN_MS, type ModeId } from "@ego/content";
+import { DICE_BY_RARITY, HUMAN_TURN_MS, getLineage, matchXp, type ModeId } from "@ego/content";
+import { openDb, type CharacterRow } from "@ego/db";
 import {
   applyTurn,
   botTurn,
@@ -11,6 +12,7 @@ import {
   quickSetup,
   type MatchEvent,
   type MatchState,
+  type PlayerState,
   type TurnInput,
 } from "@ego/rules";
 import { eventsMs } from "../client/timing";
@@ -26,6 +28,8 @@ if (!CLIENT_ID || !CLIENT_SECRET) {
 
 const root = fileURLToPath(new URL("../client", import.meta.url));
 const MODES: ModeId[] = ["3v3", "4v4", "5v5"];
+const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
+const repo = openDb(DB_FILE);
 
 // ---------- Discord ----------
 
@@ -65,7 +69,9 @@ function readJson(req: IncomingMessage): Promise<any> {
 
 // ---------- Salas (uma partida por instância da Activity) ----------
 
-type Conn = { userId: string; name: string };
+type Conn = { userId: string; name: string; char: CharacterRow };
+/** Progresso de fim de partida por usuário (mostrado na tela final). */
+type Progress = { xp: number; level: number; levelsUp: number; xpInto: number };
 type Room = {
   id: string;
   mode: ModeId;
@@ -78,10 +84,11 @@ type Room = {
   deadline: number;
   feed: string[];
   seq: number;
+  progress: Record<string, Progress>;
 };
 const rooms = new Map<string, Room>();
 
-/** Ordem em que humanos ocupam os lugares (atacantes primeiro, alternando os times). */
+/** Ordem em que humanos de linha ocupam os lugares (atacantes primeiro, alternando os times). */
 function humanSlots(mode: ModeId): string[] {
   const n = mode === "3v3" ? 2 : mode === "4v4" ? 3 : 4;
   const out: string[] = [];
@@ -97,7 +104,18 @@ function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null
   room.seq++;
   for (const [ws, c] of room.sockets) {
     const you = room.match.players.find((p) => p.human === c.userId)?.id ?? null;
-    send(ws, { type: "state", seq: room.seq, match: room.match, you, events, actor, feed: room.feed, deadline: room.deadline, now: Date.now() });
+    send(ws, {
+      type: "state",
+      seq: room.seq,
+      match: room.match,
+      you,
+      events,
+      actor,
+      feed: room.feed,
+      deadline: room.deadline,
+      now: Date.now(),
+      progress: room.progress[c.userId] ?? null,
+    });
   }
 }
 
@@ -121,46 +139,96 @@ function schedule(room: Room) {
   }
 }
 
+/** Fim de partida: XP para cada humano, grava ficha e partida. */
+function finishMatch(room: Room) {
+  const s = room.match;
+  const record = { mode: room.mode, scoreA: s.score.A, scoreB: s.score.B, winner: s.winner ?? "draw", players: [] as { discordId: string; team: "A" | "B"; stats: object; xp: number }[] };
+  for (const p of s.players.filter((x) => x.human)) {
+    const result = s.winner === "draw" ? "draw" : s.winner === p.team ? "win" : "loss";
+    const xp = matchXp(p.stats, result);
+    const r = repo.grantXp(p.human!, xp);
+    if (r) {
+      room.progress[p.human!] = { xp, level: r.after.level, levelsUp: r.levelsUp, xpInto: r.after.xp };
+      // a ficha atualizada vale para a próxima partida
+      for (const c of room.sockets.values()) if (c.userId === p.human) c.char = r.after;
+    }
+    record.players.push({ discordId: p.human!, team: p.team, stats: p.stats, xp });
+  }
+  if (record.players.length) repo.recordMatch(record);
+}
+
 function play(room: Room, input: TurnInput) {
   const r = applyTurn(room.match, input);
+  if (room.match.finished) finishMatch(room);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
   room.readyAt = Date.now() + eventsMs(r.events);
   schedule(room);
   broadcast(room, r.events, r.actor);
 }
 
+/** A ficha entra no lugar do bot: atributos, linhagens, técnicas e perfil de dado. */
+function applyCharacter(p: PlayerState, c: Conn) {
+  const ch = c.char;
+  const main = getLineage(ch.lineages[0]);
+  p.human = c.userId;
+  p.name = c.name;
+  p.attrs = { ...ch.attrs };
+  p.lineages = [...ch.lineages];
+  p.loadout = [...ch.loadout];
+  p.techs = { ...ch.techs };
+  p.variants = { ...ch.variants };
+  if (main) {
+    p.rarity = main.rarity;
+    p.profile = { ...DICE_BY_RARITY[main.rarity] };
+  }
+}
+
+/** Devolve o lugar ao bot original. */
+function restoreBot(room: Room, p: PlayerState) {
+  const o = room.match.setup.players.find((x) => x.id === p.id);
+  p.human = null;
+  if (!o) return;
+  p.name = o.name;
+  p.attrs = { ...o.attrs };
+  p.lineages = [...o.lineages];
+  p.loadout = [...o.loadout];
+  p.techs = { ...(o.techs ?? {}) };
+  p.rarity = o.rarity;
+  p.profile = { ...DICE_BY_RARITY[o.rarity] };
+}
+
 function assignSlot(room: Room, c: Conn) {
   const s = room.match;
   if (s.players.some((p) => p.human === c.userId)) return;
-  const free = humanSlots(room.mode).map((id) => getPlayer(s, id)).find((p) => !p.human);
+  const slots = c.char.position === "goleiro" ? ["AG", "BG"] : humanSlots(room.mode);
+  const free = slots.map((id) => getPlayer(s, id)).find((p) => !p.human);
   if (!free) return; // sala cheia: assiste
-  free.human = c.userId;
-  free.name = c.name;
+  applyCharacter(free, c);
 }
 
 function releaseSlot(room: Room, userId: string) {
   if ([...room.sockets.values()].some((c) => c.userId === userId)) return;
   const p = room.match.players.find((x) => x.human === userId);
   if (!p) return;
-  p.human = null;
-  const original = room.match.setup.players.find((x) => x.id === p.id);
-  p.name = original?.name ?? p.name;
+  restoreBot(room, p);
   if (room.match.actor === p.id) schedule(room);
 }
 
 function newMatch(room: Room, mode: ModeId) {
-  const humans = room.match ? room.match.players.filter((p) => p.human).map((p) => ({ id: p.id, human: p.human!, name: p.name })) : [];
   room.mode = mode;
-  room.match = createMatch(quickSetup(mode, { seed: `${room.id}-${Date.now()}`, level: 20, rarity: "epica", firstTo: null }));
-  // humanos voltam para lugares equivalentes
-  const slots = humanSlots(mode);
-  humans.forEach((h, i) => {
-    const id = slots.includes(h.id) ? h.id : slots[i];
-    if (!id) return;
-    const p = getPlayer(room.match, id);
-    p.human = h.human;
-    p.name = h.name;
-  });
+  room.progress = {};
+  // nível dos bots acompanha a média dos humanos (mínimo 5)
+  const conns = [...room.sockets.values()];
+  const avg = conns.length ? Math.round(conns.reduce((a, c) => a + c.char.level, 0) / conns.length) : 10;
+  // ACTIVITY_FIRST_TO (só para testes): encerra no N-ésimo gol
+  const firstTo = Number(process.env.ACTIVITY_FIRST_TO) || null;
+  room.match = createMatch(quickSetup(mode, { seed: `${room.id}-${Date.now()}`, level: Math.max(5, avg), rarity: "epica", firstTo }));
+  const seen = new Set<string>();
+  for (const c of conns) {
+    if (seen.has(c.userId)) continue;
+    seen.add(c.userId);
+    assignSlot(room, c);
+  }
   room.feed = [`Nova partida ${mode}!`];
   room.readyAt = Date.now() + 900;
   schedule(room);
@@ -229,7 +297,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       if (typeof msg.instanceId !== "string") return ws.close();
       try {
         let u: DiscordUser;
-        if (msg.dev && devLoginAllowed(req)) {
+        const dev = !!msg.dev && devLoginAllowed(req);
+        if (dev) {
           const name = String(msg.name ?? "Dev").slice(0, 20);
           u = { id: `dev:${name}`, username: name, global_name: name, avatar: null };
         } else {
@@ -237,18 +306,30 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           // identidade vem do Discord, nunca do cliente
           u = await fetchUser(msg.accessToken);
         }
-        conn = { userId: u.id, name: u.global_name ?? u.username };
+        const display = u.global_name ?? u.username;
+        // ficha do jogador: cria na primeira vez (no teste local dá para escolher a linhagem com ?lin= e ?pos=goleiro)
+        const char =
+          repo.getCharacter(u.id) ??
+          repo.createCharacter({
+            discordId: u.id,
+            name: display,
+            lineage: dev && typeof msg.lin === "string" ? msg.lin : undefined,
+            position: dev && msg.pos === "goleiro" ? "goleiro" : "linha",
+          });
+        conn = { userId: u.id, name: display, char };
         room = rooms.get(msg.instanceId) ?? null;
         if (!room) {
           const mode: ModeId = MODES.includes(msg.mode) ? msg.mode : "5v5";
-          room = { id: msg.instanceId, mode, sockets: new Map(), match: null as unknown as MatchState, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0 };
+          room = { id: msg.instanceId, mode, sockets: new Map(), match: null as unknown as MatchState, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {} };
           rooms.set(room.id, room);
+          room.sockets.set(ws, conn);
           newMatch(room, mode);
+        } else {
+          room.sockets.set(ws, conn);
+          assignSlot(room, conn);
         }
-        room.sockets.set(ws, conn);
-        assignSlot(room, conn);
         if (getPlayer(room.match, room.match.actor).human === conn.userId) schedule(room);
-        console.log(`[${room.id}] entrou ${u.username} (${room.sockets.size} conexões)`);
+        console.log(`[${room.id}] entrou ${u.username} (${room.sockets.size} conexões) · ${char.lineages.join("/")} nível ${char.level}`);
         broadcast(room, null, null);
       } catch (e) {
         console.error(e);
@@ -291,5 +372,5 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
 });
 
 httpServer.listen(PORT, () => {
-  console.log(`Activity rodando em http://localhost:${PORT}`);
+  console.log(`Activity rodando em http://localhost:${PORT} · banco: ${DB_FILE}`);
 });

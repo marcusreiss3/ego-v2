@@ -35,7 +35,8 @@ const statusEl = $("status");
 const stage = new Stage($("stage"));
 const qs = new URLSearchParams(location.search);
 
-type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number };
+type Progress = { xp: number; level: number; levelsUp: number; xpInto: number };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; progress?: Progress | null };
 
 let s: MatchState | null = null;
 let you: string | null = null;
@@ -493,7 +494,9 @@ function renderHud(msg: StateMsg) {
       const w = st.winner;
       const myTeam = p?.team ?? null;
       $("endText").textContent = w === "draw" ? `Empate · ${st.score.A} x ${st.score.B}` : `${w === myTeam ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${st.score.A} x ${st.score.B}`;
-      $("endStats").textContent = p ? `Você: ${p.stats.goals} gol(s) · ${p.stats.assists} assist. · ${p.stats.passesOk}/${p.stats.passes} passes · ${p.stats.dribblesOk} dribles · ${p.stats.tacklesOk} desarmes` : "";
+      const prog = msg.progress;
+      const xpLine = prog ? ` · +${prog.xp} XP · nível ${prog.level}${prog.levelsUp ? ` (subiu ${prog.levelsUp}!)` : ""}` : "";
+      $("endStats").textContent = p ? `Você: ${p.stats.goals} gol(s) · ${p.stats.assists} assist. · ${p.stats.passesOk}/${p.stats.passes} passes · ${p.stats.dribblesOk} dribles · ${p.stats.tacklesOk} desarmes${xpLine}` : "";
       const cards = $("cards");
       cards.replaceChildren(...[0, 1, 2].map((i) => {
         const rar = ["comum", "rara", "epica", "lendaria", "mitica"][Math.min(4, Math.floor(Math.random() ** 2 * 5))];
