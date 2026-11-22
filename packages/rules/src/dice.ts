@@ -135,7 +135,13 @@ export interface CheckResult {
  * Checagem contra uma dificuldade. A chance é limitada a 5%–95%; o dado mostrado é sorteado entre as faces
  * coerentes com o resultado (com o peso real de cada face).
  */
-export function check(rng: Rng, bonus: number, dc: number, profile: DiceProfile = DEFAULT_PROFILE, adv: Adv = 0): CheckResult {
+export function check(rng: Rng, bonus: number, dc: number, profile: DiceProfile = DEFAULT_PROFILE, adv: Adv = 0, reroll?: () => boolean): CheckResult {
+  const first = checkOnce(rng, bonus, dc, profile, adv);
+  if (!first.success && first.die.fumble && reroll?.()) return checkOnce(rng, bonus, dc, profile, adv);
+  return first;
+}
+
+function checkOnce(rng: Rng, bonus: number, dc: number, profile: DiceProfile, adv: Adv): CheckResult {
   const chance = checkChance(bonus, dc, profile, adv);
   const success = rng() < chance;
   const probs = faceProbs(adv);
@@ -167,6 +173,9 @@ export interface Side {
   mods: Mod[];
   adv: Adv;
   profile: DiceProfile;
+  /** Pode rerrolar uma falha crítica (passiva). */
+  reroll?: boolean;
+  onReroll?: () => void;
 }
 
 export function sideBonus(s: Side, ranked = false): number {
@@ -201,7 +210,11 @@ export function opposed(rng: Rng, atk: Side, def: Side, ranked = false): Opposed
   const chance = opposedChance(atk, def, ranked);
   const ab = sideBonus(atk, ranked);
   const db = sideBonus(def, ranked);
-  const die = rollDie(rng, atk.profile, atk.adv);
+  let die = rollDie(rng, atk.profile, atk.adv);
+  if (die.fumble && atk.reroll) {
+    atk.onReroll?.();
+    die = rollDie(rng, atk.profile, atk.adv);
+  }
   const total = die.face + ab;
   if (die.crit) return { success: true, atk: { die, total }, def: null, chance };
   if (die.fumble) return { success: false, atk: { die, total }, def: null, chance };

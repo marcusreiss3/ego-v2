@@ -25,6 +25,9 @@ export function createMatch(setup: MatchSetup): MatchState {
     keeperGuess: null,
     oncePerMatch: {},
     flags: {},
+    buffs: [],
+    copied: null,
+    armedCost: 0,
     stats: emptyStats(),
   }));
   const s: MatchState = {

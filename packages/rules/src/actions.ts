@@ -1,7 +1,8 @@
-// Resolução das ações (docs/PLANO.md 3.3–3.8).
+// Resolução das ações (docs/PLANO.md 3.3–3.8) com passivas, reações e técnicas (seção 7).
 
-import { FLOW, PASS, SHOT, type AttrKey, type ModeConfig } from '@ego/content';
-import { check, opposed, rollDie, capMods, type Mod, type Side } from './dice';
+import { FLOW, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
+import { capMods, check, opposed, rollDie, type Adv, type Mod, type Side } from './dice';
+import { applyEffects, applyStatus, hasSpecial, ignores, markedCellBonus, passiveAfterRoll, rangeBonus } from './effects';
 import {
   attackDir,
   attackGoalX,
@@ -32,6 +33,8 @@ export interface Ctx {
   ev: MatchEvent[];
   /** Gol marcado neste turno (encerra a resolução). */
   goal: Team | null;
+  /** Resultado da última jogada principal (para efeitos de técnica ao acertar/errar). */
+  ok: boolean | null;
 }
 
 // ---------- utilidades ----------
@@ -53,28 +56,96 @@ export function dropBall(ctx: Ctx, cell: Cell): void {
   giveBall(ctx, who && !hasStatus(who, 'caido') ? who : null, c);
 }
 
+export function moveTo(ctx: Ctx, who: PlayerState, to: Cell): void {
+  who.pos = { ...to };
+  if (ctx.s.ball.holder === who.id) ctx.s.ball.pos = { ...to };
+  ctx.ev.push({ t: 'move', id: who.id, path: [{ ...to }], withBall: ctx.s.ball.holder === who.id });
+}
+
+const say = (ctx: Ctx) => (text: string) => ctx.ev.push({ t: 'text', text, tone: 'info' });
+const mover = (ctx: Ctx) => (who: PlayerState, to: Cell) => moveTo(ctx, who, to);
+
 function rollView(who: PlayerState, label: string, side: Side, die: RollView['die'], total: number, vs: RollView['vs'], success: boolean, chance: number, ranked: boolean): RollView {
   return { who: who.id, label, attr: side.attr, die, mods: capMods(side.mods, ranked).parts, total, vs, success, chance };
 }
 
 const ranked = (ctx: Ctx) => ctx.s.setup.ranked;
+const bonusOf = (ctx: Ctx, side: Side) => side.attr + capMods(side.mods, ranked(ctx)).total;
 
-/** Disputa simples entre dois jogadores; registra o evento de rolagem. */
-function duel(ctx: Ctx, label: string, atk: PlayerState, atkAttr: AttrKey | number, def: PlayerState, defAttr: AttrKey | number, atkExtra: Mod[] = [], defExtra: Mod[] = []) {
-  const a = buildSide(ctx.s, atk, atkAttr, { situational: true, extra: atkExtra });
-  const d = buildSide(ctx.s, def, defAttr, { extra: defExtra });
-  const r = opposed(ctx.rng, a.side, d.side, ranked(ctx));
+function knockDown(ctx: Ctx, p: PlayerState): void {
+  if (applyStatus(ctx.s, p, 'caido', 1)) ctx.ev.push({ t: 'status', id: p.id, status: 'caido', on: true });
+}
+
+// ---------- reações armadas ----------
+
+export interface ReactionBoost {
+  mods: Mod[];
+  adv: Adv;
+  techId: string;
+}
+
+/** Se o jogador armou uma reação com esse gatilho, dispara: devolve o bônus para a rolagem de reação. */
+export function triggerReaction(ctx: Ctx, p: PlayerState, trigger: Trigger): ReactionBoost | null {
+  if (!p.armed) return null;
+  const def = getTechnique(p.armed);
+  if (!def || def.trigger !== trigger) return null;
+  const techId = p.armed;
+  p.armed = null;
+  p.armedCost = 0;
+  p.cooldowns[techId] = def.cooldown;
+  ctx.ev.push({ t: 'tech', id: p.id, tech: techId, awakening: false });
+  const mods: Mod[] = [];
+  let adv: Adv = 0;
+  for (const e of def.effects) {
+    if (e.k === 'bonus') mods.push({ source: 'habilidade', value: e.value, label: def.name });
+    if (e.k === 'vantagem') adv = 1;
+  }
+  return { mods, adv, techId };
+}
+
+function reactionAfter(ctx: Ctx, p: PlayerState, boost: ReactionBoost | null, success: boolean, target: PlayerState | null): void {
+  if (!boost) return;
+  const def = getTechnique(boost.techId);
+  if (!def) return;
+  for (const e of def.effects)
+    if ((e.k === 'aoSucesso' && success) || (e.k === 'aoFalhar' && !success)) applyEffects(ctx.s, p, e.efeitos, { target, label: def.name }, say(ctx), mover(ctx));
+}
+
+// ---------- disputa genérica ----------
+
+interface DuelSpec {
+  label: string;
+  atk: PlayerState;
+  atkAttr: AttrKey | number;
+  atkTag: RollTag;
+  def: PlayerState;
+  defAttr: AttrKey | number;
+  defTag: RollTag;
+  trigger?: Trigger;
+  atkExtra?: Mod[];
+}
+
+function duel(ctx: Ctx, d: DuelSpec) {
+  const boost = d.trigger ? triggerReaction(ctx, d.def, d.trigger) : null;
+  const a = buildSide(ctx.s, d.atk, d.atkAttr, { situational: true, extra: d.atkExtra, tag: d.atkTag });
+  const b = buildSide(ctx.s, d.def, d.defAttr, { extra: boost?.mods, adv: boost?.adv, tag: d.defTag });
+  if (a.foeAdv) b.side.adv = b.side.adv === 1 ? 0 : -1;
+  if (b.foeAdv) a.side.adv = a.side.adv === 1 ? 0 : -1;
+  const r = opposed(ctx.rng, a.side, b.side, ranked(ctx));
   a.consume();
-  d.consume();
-  const vs = r.def ? { who: def.id, label: def.name, die: r.def.die, total: r.def.total } : null;
-  ctx.ev.push({ t: 'roll', roll: rollView(atk, label, a.side, r.atk.die, r.atk.total, vs, r.success, r.chance, ranked(ctx)) });
+  b.consume();
+  const vs = r.def ? { who: d.def.id, label: d.def.name, die: r.def.die, total: r.def.total } : null;
+  ctx.ev.push({ t: 'roll', roll: rollView(d.atk, d.label, a.side, r.atk.die, r.atk.total, vs, r.success, r.chance, ranked(ctx)) });
+  passiveAfterRoll(ctx.s, d.atk, d.atkTag, r.success, d.def, say(ctx), mover(ctx));
+  passiveAfterRoll(ctx.s, d.def, d.defTag, !r.success, d.atk, say(ctx), mover(ctx));
+  reactionAfter(ctx, d.def, boost, !r.success, d.atk);
   return r;
 }
 
 // ---------- passe ----------
 
-export function passDc(from: Cell, to: Cell, style: 'rasteiro' | 'alto' | 'espaco'): number {
-  return PASS.baseDc + Math.max(0, cheb(from, to) - PASS.freeDistance) + (style === 'alto' ? PASS.altoExtraDc : 0);
+export function passDc(from: Cell, to: Cell, style: 'rasteiro' | 'alto' | 'espaco', extraFree = 0): number {
+  return PASS.baseDc + Math.max(0, cheb(from, to) - PASS.freeDistance - extraFree) + (style === 'alto' ? PASS.altoExtraDc : 0);
 }
 
 /** Adversários que podem cortar a linha do passe, na ordem do caminho, com a penalidade de cada um. */
@@ -88,8 +159,10 @@ export function passInterceptors(s: MatchState, m: ModeConfig, passer: PlayerSta
       const d = cheb(c, o.pos);
       if (d < best) { best = d; order = i; }
     });
+    const armedNear = o.armed && getTechnique(o.armed)?.trigger === 'passe_perto';
+    const reach = Math.max(1, rangeBonus(s, o, 'reacao'), armedNear ? 2 : 1);
     if (best === 0) out.push({ p: o, penalty: 0, order });
-    else if (best === 1) out.push({ p: o, penalty: m.adjacentInterceptPenalty, order });
+    else if (best <= reach) out.push({ p: o, penalty: m.adjacentInterceptPenalty, order });
   }
   return out.sort((a, b) => a.order - b.order);
 }
@@ -104,33 +177,51 @@ export function passMods(receiver: PlayerState | null): Mod[] {
  * Passe/cruzamento: checagem do passador contra a dificuldade, depois cada interceptador tenta cortar
  * (d20 + Defesa contra o total do passe; empate = corta). Retorna quem ficou com a bola.
  */
-function throwBall(ctx: Ctx, p: PlayerState, to: Cell, style: 'rasteiro' | 'alto' | 'espaco', label: string, receiver: PlayerState | null, extra: Mod[] = []): { ok: boolean; total: number; cutBy: PlayerState | null } {
-  const dc = passDc(p.pos, to, style);
-  const a = buildSide(ctx.s, p, 'passe', { situational: true, extra: [...extra, ...passMods(receiver)] });
-  const bonus = a.side.attr + capMods(a.side.mods, ranked(ctx)).total;
-  const r = check(ctx.rng, bonus, dc, a.side.profile, a.side.adv);
+function throwBall(ctx: Ctx, p: PlayerState, to: Cell, style: 'rasteiro' | 'alto' | 'espaco', label: string, receiver: PlayerState | null, tag: RollTag, extra: Mod[] = []): { ok: boolean; total: number; cutBy: PlayerState | null } {
+  const s = ctx.s;
+  const dc = passDc(p.pos, to, style, rangeBonus(s, p, 'passe'));
+  const a = buildSide(s, p, 'passe', { situational: true, extra: [...extra, ...passMods(receiver)], tag, rctx: { to } });
+  const bonus = bonusOf(ctx, a.side);
+  // receptor com "primeira" (ou técnica que ignora a dificuldade): o passe não rola contra a dificuldade
+  const autoOk = (receiver && hasSpecial(receiver, 'primeira') !== null) || ignores(s, p, 'dc_passe', { tag });
+  let total: number;
+  let crit = false;
+  if (autoOk) {
+    total = Math.max(dc, 10 + bonus);
+    ctx.ev.push({ t: 'roll', roll: { who: p.id, label, attr: a.side.attr, die: { natural: 10, face: 10, crit: false, fumble: false, adv: 0 }, mods: capMods(a.side.mods, ranked(ctx)).parts, total, vs: { dc }, success: true, chance: 1 } });
+  } else {
+    const r = check(ctx.rng, bonus, dc, a.side.profile, a.side.adv, a.side.reroll ? () => { a.side.onReroll?.(); return true; } : undefined);
+    ctx.ev.push({ t: 'roll', roll: rollView(p, label, a.side, r.die, r.total, { dc }, r.success, r.chance, ranked(ctx)) });
+    total = r.total;
+    crit = r.die.crit;
+    if (!r.success) {
+      a.consume();
+      p.stats.passes++;
+      return { ok: false, total, cutBy: null };
+    }
+  }
   a.consume();
-  ctx.ev.push({ t: 'roll', roll: rollView(p, label, a.side, r.die, r.total, { dc }, r.success, r.chance, ranked(ctx)) });
   p.stats.passes++;
-  if (!r.success) return { ok: false, total: r.total, cutBy: null };
-  if (style !== 'alto') {
-    for (const i of passInterceptors(ctx.s, ctx.m, p, to)) {
-      const d = buildSide(ctx.s, i.p, 'defesa', { extra: i.penalty ? [{ source: 'situacao', value: i.penalty, label: 'Longe da linha' }] : [] });
-      const dBonus = d.side.attr + capMods(d.side.mods, ranked(ctx)).total;
-      const c = check(ctx.rng, dBonus, r.total, d.side.profile, d.side.adv);
+  if (style !== 'alto' && !ignores(s, p, 'interceptacao', { tag })) {
+    for (const i of passInterceptors(s, ctx.m, p, to)) {
+      const boost = triggerReaction(ctx, i.p, 'passe_perto');
+      const extraMods: Mod[] = i.penalty ? [{ source: 'situacao', value: i.penalty, label: 'Longe da linha' }] : [];
+      const d = buildSide(s, i.p, 'defesa', { extra: [...extraMods, ...(boost?.mods ?? [])], adv: boost?.adv, tag: 'interceptacao', rctx: { to } });
+      const c = check(ctx.rng, bonusOf(ctx, d.side), total, d.side.profile, d.side.adv);
       d.consume();
-      ctx.ev.push({ t: 'roll', roll: rollView(i.p, 'Interceptação', d.side, c.die, c.total, { dc: r.total }, c.success, c.chance, ranked(ctx)) });
+      ctx.ev.push({ t: 'roll', roll: rollView(i.p, 'Interceptação', d.side, c.die, c.total, { dc: total }, c.success, c.chance, ranked(ctx)) });
+      reactionAfter(ctx, i.p, boost, c.success, p);
       if (c.success) {
         i.p.stats.interceptions++;
         gainFlow(ctx, i.p, FLOW.desarme);
-        return { ok: false, total: r.total, cutBy: i.p };
+        return { ok: false, total, cutBy: i.p };
       }
     }
   }
-  if (r.die.crit && receiver) addStatus(receiver, 'embalado');
-  gainFlow(ctx, p, r.die.crit ? FLOW.critico : FLOW.acerto);
+  if (crit && receiver) addStatus(receiver, 'embalado');
+  gainFlow(ctx, p, crit ? FLOW.critico : FLOW.acerto);
   p.stats.passesOk++;
-  return { ok: true, total: r.total, cutBy: null };
+  return { ok: true, total, cutBy: null };
 }
 
 function strayCell(ctx: Ctx, target: Cell): Cell {
@@ -148,6 +239,8 @@ function notePass(ctx: Ctx, from: PlayerState, to: PlayerState): void {
   // tabela: recebeu de volta de quem ele mesmo tinha passado
   if (lp && lp.from === to.id && lp.to === from.id) addStatus(to, 'tabela');
   ctx.s.lastPass = { from: from.id, to: to.id, turn: ctx.s.turn };
+  // "primeira": quem domina de primeira ganha força no próximo chute
+  if (hasSpecial(to, 'primeira') !== null) to.buffs.push({ roll: 'chute', value: 2, adv: 0, uses: 1, turns: 2, label: 'De primeira' });
 }
 
 export function doPass(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto' | 'espaco', targetId: string | undefined, cell: Cell | undefined, extra: Mod[] = []): string {
@@ -158,14 +251,16 @@ export function doPass(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto' | 'e
     extra = [...extra, { source: 'habilidade', value: SHOT.keeperCritReposicao, label: 'Reposição rápida' }];
     removeStatus(p, 'reposicao');
   }
-  const res = throwBall(ctx, p, to, style, label, receiver, extra);
+  const res = throwBall(ctx, p, to, style, label, receiver, 'passe', extra);
   if (res.cutBy) {
+    ctx.ok = false;
     ctx.ev.push({ t: 'ball', from: p.pos, to: res.cutBy.pos, arc: 0.3, kind: 'passe' });
     giveBall(ctx, res.cutBy, res.cutBy.pos);
     ctx.ev.push({ t: 'text', text: `${res.cutBy.name} corta o passe!`, tone: 'bad' });
     return `${p.name}: passe cortado por ${res.cutBy.name}`;
   }
   if (!res.ok) {
+    ctx.ok = false;
     const land = strayCell(ctx, to);
     ctx.ev.push({ t: 'ball', from: p.pos, to: land, arc: style === 'alto' ? 1.6 : 0.3, kind: 'passe' });
     dropBall(ctx, land);
@@ -173,26 +268,28 @@ export function doPass(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto' | 'e
     ctx.ev.push({ t: 'text', text: who ? `Passe torto, ${who.name} fica com ela` : 'Passe torto, bola solta!', tone: 'bad' });
     return `${p.name}: passe torto`;
   }
+  ctx.ok = true;
   ctx.ev.push({ t: 'ball', from: p.pos, to, arc: style === 'alto' ? 1.6 : 0.3, kind: 'passe' });
   if (style === 'espaco') {
     dropBall(ctx, to);
     ctx.ev.push({ t: 'text', text: 'Bola lançada no espaço', tone: 'info' });
     return `${p.name}: passe no espaço`;
   }
-  if (style === 'alto') return aerialContest(ctx, p, to, receiver, false);
+  if (style === 'alto') return aerialContest(ctx, p, to, false);
   giveBall(ctx, receiver, to);
   if (receiver) notePass(ctx, p, receiver);
+  passiveAfterRoll(ctx.s, p, 'passe', true, receiver, say(ctx), mover(ctx));
   ctx.ev.push({ t: 'text', text: `Passe certo pra ${receiver!.name}`, tone: 'good' });
   return `${p.name} → ${receiver!.name}`;
 }
 
-// ---------- disputa aérea / dividida ----------
+// ---------- disputa aérea ----------
 
 /**
  * Todos a até 1 casa do destino disputam (d20 + Físico; goleiro na própria área usa o maior entre Físico e Reflexo).
  * Empate favorece quem defende. Atacante que vence dentro da área adversária cabeceia (cruzamento).
  */
-function aerialContest(ctx: Ctx, passer: PlayerState, cell: Cell, intended: PlayerState | null, cross: boolean): string {
+function aerialContest(ctx: Ctx, passer: PlayerState, cell: Cell, cross: boolean): string {
   const cands = ctx.s.players.filter((o) => o.id !== passer.id && !cannotReact(o) && cheb(o.pos, cell) <= 1 && (!o.keeper || inArea(cell, o.team, ctx.m)));
   if (!cands.length) {
     dropBall(ctx, cell);
@@ -201,18 +298,20 @@ function aerialContest(ctx: Ctx, passer: PlayerState, cell: Cell, intended: Play
   }
   let best: { p: PlayerState; total: number } | null = null;
   for (const c of cands) {
+    const defending = c.team !== passer.team;
+    const boost = defending && cross ? triggerReaction(ctx, c, 'cruzamento_area') : null;
     const attr = c.keeper ? Math.max(c.attrs.fisico, c.attrs.reflexo) : c.attrs.fisico;
-    const b = buildSide(ctx.s, c, attr, {});
+    const b = buildSide(ctx.s, c, attr, { extra: boost?.mods, adv: boost?.adv, tag: 'aereo' });
     const die = rollDie(ctx.rng, b.side.profile, b.side.adv);
-    const total = die.face + b.side.attr + capMods(b.side.mods, ranked(ctx)).total;
+    const total = die.face + bonusOf(ctx, b.side);
     b.consume();
     ctx.ev.push({ t: 'roll', roll: rollView(c, 'Disputa aérea', b.side, die, total, null, false, 0, ranked(ctx)) });
-    const defending = c.team !== passer.team;
     if (!best || total > best.total || (total === best.total && defending)) best = { p: c, total };
   }
   const w = best!.p;
   giveBall(ctx, w, w.pos);
   const attacking = w.team === passer.team;
+  ctx.ok = attacking;
   if (attacking) {
     notePass(ctx, passer, w);
     gainFlow(ctx, w, FLOW.acerto);
@@ -224,7 +323,6 @@ function aerialContest(ctx: Ctx, passer: PlayerState, cell: Cell, intended: Play
     ctx.ev.push({ t: 'text', text: `${w.name} domina no alto`, tone: 'good' });
     return `${passer.name} → ${w.name} (alto)`;
   }
-  // defesa ganhou
   if (w.keeper) {
     ctx.ev.push({ t: 'text', text: `${w.name} sai do gol e segura!`, tone: 'bad' });
     w.stats.saves++;
@@ -239,13 +337,13 @@ function aerialContest(ctx: Ctx, passer: PlayerState, cell: Cell, intended: Play
     return `${w.name} afastou`;
   }
   ctx.ev.push({ t: 'text', text: `${w.name} ganha pelo alto`, tone: 'bad' });
-  void intended;
   return `${w.name} ganhou a bola alta`;
 }
 
 export function doCross(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto', cell: Cell, extra: Mod[] = []): string {
-  const res = throwBall(ctx, p, cell, style === 'alto' ? 'alto' : 'rasteiro', 'Cruzamento', null, extra);
+  const res = throwBall(ctx, p, cell, style === 'alto' ? 'alto' : 'rasteiro', 'Cruzamento', null, 'cruzamento', extra);
   if (res.cutBy) {
+    ctx.ok = false;
     ctx.ev.push({ t: 'ball', from: p.pos, to: res.cutBy.pos, arc: 0.3, kind: 'cruzamento' });
     giveBall(ctx, res.cutBy, res.cutBy.pos);
     ctx.ev.push({ t: 'text', text: `${res.cutBy.name} corta o cruzamento`, tone: 'bad' });
@@ -254,11 +352,12 @@ export function doCross(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto', ce
   const land = res.ok ? cell : strayCell(ctx, cell);
   ctx.ev.push({ t: 'ball', from: p.pos, to: land, arc: style === 'alto' ? 1.8 : 0.3, kind: 'cruzamento' });
   if (!res.ok) {
+    ctx.ok = false;
     dropBall(ctx, land);
     ctx.ev.push({ t: 'text', text: 'Cruzamento errado', tone: 'bad' });
     return `${p.name}: cruzamento errado`;
   }
-  return aerialContest(ctx, p, land, null, true);
+  return aerialContest(ctx, p, land, true);
 }
 
 // ---------- chute ----------
@@ -268,6 +367,7 @@ export function keeperOf(s: MatchState, defending: Team): PlayerState | undefine
 }
 
 export function shotBlockers(s: MatchState, p: PlayerState, target: Cell): PlayerState[] {
+  if (ignores(s, p, 'bloqueio', { tag: 'chute' })) return [];
   const path = line(p.pos, target).slice(1, -1);
   return opponents(s, p).filter((o) => !o.keeper && !cannotReact(o) && path.some((c) => eq(c, o.pos)));
 }
@@ -285,35 +385,46 @@ export function keeperZone(ctx: Ctx, keeper: PlayerState, shooter: PlayerState, 
   return others[Math.floor(ctx.rng() * others.length)];
 }
 
-export function zoneModifier(aimed: Zone, guessed: Zone): number {
+export function zoneModifier(aimed: Zone, guessed: Zone, opposite: number = SHOT.keeperOppositeZone): number {
   if (aimed === guessed) return SHOT.keeperRightZone;
   const a = zoneCol(aimed), g = zoneCol(guessed);
-  if ((a === 0 && g === 2) || (a === 2 && g === 0)) return SHOT.keeperOppositeZone;
+  if ((a === 0 && g === 2) || (a === 2 && g === 0)) return opposite;
   return 0;
 }
 
 /** Ataque base do chute (sem modificadores): atributo − distância − canto. */
-export function shotBase(m: ModeConfig, p: PlayerState, zone: Zone, header: boolean): number {
+export function shotBase(m: ModeConfig, p: PlayerState, zone: Zone, header: boolean, s?: MatchState): number {
   const attr = header ? Math.floor((p.attrs.finalizacao + p.attrs.fisico) / 2) : p.attrs.finalizacao;
   const dist = goalDistance(p.pos, p.team, m);
-  const corner = zoneCol(zone) !== 1 ? SHOT.cornerPenalty : 0;
-  return attr - Math.max(0, dist - SHOT.freeDistance) + corner;
+  const noDist = s ? ignores(s, p, 'distancia_chute', { tag: header ? 'cabecada' : 'chute', zone }) : false;
+  const noCorner = s ? ignores(s, p, 'canto', { tag: header ? 'cabecada' : 'chute', zone }) : false;
+  const corner = zoneCol(zone) !== 1 && !noCorner ? SHOT.cornerPenalty : 0;
+  return attr - (noDist ? 0 : Math.max(0, dist - SHOT.freeDistance)) + corner;
 }
 
 export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, extra: Mod[] = []): string {
   const s = ctx.s, m = ctx.m;
+  const tag: RollTag = header ? 'cabecada' : 'chute';
   const defending: Team = p.team === 'A' ? 'B' : 'A';
   const keeper = keeperOf(s, defending);
   const target = { x: attackGoalX(p.team, m), y: zoneGoalRow(zone, p.team, m) };
-  const a = buildSide(s, p, shotBase(m, p, zone, header), { situational: true, extra });
-  const die = rollDie(ctx.rng, a.side.profile, a.side.adv);
-  const total = die.face + a.side.attr + capMods(a.side.mods, ranked(ctx)).total;
+  const markAdv: Adv = markedCellBonus(s, p) ? 1 : 0;
+  const noZone = ignores(s, p, 'zona_goleiro', { tag, zone });
+  const blockers = shotBlockers(s, p, target);
+  const a = buildSide(s, p, shotBase(m, p, zone, header, s), { situational: true, extra, tag, rctx: { zone }, adv: markAdv });
+  let die = rollDie(ctx.rng, a.side.profile, a.side.adv);
+  if (die.fumble && a.side.reroll) {
+    a.side.onReroll?.();
+    die = rollDie(ctx.rng, a.side.profile, a.side.adv);
+  }
+  const total = die.face + bonusOf(ctx, a.side);
   a.consume();
   p.stats.shots++;
   const label = header ? 'Cabeçada' : 'Chute';
   const net = { x: attackGoalX(p.team, m) + attackDir(p.team) * 0.9, y: target.y };
 
   if (die.fumble) {
+    ctx.ok = false;
     ctx.ev.push({ t: 'roll', roll: rollView(p, label, a.side, die, total, null, false, 0, ranked(ctx)) });
     ctx.ev.push({ t: 'ball', from: p.pos, to: { x: net.x, y: target.y + (ctx.rng() < 0.5 ? -3 : 3) }, arc: 1.2, kind: 'chute' });
     ctx.ev.push({ t: 'text', text: 'Isolou! Tiro de meta.', tone: 'bad' });
@@ -322,12 +433,13 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
   }
 
   // bloqueio de quem está na trajetória
-  for (const b of shotBlockers(s, p, target)) {
-    const d = buildSide(s, b, 'defesa', {});
-    const c = check(ctx.rng, d.side.attr + capMods(d.side.mods, ranked(ctx)).total, total, d.side.profile, d.side.adv);
+  for (const b of blockers) {
+    const d = buildSide(s, b, 'defesa', { tag: 'bloqueio' });
+    const c = check(ctx.rng, bonusOf(ctx, d.side), total, d.side.profile, d.side.adv);
     d.consume();
     ctx.ev.push({ t: 'roll', roll: rollView(b, 'Bloqueio', d.side, c.die, c.total, { dc: total }, c.success, c.chance, ranked(ctx)) });
     if (c.success) {
+      ctx.ok = false;
       ctx.ev.push({ t: 'ball', from: p.pos, to: b.pos, arc: 0.2, kind: 'chute' });
       dropBall(ctx, strayCell(ctx, b.pos));
       ctx.ev.push({ t: 'text', text: `${b.name} bloqueia o chute!`, tone: 'bad' });
@@ -337,20 +449,27 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
   }
 
   let keeperCheck: ReturnType<typeof check> | null = null;
-  let kSide: Side | null = null;
+  let boost: ReactionBoost | null = null;
   if (keeper && !cannotReact(keeper)) {
+    boost = triggerReaction(ctx, keeper, 'chute_contra');
     const guess = keeperZone(ctx, keeper, p, zone);
-    let zMod = header ? (zoneCol(guess) === zoneCol(zone) ? SHOT.keeperRightZone : zoneModifier(zone, guess)) : zoneModifier(zone, guess);
+    const opposite = hasSpecial(keeper, 'zona_oposta') ?? SHOT.keeperOppositeZone;
+    let zMod = header ? (zoneCol(guess) === zoneCol(zone) ? SHOT.keeperRightZone : zoneModifier(zone, guess, opposite)) : zoneModifier(zone, guess, opposite);
     if (die.crit && zMod > 0) zMod = 0; // crítico: o goleiro não ganha o bônus de zona
+    if (noZone) zMod = 0; // técnica: o goleiro não escolhe zona
     const kExtra: Mod[] = header ? [{ source: 'situacao', value: SHOT.headerKeeperBonus, label: 'Cabeçada' }] : [];
-    const k = buildSide(s, keeper, keeper.attrs.reflexo + zMod, { extra: kExtra });
-    kSide = k.side;
-    keeperCheck = check(ctx.rng, k.side.attr + capMods(k.side.mods, ranked(ctx)).total, total, k.side.profile, k.side.adv);
+    if (boost) kExtra.push(...boost.mods);
+    const k = buildSide(s, keeper, keeper.attrs.reflexo + zMod, { extra: kExtra, adv: boost?.adv, tag: 'defesa_gk', rctx: { zone } });
+    if (a.foeAdv) k.side.adv = k.side.adv === 1 ? 0 : -1;
+    keeperCheck = check(ctx.rng, bonusOf(ctx, k.side), total, k.side.profile, k.side.adv);
     k.consume();
   }
   const scored = !keeperCheck?.success;
+  ctx.ok = scored;
   const vs = keeperCheck && keeper ? { who: keeper.id, label: keeper.name, die: keeperCheck.die, total: keeperCheck.total } : null;
   ctx.ev.push({ t: 'roll', roll: rollView(p, label, a.side, die, total, vs, scored, keeperCheck ? 1 - keeperCheck.chance : 1, ranked(ctx)) });
+  passiveAfterRoll(s, p, tag, scored, keeper ?? null, say(ctx), mover(ctx));
+  if (keeper) reactionAfter(ctx, keeper, boost, !scored, p);
 
   if (scored) {
     ctx.ev.push({ t: 'ball', from: p.pos, to: net, arc: header ? 0.4 : 0.8, kind: 'chute' });
@@ -377,7 +496,6 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
     giveBall(ctx, k, k.pos);
     ctx.ev.push({ t: 'text', text: `${k.name} defende!`, tone: 'bad' });
   }
-  void kSide;
   return `${p.name}: chute defendido por ${k.name}`;
 }
 
@@ -470,19 +588,17 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
   const o = getPlayer(ctx.s, targetId);
   const info = DRIBBLE_INFO[type];
   const dest = dribbleDest(ctx.s, ctx.m, p, o, type)!;
-  const r = duel(ctx, info.label, p, p.attrs[info.attr] + info.base, o, 'defesa', extra);
+  const r = duel(ctx, { label: info.label, atk: p, atkAttr: p.attrs[info.attr] + info.base, atkTag: 'drible', def: o, defAttr: 'defesa', defTag: 'desarme', trigger: 'drible_contra', atkExtra: extra });
   p.stats.dribbles++;
+  ctx.ok = r.success;
   if (r.success) {
     p.stats.dribblesOk++;
-    if (!eq(dest, p.pos)) {
-      p.pos = { ...dest };
-      ctx.s.ball.pos = { ...dest };
-      ctx.ev.push({ t: 'move', id: p.id, path: [{ ...dest }], withBall: true });
-    }
+    p.flags.ritmo = Math.min(9, (p.flags.ritmo ?? 0) + 1);
+    if (!eq(dest, p.pos) && isFree(ctx.s, dest, ctx.m)) moveTo(ctx, p, dest);
     const crit = r.atk.die.crit;
     if (type === 'corte') addStatus(o, 'desequilibrado');
     if (type === 'finta') addStatus(o, 'fora_posicao');
-    if (type === 'caneta' || crit) addStatus(o, 'caido', 1);
+    if (type === 'caneta' || crit) knockDown(ctx, o);
     if (type === 'chapeu') { addStatus(o, 'humilhado', 1); gainFlow(ctx, p, FLOW.chapeu); }
     if (type === 'giro') addStatus(p, 'embalado');
     for (const st of o.statuses) ctx.ev.push({ t: 'status', id: o.id, status: st.id, on: true });
@@ -490,6 +606,7 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
     ctx.ev.push({ t: 'text', text: type === 'giro' ? `${p.name} gira e protege` : `${info.label}! ${p.name} passa por ${o.name}`, tone: 'good' });
     return `${p.name}: ${info.label.toLowerCase()} em ${o.name}`;
   }
+  p.flags.ritmo = 0;
   if (type === 'giro') {
     ctx.ev.push({ t: 'text', text: `${p.name} não consegue girar`, tone: 'bad' });
     return `${p.name}: giro travado`;
@@ -503,27 +620,26 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
 
 // ---------- desarme ----------
 
-export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[] = []): string {
+export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[] = [], slide = false): string {
   const o = getPlayer(ctx.s, targetId);
   const protecting = hasStatus(o, 'protegendo');
-  const r = duel(ctx, 'Desarme', p, 'defesa', o, protecting ? o.attrs.fisico + 3 : 'drible', extra);
+  const r = duel(ctx, { label: slide ? 'Carrinho' : 'Desarme', atk: p, atkAttr: 'defesa', atkTag: 'desarme', def: o, defAttr: protecting ? o.attrs.fisico + 3 : 'drible', defTag: 'protecao', trigger: 'desarme_contra', atkExtra: extra });
   p.stats.tackles++;
+  ctx.ok = r.success;
   if (r.success) {
     p.stats.tacklesOk++;
     gainFlow(ctx, p, r.atk.die.crit ? FLOW.critico : FLOW.desarme);
     giveBall(ctx, p, p.pos);
+    o.flags.ritmo = 0;
     if (r.atk.die.crit) {
       const step = { x: p.pos.x + attackDir(p.team), y: p.pos.y };
-      if (isFree(ctx.s, step, ctx.m)) {
-        p.pos = step;
-        ctx.s.ball.pos = { ...step };
-        ctx.ev.push({ t: 'move', id: p.id, path: [step], withBall: true });
-      }
+      if (isFree(ctx.s, step, ctx.m)) moveTo(ctx, p, step);
     }
     ctx.ev.push({ t: 'text', text: `${p.name} rouba a bola de ${o.name}!`, tone: 'good' });
     return `${p.name} desarmou ${o.name}`;
   }
-  addStatus(p, 'desequilibrado');
+  if (slide) knockDown(ctx, p);
+  else addStatus(p, 'desequilibrado');
   ctx.ev.push({ t: 'text', text: `${o.name} escapa do desarme`, tone: 'bad' });
   return `${p.name}: errou o desarme`;
 }

@@ -46,7 +46,7 @@ export function shotChance(s: MatchState, p: PlayerState, zone: Zone, header = f
   const m = modeOf(s);
   const defending = p.team === 'A' ? 'B' : 'A';
   const keeper = keeperOf(s, defending);
-  const a = buildSide(s, p, shotBase(m, p, zone, header), { situational: true });
+  const a = buildSide(s, p, shotBase(m, p, zone, header, s), { situational: true, tag: header ? 'cabecada' : 'chute', rctx: { zone } });
   const ab = bonusOf(s, a.side);
   const target = { x: attackGoalX(p.team, m), y: zoneGoalRow(zone, p.team, m) };
   const blockers = shotBlockers(s, p, target).map((b) => {

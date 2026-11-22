@@ -1,4 +1,4 @@
-import type { Attrs, Cell, ModeId, Rarity, Role, Team } from '@ego/content';
+import type { Attrs, Cell, ModeId, Rarity, Role, RollTag, RuleId, Team } from '@ego/content';
 import type { DiceProfile, Die, Mod } from './dice';
 import type { RngState } from './rng';
 
@@ -43,6 +43,19 @@ export interface PlayerStats {
   turns: number;
 }
 
+export interface Buff {
+  roll: RollTag | "qualquer";
+  value: number;
+  adv: -1 | 0 | 1;
+  /** Desvantagem para o adversário da disputa. */
+  foeAdv?: boolean;
+  ignores?: RuleId[];
+  uses: number;
+  /** Turnos do próprio jogador até expirar. */
+  turns: number;
+  label: string;
+}
+
 export interface PlayerSetup {
   id: string;
   team: Team;
@@ -57,6 +70,10 @@ export interface PlayerSetup {
   lineages: string[];
   /** Técnicas montadas: até 4 ativas + 1 Despertar. */
   loadout: string[];
+  /** Técnicas compradas e o nível de evolução (0 base, 1 Evo I, 2 Evo II). */
+  techs?: Record<string, number>;
+  /** Variante escolhida por técnica (nível 15/25 da linhagem). */
+  variants?: Record<string, "A" | "B">;
   /** Bônus de rolagem vindo de equipamento por atributo (já limitado pelo item). */
   gear: Partial<Record<keyof Attrs, number>>;
   /** Usuário do Discord que controla; null = bot. */
@@ -82,8 +99,14 @@ export interface PlayerState extends PlayerSetup {
   keeperGuess: number | null;
   /** Usos restantes de passivas "1 vez por partida". */
   oncePerMatch: Record<string, number>;
-  /** Marcadores livres de técnicas (fase 2). */
+  /** Marcadores livres de técnicas (casa marcada, contadores de passivas). */
   flags: Record<string, number>;
+  /** Bônus temporários de técnicas (próxima rolagem de um tipo). */
+  buffs: Buff[];
+  /** Técnica copiada (passiva de copiar). */
+  copied: string | null;
+  /** Fôlego reservado pela reação armada. */
+  armedCost: number;
   stats: PlayerStats;
 }
 
