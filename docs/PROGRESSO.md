@@ -35,11 +35,19 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Goleiro com linhagem de linha (ou o contrário): só passivas de passe/físico valem.
 - Testes: 44 passando (10 novos de passivas e técnicas de cada tipo).
 
+## Fase 3 — Conteúdo ✅
+- `packages/content/src/lineages/`: as 21 linhagens (18 de linha + Fukaku, Renoir e Gagamaru no gol) com passivas, técnicas, Despertares (lendária/mítica), evoluções I/II, variantes A ("Econômica") e B ("Potente"), talentos e árvore gerada. Nomes e efeitos das técnicas são originais, inspirados só no estilo de jogo de cada linhagem.
+- Montador `lineage()`: gera tetos por raridade, evoluções/variantes padrão e a árvore (Técnica 3 · Evolução 2 · Talento 1 · Despertar 5).
+- Tamanho das árvores: comum 6 · rara 15 · épica 23 · lendária 30 · mítica 28 pontos.
+- Bots usam linhagens: escolhidas por raridade e posição, atributos até os tetos da linhagem, técnicas montadas por nível (espaços 1/5/15/25, Despertar a partir do 20, evoluções no 10 e no 30).
+- Testes: 150 passando (validação de cada linhagem + uma partida completa com o time todo de cada uma).
+
 ## Decisões tomadas pelo agente
+- **Soma dos tetos** passou a ser comum 56 · rara 64 · épica 72 · lendária 80 · mítica 88 (formas: comum 10/10/10/9/9/8 … mítica 17/17/14/14/13/13). Os valores antigos do plano (78–94) não cabiam com picos de 10 a 17. Pontos de atributo que não cabem nos tetos ficam guardados para quando o teto subir (linhagem secundária, nível 5 da linhagem, ascensão de raridade).
+- **Evolução II** existe para todas as raridades menos comum (mais profundidade de grind); por isso as árvores de rara/épica/lendária ficaram um pouco maiores que no plano. Com 50 pontos de técnica continua impossível completar três linhagens altas.
 - **Modelo de rolagem**: quem age rola o d20; quem defende faz uma checagem contra o total (empate = defesa), limitada a 5%–95%. Numa disputa, a chance final fica entre ~4% e ~96% (desvantagem pode puxar um pouco abaixo de 5%).
 - **Distância e canto** do chute e a distância do passe ficam fora do teto de modificadores (fazem parte da base/dificuldade), senão chute de longe ficaria forte demais.
 - **Duração**: "turnos de time" = turnos de CADA time por tempo (5v5: 20 de cada time por tempo).
 - **Cabeçada e defesa aérea** são automáticas (a IA de quem ganha a disputa decide), porque acontecem no turno de outro jogador.
 - **Goleiro humano** marca a zona com a ação "Ler"; sem isso, a leitura é automática.
 
-- (nenhuma nova nesta fase)

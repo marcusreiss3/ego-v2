@@ -48,7 +48,7 @@ registerLineage(TESTE);
 registerLineage(AURA);
 
 function setup(): MatchState {
-  const s = createMatch(quickSetup('5v5', { seed: 'tech' }));
+  const s = createMatch(quickSetup('5v5', { seed: 'tech', plain: true }));
   const p = getPlayer(s, 'A1');
   p.lineages = ['teste'];
   p.loadout = ['teste.bomba', 'teste.foco', 'teste.corte', 'teste.visao'];

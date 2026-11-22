@@ -23,7 +23,7 @@ import {
 } from '../src/index';
 
 const MODES: ModeId[] = ['3v3', '4v4', '5v5'];
-const match = (mode: ModeId = '5v5', seed = 'teste') => createMatch(quickSetup(mode, { seed }));
+const match = (mode: ModeId = '5v5', seed = 'teste') => createMatch(quickSetup(mode, { seed, plain: true }));
 
 /** Limpa o campo e coloca jogadores em posições fixas para testar uma regra isolada. */
 function place(s: MatchState, spots: Record<string, [number, number]>) {
@@ -58,7 +58,7 @@ describe('movimento', () => {
     expect(moveRange(s, p, false)).toBe(4);
     p.attrs.velocidade = 20;
     expect(moveRange(s, p, true)).toBe(7); // 5 + 2 de corrida, teto 7 no 5v5
-    const c = createMatch(quickSetup('3v3', { seed: 'x' }));
+    const c = createMatch(quickSetup('3v3', { seed: 'x', plain: true }));
     const q = getPlayer(c, 'A2');
     q.attrs.velocidade = 20;
     expect(moveRange(c, q, true)).toBe(5); // teto 5 no 3v3
