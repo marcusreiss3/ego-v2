@@ -139,6 +139,9 @@ export interface MatchState {
   nextTeam: Team;
   nextIdx: Record<Team, number>;
   focusNext: Record<Team, boolean>;
+  /** Turnos de rodízio desde o último foco, e quem teve o último foco (por time). */
+  rotSince: Record<Team, number>;
+  lastFocus: Record<Team, string | null>;
   kickoffTeam: Team;
   lastPass: { from: string; to: string; turn: number } | null;
   /** Último a tocar na bola de cada time (para assistência). */

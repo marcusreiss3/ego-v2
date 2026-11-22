@@ -320,7 +320,7 @@ function doMove(ctx: Ctx, p: PlayerState, to: Cell, sprint: boolean): void {
   const withBall = s.ball.holder === p.id;
   const path = line(p.pos, to).slice(1);
   let stop = path.length;
-  if (!withBall && !s.ball.holder) {
+  if (!withBall && !s.ball.holder && isFree(s, s.ball.pos, ctx.m)) {
     const i = path.findIndex((c) => eq(c, s.ball.pos));
     if (i >= 0) stop = i + 1;
   }
@@ -419,7 +419,7 @@ export function sanitizeTurn(s: MatchState, input: TurnInput): TurnInput {
   if (move) {
     p.pos = { ...move };
     if (s.ball.holder === p.id) s.ball.pos = { ...move };
-    else if (!s.ball.holder && line(saved.pos, move).some((c) => eq(c, s.ball.pos))) {
+    else if (!s.ball.holder && isFree(s, s.ball.pos, modeOf(s)) && line(saved.pos, move).some((c) => eq(c, s.ball.pos))) {
       p.pos = { ...s.ball.pos };
       s.ball.holder = p.id;
     }

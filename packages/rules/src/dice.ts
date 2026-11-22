@@ -101,9 +101,15 @@ export function rollDie(rng: Rng, profile: DiceProfile = DEFAULT_PROFILE, adv: A
   return makeDie(adv === 1 ? Math.max(a, b) : Math.min(a, b), profile, adv);
 }
 
-/** Chance (sem limite) de d20 + bonus >= dc, com crítico/falha automáticos. */
+const PROBS: Record<string, number[]> = { '-1': faceProbs(-1), '0': faceProbs(0), '1': faceProbs(1) };
+const chanceCache = new Map<string, number>();
+
+/** Chance (sem limite) de d20 + bonus >= dc, com crítico/falha automáticos. Resultado em cache (função pura). */
 export function rawCheckChance(bonus: number, dc: number, profile: DiceProfile = DEFAULT_PROFILE, adv: Adv = 0): number {
-  const probs = faceProbs(adv);
+  const k = `${bonus}|${dc}|${profile.critMin}|${profile.noFumble ? 1 : 0}|${adv}`;
+  const hit = chanceCache.get(k);
+  if (hit !== undefined) return hit;
+  const probs = PROBS[String(adv)];
   let p = 0;
   for (let n = 1; n <= 20; n++) {
     const d = makeDie(n, profile, adv);
@@ -111,6 +117,8 @@ export function rawCheckChance(bonus: number, dc: number, profile: DiceProfile =
     else if (d.fumble) continue;
     else if (d.face + bonus >= dc) p += probs[n - 1];
   }
+  if (chanceCache.size > 50000) chanceCache.clear();
+  chanceCache.set(k, p);
   return p;
 }
 

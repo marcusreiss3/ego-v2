@@ -42,6 +42,8 @@ export function createMatch(setup: MatchSetup): MatchState {
     nextTeam: 'A',
     nextIdx: { A: 0, B: 0 },
     focusNext: { A: true, B: true },
+    rotSince: { A: 0, B: 0 },
+    lastFocus: { A: null, B: null },
     kickoffTeam: 'A',
     lastPass: null,
     lastTouch: null,
@@ -73,7 +75,8 @@ export function kickoff(s: MatchState, team: Team): void {
   s.ball = { holder: starter.id, pos: { ...starter.pos } };
   s.kickoffTeam = team;
   s.nextTeam = team;
-  s.nextIdx = { A: 1 % m.outfield, B: 1 % m.outfield };
+  // a fila do rodízio continua de onde parou (não reinicia a cada gol)
+  if (s.turn === 0) s.nextIdx = { A: 1 % m.outfield, B: 1 % m.outfield };
   s.focusNext = { A: true, B: true };
   s.lastPass = null;
   s.lastTouch = starter.id;
@@ -122,6 +125,9 @@ export function baseMoveRange(p: PlayerState): number {
 
 // ---------- ordem dos turnos ----------
 
+/** Um turno de foco a cada N turnos do time. */
+export const FOCUS_EVERY = 3;
+
 /** Jogadores que entram no rodízio do time (goleiro só se for humano). */
 function rotation(s: MatchState, team: Team): PlayerState[] {
   return s.players.filter((p) => p.team === team && (!p.keeper || p.human));
@@ -152,14 +158,24 @@ export function advanceActor(s: MatchState): void {
       }
     }
     if (!ready.length) continue;
-    if (s.focusNext[team]) {
+    // turno de foco a cada FOCUS_EVERY turnos do time (e sempre na saída de bola)
+    if (s.focusNext[team] || s.rotSince[team] >= FOCUS_EVERY - 1) {
       s.focusNext[team] = false;
-      const focus = holder && holder.team === team
-        ? ready.find((p) => p.id === holder.id)
-        : [...ready].filter((p) => !p.keeper).sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos))[0];
-      if (focus) { s.actor = focus.id; return; }
+      let focus: PlayerState | undefined;
+      if (holder && holder.team === team) focus = ready.find((p) => p.id === holder.id);
+      else {
+        // defesa: o mais perto da bola, alternando com o segundo mais perto para não repetir sempre o mesmo
+        const near = [...ready].filter((p) => !p.keeper).sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos));
+        focus = near[0]?.id === s.lastFocus[team] && near[1] && cheb(near[1].pos, s.ball.pos) <= cheb(near[0].pos, s.ball.pos) + 1 ? near[1] : near[0];
+      }
+      if (focus) {
+        s.rotSince[team] = 0;
+        s.lastFocus[team] = focus.id;
+        s.actor = focus.id;
+        return;
+      }
     }
-    s.focusNext[team] = true;
+    s.rotSince[team]++;
     const m = modeOf(s);
     const slots = [...m.formation.map((f) => team + f.slot), team + 'G'];
     for (let i = 0; i < slots.length; i++) {

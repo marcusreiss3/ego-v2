@@ -2,7 +2,7 @@
 // Mede as metas da seção 4 do docs/PLANO.md por modo.
 
 import type { ModeId } from '@ego/content';
-import { applyTurn, botTurn, createMatch, eq, quickSetup, type MatchState, type QuickOpts } from '../src/index';
+import { applyTurn, botTurn, createMatch, DIFFICULTY_LEVEL_OFFSET, eq, quickSetup, type Difficulty, type MatchState, type QuickOpts } from '../src/index';
 
 export interface SimReport {
   mode: ModeId;
@@ -62,8 +62,27 @@ export function simulate(mode: ModeId, n: number, opts: QuickOpts = {}): SimRepo
   return r;
 }
 
+/** Confronto entre dificuldades (nível base 20 + deslocamento de cada dificuldade). */
+export function versus(mode: ModeId, n: number, a: Difficulty, b: Difficulty): { a: number; b: number; draws: number } {
+  const r = { a: 0, b: 0, draws: 0 };
+  for (let i = 0; i < n; i++) {
+    const s = createMatch(quickSetup(mode, {
+      seed: `vs-${mode}-${i}`,
+      teams: { A: { difficulty: a, level: 20 + DIFFICULTY_LEVEL_OFFSET[a] }, B: { difficulty: b, level: 20 + DIFFICULTY_LEVEL_OFFSET[b] } },
+    }));
+    for (let g = 0; g < 600 && !s.finished; g++) applyTurn(s, botTurn(s));
+    if (s.winner === 'A') r.a++;
+    else if (s.winner === 'B') r.b++;
+    else r.draws++;
+  }
+  return r;
+}
+
 const isMain = process.argv[1]?.replace(/\\/g, '/').endsWith('scripts/sim.ts');
-if (isMain) {
+if (isMain && process.argv[2] === 'versus') {
+  const n = Number(process.argv[3] ?? 40);
+  for (const mode of ['3v3', '4v4', '5v5'] as ModeId[]) console.log(mode, 'infernal x facil', JSON.stringify(versus(mode, n, 'infernal', 'facil')), 'normal x normal', JSON.stringify(versus(mode, n, 'normal', 'normal')));
+} else if (isMain) {
   const n = Number(process.argv[2] ?? 200);
   const modes = (process.argv[3] ? [process.argv[3]] : ['3v3', '4v4', '5v5']) as ModeId[];
   for (const mode of modes) {

@@ -33,6 +33,8 @@ export interface ModeConfig {
   rarityBudget: number;
   /** Multiplicador de ganho de Fluxo. */
   flowGain: number;
+  /** Bônus extra do goleiro neste modo (no 3v3 há poucos defensores). */
+  keeperBonus: number;
   /** Penalidade de interceptação para quem está colado na linha do passe. */
   adjacentInterceptPenalty: number;
   formation: FormationSlot[];
@@ -48,11 +50,12 @@ export const MODES: Record<ModeId, ModeConfig> = {
     areaDepth: 2,
     areaRows: [1, 5],
     wingLanes: 2,
-    shotMax: 6,
+    shotMax: 5,
     moveCap: 5,
-    turnsPerHalf: 12,
+    turnsPerHalf: 13,
     rarityBudget: 10,
     flowGain: 0.75,
+    keeperBonus: 1,
     adjacentInterceptPenalty: -2,
     formation: [
       { slot: '1', role: 'atacante', pos: { x: 4, y: 3 }, kickoff: { x: 5, y: 3 }, number: 9 },
@@ -70,9 +73,10 @@ export const MODES: Record<ModeId, ModeConfig> = {
     wingLanes: 3,
     shotMax: 7,
     moveCap: 6,
-    turnsPerHalf: 16,
+    turnsPerHalf: 18,
     rarityBudget: 13,
     flowGain: 1,
+    keeperBonus: 0,
     adjacentInterceptPenalty: -4,
     formation: [
       { slot: '1', role: 'atacante', pos: { x: 5, y: 4 }, kickoff: { x: 6, y: 4 }, number: 9 },
@@ -91,9 +95,10 @@ export const MODES: Record<ModeId, ModeConfig> = {
     wingLanes: 3,
     shotMax: 8,
     moveCap: 7,
-    turnsPerHalf: 20,
+    turnsPerHalf: 24,
     rarityBudget: 16,
     flowGain: 1,
+    keeperBonus: 0,
     adjacentInterceptPenalty: -4,
     formation: [
       { slot: '1', role: 'atacante', pos: { x: 6, y: 5 }, kickoff: { x: 7, y: 5 }, number: 9 },

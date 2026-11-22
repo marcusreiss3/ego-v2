@@ -51,9 +51,20 @@ export function giveBall(ctx: Ctx, to: PlayerState | null, pos: Cell): void {
 
 /** Bola cai numa casa: se tiver alguém lá, ele fica com ela. */
 export function dropBall(ctx: Ctx, cell: Cell): void {
-  const c = clampCell(cell, ctx.m);
+  let c = clampCell(cell, ctx.m);
   const who = playerAt(ctx.s, c) ?? null;
-  giveBall(ctx, who && !hasStatus(who, 'caido') ? who : null, c);
+  if (who && !hasStatus(who, 'caido')) return giveBall(ctx, who, c);
+  if (who) {
+    // quem está caído não domina: a bola escorre para a casa livre mais próxima
+    const free: Cell[] = [];
+    for (let dx = -1; dx <= 1; dx++)
+      for (let dy = -1; dy <= 1; dy++) {
+        const n = { x: c.x + dx, y: c.y + dy };
+        if ((dx || dy) && isFree(ctx.s, n, ctx.m)) free.push(n);
+      }
+    if (free.length) c = free[Math.floor(ctx.rng() * free.length)];
+  }
+  giveBall(ctx, null, c);
 }
 
 export function moveTo(ctx: Ctx, who: PlayerState, to: Cell): void {
@@ -459,7 +470,7 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
     if (noZone) zMod = 0; // técnica: o goleiro não escolhe zona
     const kExtra: Mod[] = header ? [{ source: 'situacao', value: SHOT.headerKeeperBonus, label: 'Cabeçada' }] : [];
     if (boost) kExtra.push(...boost.mods);
-    const k = buildSide(s, keeper, keeper.attrs.reflexo + zMod, { extra: kExtra, adv: boost?.adv, tag: 'defesa_gk', rctx: { zone } });
+    const k = buildSide(s, keeper, keeper.attrs.reflexo + SHOT.keeperBase + m.keeperBonus + zMod, { extra: kExtra, adv: boost?.adv, tag: 'defesa_gk', rctx: { zone } });
     if (a.foeAdv) k.side.adv = k.side.adv === 1 ? 0 : -1;
     keeperCheck = check(ctx.rng, bonusOf(ctx, k.side), total, k.side.profile, k.side.adv);
     k.consume();

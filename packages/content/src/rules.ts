@@ -34,6 +34,8 @@ export const PASS = {
 } as const;
 
 export const SHOT = {
+  /** Vantagem natural do goleiro na linha do gol. */
+  keeperBase: 2,
   freeDistance: 2,
   cornerPenalty: -2,
   keeperRightZone: 4,

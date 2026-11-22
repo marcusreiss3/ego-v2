@@ -54,7 +54,7 @@ export function shotChance(s: MatchState, p: PlayerState, zone: Zone, header = f
     return d.side;
   });
   let kSide: Side | null = null;
-  if (keeper && !hasStatus(keeper, 'caido')) kSide = buildSide(s, keeper, keeper.attrs.reflexo, { extra: header ? [{ source: 'situacao', value: SHOT.headerKeeperBonus, label: '' }] : [] }).side;
+  if (keeper && !hasStatus(keeper, 'caido')) kSide = buildSide(s, keeper, keeper.attrs.reflexo + SHOT.keeperBase + m.keeperBonus, { extra: header ? [{ source: 'situacao', value: SHOT.headerKeeperBonus, label: '' }] : [] }).side;
   // distribuição do modificador de zona do goleiro
   const zoneDist: [number, number][] = [];
   if (keeperRead === null) zoneDist.push([0, 1]);

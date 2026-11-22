@@ -42,6 +42,19 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Bots usam linhagens: escolhidas por raridade e posição, atributos até os tetos da linhagem, técnicas montadas por nível (espaços 1/5/15/25, Despertar a partir do 20, evoluções no 10 e no 30).
 - Testes: 150 passando (validação de cada linhagem + uma partida completa com o time todo de cada uma).
 
+## Fase 4 — IA dos bots ✅
+- `packages/rules/src/ai.ts` reescrita: avalia mover + ação juntos (até 4 posições candidatas), escolhe zona de chute, tipo de drible, passe rasteiro/alto, cruzamento para quem está na área; usa técnicas de ação quando compensam o fôlego, técnicas de apoio ligadas à jogada, arma reações na defesa e usa Despertar/Estado de Fluxo com o Fluxo cheio. Goleiro bot repõe e arma reação.
+- Dificuldades: Fácil (ruído alto, sem técnicas), Normal, Difícil, Infernal (sem ruído, mais ambição e leitura). Deslocamento de nível por dificuldade para Regional/treinos: Fácil −8, Normal 0, Difícil +5, Infernal +10.
+- Desempenho: cache das chances de checagem → ~0,2 ms por turno de bot.
+- Ajustes de regra a partir do simulador: goleiro +2 de base na linha do gol (+1 extra no 3v3), alcance de chute do 3v3 = 5, tempos de 13/18/24 turnos de cada time (3v3/4v4/5v5), turno de foco a cada 3 turnos do time (na defesa alterna entre os 2 mais perto da bola), fila do rodízio não reinicia a cada gol, bola não fica parada em casa de jogador caído.
+- Medições (`corepack pnpm sim`, bots nível 20 épicos, linhagens espelhadas):
+  - Gols por partida: 3v3 3,2 · 4v4 3,4 · 5v5 2,0 (meta 2–4 ✅).
+  - Turnos por jogador de linha: média 11; mínimo 5–7 em casos raros (meta ≥ 8 na média ✅, no mínimo ainda não).
+  - Chutes por posse: 0,55–0,74 (meta 0,25–0,45 ❌ — as posses são longas; fica para ajuste fino com jogadores reais).
+  - Infernal × Fácil: vence 92–97% (meta > 80% ✅). Normal × Normal: equilibrado.
+  - Zero erros de regra em 200+ partidas.
+- Testes: 150 passando.
+
 ## Decisões tomadas pelo agente
 - **Soma dos tetos** passou a ser comum 56 · rara 64 · épica 72 · lendária 80 · mítica 88 (formas: comum 10/10/10/9/9/8 … mítica 17/17/14/14/13/13). Os valores antigos do plano (78–94) não cabiam com picos de 10 a 17. Pontos de atributo que não cabem nos tetos ficam guardados para quando o teto subir (linhagem secundária, nível 5 da linhagem, ascensão de raridade).
 - **Evolução II** existe para todas as raridades menos comum (mais profundidade de grind); por isso as árvores de rara/épica/lendária ficaram um pouco maiores que no plano. Com 50 pontos de técnica continua impossível completar três linhagens altas.
