@@ -1,105 +1,396 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { eq, getP, options, type Action, type Cell, type Game, type Options, type Step, type TurnEvent } from "@ego/rules/legacy";
-import { Stage, wait } from "./scene";
+import { getMode, getTechnique, getLineage, FLOW, STAMINA, type ModeId } from "@ego/content";
+import {
+  DRIBBLE_INFO,
+  actionOptions,
+  dribbleChance,
+  eq,
+  getPlayer,
+  inArea,
+  isFree,
+  moveCells,
+  passChance,
+  shotChance,
+  tackleChance,
+  techProblem,
+  withPos,
+  type ActionInput,
+  type Cell,
+  type DribbleType,
+  type MatchEvent,
+  type MatchState,
+  type PlayerState,
+  type TurnInput,
+  type Zone,
+} from "@ego/rules";
+import { playCutin } from "./cutin";
+import { playRoll } from "./dice";
+import { Stage, TEAM_COLOR, wait } from "./scene";
+import { ballMs, MOVE_STEP_MS } from "./timing";
 
 declare const __DISCORD_CLIENT_ID__: string;
 
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
 const stage = new Stage($("stage"));
+const qs = new URLSearchParams(location.search);
 
-type StateMsg = { type: "state"; game: Game; you: string | null; event: TurnEvent | null; feed: string[]; now: number };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number };
 
-let game: Game | null = null;
+let s: MatchState | null = null;
 let you: string | null = null;
+let deadline = 0;
 let clockSkew = 0;
 let ws: WebSocket | null = null;
 let animating = false;
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const names = () => Object.fromEntries((s?.players ?? []).map((p) => [p.id, p.name]));
 
-// ---------- modos de ação (só no seu turno) ----------
+// ---------- plano do turno ----------
 
-type Mode = "mover" | "passar" | "driblar";
-let mode: Mode = "mover";
-let opts: Options | null = null;
+type Step = "move" | "action" | "pass" | "passCell" | "cross" | "dribble" | "dribbleType" | "tackle" | "mark" | "zone" | "tech" | "techTarget" | "repor" | "comandar" | "ler" | "ready";
+interface Plan {
+  move: Cell | null;
+  sprint: boolean;
+  action: ActionInput | null;
+  support: TurnInput["support"];
+  arm: string | null;
+  flow: TurnInput["flow"];
+  step: Step;
+  /** Estado intermediário dos submenus. */
+  passStyle?: "rasteiro" | "alto" | "espaco";
+  dribbleTarget?: string;
+  tech?: string;
+  techSlot?: "acao" | "apoio" | "despertar";
+}
+let plan: Plan = freshPlan();
+function freshPlan(): Plan {
+  return { move: null, sprint: false, action: null, support: null, arm: null, flow: null, step: "move" };
+}
 
 function myTurn() {
-  return !!game && !game.finished && !!you && game.actor === you && !animating;
+  return !!s && !s.finished && !!you && s.actor === you && !animating;
+}
+const me = (): PlayerState | null => (s && you ? getPlayer(s, you) : null);
+/** Roda `fn` com o jogador na casa planejada (para calcular opções e chances depois do movimento). */
+function atPlan<T>(fn: () => T): T {
+  const p = me()!;
+  return plan.move ? withPos(s!, p, plan.move, fn) : fn();
 }
 
-function sendAction(a: Action) {
-  if (!myTurn() || !ws) return;
-  ws.send(JSON.stringify({ type: "action", action: a }));
-  opts = null;
-  renderActions();
-  stage.clearMarkers();
+function sendTurn() {
+  if (!myTurn() || !ws || !plan.action) return;
+  const input: TurnInput = { move: plan.move, sprint: plan.sprint, action: plan.action, support: plan.support, arm: plan.arm, flow: plan.flow };
+  ws.send(JSON.stringify({ type: "turn", input }));
+  plan = freshPlan();
+  closeMenus();
+  render();
 }
 
-const pct = (x: number) => `${Math.round(x * 100)}%`;
+function setAction(a: ActionInput) {
+  plan.action = a;
+  plan.step = "ready";
+  closeMenus();
+  render();
+}
 
-function renderActions() {
-  const bar = $("actions");
+function closeMenus() {
+  $("menu").className = "menu panel";
+  $("zones").className = "panel";
+}
+
+// ---------- desenho do painel ----------
+
+function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; click: () => void }): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.innerHTML = `${label}<small>${sub}</small>`;
+  if (opts.on) b.classList.add("on");
+  if (opts.cls) b.classList.add(opts.cls);
+  b.disabled = !!opts.disabled;
+  b.onclick = (e) => { e.stopPropagation(); opts.click(); };
+  return b;
+}
+
+const ACTION_LABEL: Record<string, string> = {
+  nada: "Ficar", proteger: "Proteger", pedir: "Pedir bola", passe: "Passe", cruzamento: "Cruzamento", chute: "Chute", drible: "Drible",
+  desarme: "Desarme", marcar: "Marcar", repor: "Repor", comandar: "Comandar", ler: "Ler o chute", tecnica: "Técnica",
+};
+
+function render() {
+  const bar = $("plan");
   const hint = $("hint");
-  if (!myTurn() || !opts) {
+  stage.clearMarkers();
+  if (!myTurn() || !s) {
     bar.classList.remove("show");
     hint.classList.remove("show");
+    closeMenus();
     return;
   }
-  const o = opts;
-  const best = (xs: number[]) => (xs.length ? `até ${pct(Math.max(...xs))}` : "—");
-  const btns: { key: string; label: string; sub: string; on?: boolean; disabled?: boolean; click: () => void }[] = o.carrier
-    ? [
-        { key: "mover", label: "Conduzir", sub: "2 casas", on: mode === "mover", disabled: !o.move.length, click: () => setMode("mover") },
-        { key: "passar", label: "Passar", sub: best(o.pass.map((p) => p.chance)), on: mode === "passar", disabled: !o.pass.length, click: () => setMode("passar") },
-        { key: "chutar", label: "Chutar", sub: o.shot ? pct(o.shot) : "longe", disabled: !o.shot, click: () => sendAction({ kind: "chutar" }) },
-        { key: "driblar", label: "Driblar", sub: o.dribble.length ? "60%" : "ninguém perto", on: mode === "driblar", disabled: !o.dribble.length, click: () => setMode("driblar") },
-        { key: "esperar", label: "Esperar", sub: "segura", click: () => sendAction({ kind: "esperar" }) },
-      ]
-    : [
-        { key: "mover", label: "Mover", sub: "3 casas", on: mode === "mover", disabled: !o.move.length, click: () => setMode("mover") },
-        { key: "desarmar", label: "Desarmar", sub: o.tackle ? "35%" : "encoste no portador", disabled: !o.tackle, click: () => sendAction({ kind: "desarmar" }) },
-        { key: "esperar", label: "Esperar", sub: "segura", click: () => sendAction({ kind: "esperar" }) },
-      ];
-  bar.replaceChildren(
-    ...btns.map((b) => {
-      const el = document.createElement("button");
-      el.innerHTML = `${b.label}<small>${b.sub}</small>`;
-      if (b.on) el.classList.add("on");
-      el.disabled = !!b.disabled;
-      el.onclick = b.click;
-      return el;
-    }),
-  );
+  const p = me()!;
   bar.classList.add("show");
-  hint.textContent =
-    mode === "mover" ? "Clique numa casa verde" : mode === "passar" ? "Clique num companheiro" : "Clique no adversário que vai driblar";
+
+  // trilha do plano
+  const steps = $("steps");
+  const chip = (t: string, set: boolean) => `<span class="chip${set ? " set" : ""}">${t}</span>`;
+  const act = plan.action ? (plan.action.kind === "tecnica" ? getTechnique(plan.action.tech)?.name ?? "Técnica" : ACTION_LABEL[plan.action.kind]) : "ação?";
+  steps.innerHTML = [
+    chip(plan.move ? `Mover → ${plan.move.x},${plan.move.y}${plan.sprint ? " (corrida)" : ""}` : "Sem mover", !!plan.move),
+    plan.support ? chip(`Apoio: ${getTechnique(plan.support.tech)?.name}`, true) : "",
+    chip(act, !!plan.action),
+    plan.arm ? chip(`Reação: ${getTechnique(plan.arm)?.name}`, true) : "",
+    plan.flow ? chip(plan.flow.use === "estado" ? "Estado de Fluxo" : `Despertar: ${getTechnique(plan.flow.tech)?.name}`, true) : "",
+  ].join("");
+
+  // movimento
+  if (plan.step === "move" || plan.step === "action" || plan.step === "ready") {
+    for (const c of moveCells(s, p.id, plan.sprint)) stage.tile(c, plan.move && eq(c, plan.move) ? "#f5c542" : "#4ade80", plan.move && eq(c, plan.move) ? 0.55 : 0.28);
+    if (plan.move) stage.ghost(plan.move, TEAM_COLOR[p.team]);
+  }
+
+  const o = atPlan(() => actionOptions(s!, p.id));
+  const actions = $("actions");
+  const list: HTMLButtonElement[] = [];
+  const kindOn = (k: string) => plan.action?.kind === k;
+
+  if (p.keeper && o.carrier) {
+    list.push(btn("Repor", "passe +1", { on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
+  } else if (o.carrier) {
+    const bestPass = Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, "rasteiro", getPlayer(s!, id)))));
+    list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
+    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
+    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
+    if (o.cross) list.push(btn("Cruzar", "na área", { on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
+    list.push(btn("Proteger", "+3 vs desarme", { on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
+  } else if (p.keeper) {
+    list.push(btn("Ler o chute", "escolhe a zona", { on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
+    list.push(btn("Comandar", "+1 a um defensor", { on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
+  } else {
+    const tk = o.tackle[0];
+    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
+    list.push(btn("Pedir bola", "+1 no passe", { on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
+  }
+  // técnicas de ação
+  const acts = p.loadout.concat(p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === "acao");
+  if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { on: kindOn("tecnica"), cls: "tech", click: () => openTechMenu("acao") }));
+  list.push(btn("Ficar", "sem ação", { on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
+  const go = btn("Confirmar", plan.action ? "enviar jogada" : "escolha a ação", { cls: "go", disabled: !plan.action, click: sendTurn });
+  actions.replaceChildren(...list, go);
+
+  // extras: corrida, apoio, reação, Fluxo
+  const extras = $("extras");
+  const ex: HTMLButtonElement[] = [];
+  ex.push(btn("Corrida", p.folego >= STAMINA.sprintCost ? `+2 casas · ${STAMINA.sprintCost} fôlego` : "sem fôlego", { on: plan.sprint, disabled: p.folego < STAMINA.sprintCost, click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
+  const supports = p.loadout.filter((id) => getTechnique(id)?.kind === "apoio");
+  if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", click: () => openTechMenu("apoio") }));
+  const reacts = p.loadout.filter((id) => getTechnique(id)?.kind === "reacao");
+  if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", click: () => openReactMenu(reacts) }));
+  if (p.fluxo >= FLOW.max) {
+    ex.push(btn("Fluxo", "vantagem 2 ações", { on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
+    const aw = p.loadout.find((id) => getTechnique(id)?.kind === "despertar");
+    if (aw) {
+      const prob = techProblem(s, p, aw, "despertar");
+      ex.push(btn("Despertar", prob ?? getTechnique(aw)!.name, { on: plan.flow?.use === "despertar", disabled: !!prob, cls: "tech", click: () => { plan.flow = plan.flow?.use === "despertar" ? null : { use: "despertar", tech: aw }; render(); } }));
+    }
+  }
+  extras.replaceChildren(...ex);
+
+  // alvos no campo conforme o passo
+  let text = "Clique numa casa verde para mover (ou escolha a ação direto)";
+  if (plan.step === "pass" || plan.step === "repor") {
+    text = "Clique no companheiro";
+    const style = plan.step === "repor" ? "rasteiro" : plan.passStyle ?? "rasteiro";
+    for (const id of o.pass) {
+      const t = getPlayer(s, id);
+      const c = atPlan(() => passChance(s!, p, t.pos, style, t));
+      stage.targetMarker(id, pct(c), c >= 0.6 ? "#4ade80" : c >= 0.35 ? "#f5c542" : "#ff7a85");
+    }
+  }
+  if (plan.step === "passCell") {
+    text = "Clique numa casa vazia para lançar";
+    const from = plan.move ?? p.pos;
+    for (let dx = -6; dx <= 6; dx++)
+      for (let dy = -6; dy <= 6; dy++) {
+        const c = { x: from.x + dx, y: from.y + dy };
+        if ((dx || dy) && isFree(s, c, getMode(s.setup.mode))) stage.tile(c, "#f5c542", 0.18);
+      }
+  }
+  if (plan.step === "cross") {
+    text = "Clique numa casa da área";
+    const m = getMode(s.setup.mode);
+    const foe = p.team === "A" ? "B" : "A";
+    for (let x = 0; x < m.width; x++) for (let y = 0; y < m.height; y++) if (inArea({ x, y }, foe, m)) stage.tile({ x, y }, "#22d3ee", 0.3);
+  }
+  if (plan.step === "dribble" || (plan.step === "techTarget" && getTechnique(plan.tech!)?.base === "drible")) {
+    text = "Clique no adversário que vai driblar";
+    for (const d of o.dribble) stage.targetMarker(d.target, "driblar", "#f5c542");
+  }
+  if (plan.step === "mark") {
+    text = "Clique no adversário para marcar";
+    for (const id of o.mark) stage.targetMarker(id, "marcar", "#c9a2ff");
+  }
+  if (plan.step === "comandar") {
+    text = "Clique num defensor";
+    for (const t of s.players.filter((x) => x.team === p.team && !x.keeper)) stage.targetMarker(t.id, "+1", "#93c5fd");
+  }
+  if (plan.step === "techTarget") {
+    const def = getTechnique(plan.tech!)!;
+    if (def.target === "casa") text = "Clique numa casa vazia";
+    if (def.target === "aliado") { text = "Clique no aliado"; for (const t of s.players.filter((x) => x.team === p.team && x.id !== p.id)) stage.targetMarker(t.id, def.name, "#7c5cff"); }
+    if (def.target === "adversario") { text = "Clique no adversário"; for (const t of s.players.filter((x) => x.team !== p.team)) stage.targetMarker(t.id, def.name, "#7c5cff"); }
+    if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, def.name, "#7c5cff"); }
+    if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, def.name, "#7c5cff"); }
+  }
+  if (plan.step === "ready") text = "Pronto: confirme ou mude algo";
+  hint.textContent = text;
   hint.classList.add("show");
 }
 
-function setMode(m: Mode) {
-  mode = m;
-  showMarkers();
-  renderActions();
+// ---------- submenus ----------
+
+function showMenu(items: HTMLButtonElement[]) {
+  const m = $("menu");
+  m.replaceChildren(...items, btn("Fechar", "", { click: () => { closeMenus(); render(); } }));
+  m.className = "menu panel show";
 }
 
-function showMarkers() {
-  stage.clearMarkers();
-  if (!myTurn() || !opts) return;
-  if (mode === "mover") for (const c of opts.move) stage.tile(c, "#4ade80", 0.32);
-  if (mode === "passar") for (const p of opts.pass) stage.targetMarker(p.id, pct(p.chance), p.chance >= 0.6 ? "#4ade80" : p.chance >= 0.35 ? "#f5c542" : "#ff7a85");
-  if (mode === "driblar")
-    for (const d of opts.dribble) {
-      stage.targetMarker(d.id, "60%", "#f5c542");
-      stage.tile(d.dest, "#f5c542", 0.35);
+function openPassMenu() {
+  const p = me()!;
+  const o = atPlan(() => actionOptions(s!, p.id));
+  const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, style, getPlayer(s!, id)))));
+  showMenu([
+    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("No espaço", "casa vazia", { click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
+  ]);
+}
+
+function openDribbleTypes(target: string) {
+  const p = me()!;
+  const o = atPlan(() => actionOptions(s!, p.id));
+  const d = o.dribble.find((x) => x.target === target);
+  if (!d) return;
+  showMenu(d.types.map((t: DribbleType) =>
+    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { click: () => setAction({ kind: "drible", type: t, target }) }),
+  ));
+}
+
+function openTechMenu(slot: "acao" | "apoio") {
+  const p = me()!;
+  const ids = p.loadout.concat(slot === "acao" && p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === slot);
+  showMenu(ids.map((id) => {
+    const def = getTechnique(id)!;
+    const cd = p.cooldowns[id] ?? 0;
+    const noTarget = !def.target || def.target === "nenhum";
+    const baseNeedsParam = def.base && def.base !== "nenhuma";
+    const prob = noTarget && !baseNeedsParam ? atPlan(() => techProblem(s!, p, id, slot)) : cd > 0 ? `recarga ${cd}` : p.folego < def.cost ? "sem fôlego" : null;
+    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, {
+      disabled: !!prob,
+      on: (slot === "apoio" && plan.support?.tech === id) || (plan.action?.kind === "tecnica" && plan.action.tech === id),
+      click: () => {
+        closeMenus();
+        if (slot === "apoio" && noTarget) { plan.support = plan.support?.tech === id ? null : { tech: id }; render(); return; }
+        plan.tech = id;
+        plan.techSlot = slot;
+        if (def.base === "chute") { openZones(); return; }
+        if (def.base === "cruzamento") { plan.step = "cross"; render(); return; }
+        if (!noTarget || baseNeedsParam) { plan.step = "techTarget"; render(); return; }
+        setAction({ kind: "tecnica", tech: id });
+      },
+    });
+  }));
+}
+
+function openReactMenu(ids: string[]) {
+  const p = me()!;
+  showMenu(ids.map((id) => {
+    const def = getTechnique(id)!;
+    const prob = techProblem(s!, p, id, "reacao");
+    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
+  }));
+}
+
+function openZones(keeperRead = false) {
+  const p = me()!;
+  const goal = $("goal");
+  goal.replaceChildren();
+  $("zonesCap").textContent = keeperRead ? "Escolha onde vai esperar o chute" : "Escolha o canto (chance sem contar a leitura do goleiro)";
+  // zonas do ponto de vista de quem chuta: alto (0,1,2) em cima, baixo (3,4,5) embaixo
+  for (const z of [0, 1, 2, 3, 4, 5] as Zone[]) {
+    const b = document.createElement("button");
+    b.textContent = keeperRead ? ["↖", "↑", "↗", "↙", "↓", "↘"][z] : pct(atPlan(() => shotChance(s!, p, z)));
+    b.onclick = () => {
+      if (keeperRead) return setAction({ kind: "ler", zone: z });
+      if (plan.tech && getTechnique(plan.tech)?.base === "chute") return setAction({ kind: "tecnica", tech: plan.tech, zone: z });
+      setAction({ kind: "chute", zone: z });
+    };
+    goal.appendChild(b);
+  }
+  $("zones").className = "panel show";
+}
+
+// ---------- clique no campo ----------
+
+function onFieldClick(playerId: string | null, cell: Cell | null) {
+  if (!myTurn() || !s) return;
+  const p = me()!;
+  const o = atPlan(() => actionOptions(s!, p.id));
+  switch (plan.step) {
+    case "pass":
+      if (playerId && o.pass.includes(playerId)) setAction({ kind: "passe", style: plan.passStyle ?? "rasteiro", target: playerId });
+      return;
+    case "repor":
+      if (playerId && o.pass.includes(playerId)) setAction({ kind: "repor", target: playerId });
+      return;
+    case "passCell":
+      if (cell && isFree(s, cell, getMode(s.setup.mode))) setAction({ kind: "passe", style: "espaco", cell });
+      return;
+    case "cross":
+      if (cell && inArea(cell, p.team === "A" ? "B" : "A", getMode(s.setup.mode))) {
+        if (plan.tech && getTechnique(plan.tech)?.base === "cruzamento") setAction({ kind: "tecnica", tech: plan.tech, cell });
+        else setAction({ kind: "cruzamento", style: "alto", cell });
+      }
+      return;
+    case "dribble":
+      if (playerId && o.dribble.some((d) => d.target === playerId)) openDribbleTypes(playerId);
+      return;
+    case "mark":
+      if (playerId && o.mark.includes(playerId)) setAction({ kind: "marcar", target: playerId });
+      return;
+    case "comandar":
+      if (playerId) setAction({ kind: "comandar", target: playerId });
+      return;
+    case "techTarget": {
+      const def = getTechnique(plan.tech!)!;
+      const params = { target: playerId ?? undefined, cell: cell ?? undefined };
+      if (def.target === "casa" && !cell) return;
+      const problem = atPlan(() => techProblem(s!, p, plan.tech!, plan.techSlot ?? "acao", params));
+      if (problem) { banner(problem, "bad", 900); return; }
+      if (plan.techSlot === "apoio") { plan.support = { tech: plan.tech!, ...params }; plan.step = plan.action ? "ready" : "action"; render(); return; }
+      setAction({ kind: "tecnica", tech: plan.tech!, ...params });
+      return;
     }
+    default:
+      // mover: clicar numa casa verde (ou de novo na mesma para desfazer)
+      if (cell && moveCells(s, p.id, plan.sprint).some((c) => eq(c, cell))) {
+        plan.move = plan.move && eq(plan.move, cell) ? null : cell;
+        // trocou de lugar: a ação escolhida pode não valer mais
+        plan.action = null;
+        plan.step = "action";
+        render();
+      } else if (playerId === p.id) {
+        plan.move = null;
+        plan.action = null;
+        plan.step = "action";
+        render();
+      }
+  }
 }
 
 // ---------- input no campo ----------
 
 const canvas = stage.renderer.domElement;
 let drag: { x: number; y: number; moved: boolean } | null = null;
-let hoverTile: { cell: Cell; mesh: ReturnType<Stage["tile"]> } | null = null;
-
-// dedos/mouse ativos (pra pinça no celular)
 const pointers = new Map<number, { x: number; y: number }>();
 let pinchDist = 0;
 const spread = () => {
@@ -112,65 +403,43 @@ canvas.addEventListener("pointerdown", (e) => {
   canvas.setPointerCapture(e.pointerId);
   if (pointers.size === 2) {
     pinchDist = spread();
-    if (drag) drag.moved = true; // dois dedos nunca viram clique
+    if (drag) drag.moved = true;
   } else drag = { x: e.clientX, y: e.clientY, moved: false };
 });
 canvas.addEventListener("pointermove", (e) => {
   const prev = pointers.get(e.pointerId);
-  if (prev) {
-    // delta calculado na mão: movementX vem zerado no toque em alguns celulares
-    const mx = e.clientX - prev.x, my = e.clientY - prev.y;
-    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 2) {
-      const d = spread();
-      if (pinchDist > 0) stage.zoom = Math.min(2.2, Math.max(0.45, stage.zoom * (pinchDist / d)));
-      pinchDist = d;
-      return;
-    }
-    if (drag) {
-      if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) drag.moved = true;
-      if (drag.moved) {
-        stage.yawOffset += mx * 0.006;
-        stage.pitch = Math.min(1.35, Math.max(0.2, stage.pitch + my * 0.004));
-      }
-      return;
+  if (!prev) return;
+  const mx = e.clientX - prev.x, my = e.clientY - prev.y;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pointers.size === 2) {
+    const d = spread();
+    if (pinchDist > 0) stage.zoom = Math.min(2.2, Math.max(0.45, stage.zoom * (pinchDist / d)));
+    pinchDist = d;
+    return;
+  }
+  if (drag) {
+    if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 6) drag.moved = true;
+    if (drag.moved) {
+      stage.yawOffset += mx * 0.006;
+      stage.pitch = Math.min(1.35, Math.max(0.2, stage.pitch + my * 0.004));
     }
   }
-  if (e.pointerType !== "mouse") return;
-  // hover
-  if (!myTurn() || mode !== "mover" || !opts) return;
-  const { cell } = stage.pick(e.clientX, e.clientY);
-  if (hoverTile && (!cell || !eq(cell, hoverTile.cell))) {
-    stage.markers.remove(hoverTile.mesh);
-    hoverTile = null;
-  }
-  if (cell && !hoverTile && opts.move.some((c) => eq(c, cell))) hoverTile = { cell, mesh: stage.tile(cell, "#ffffff", 0.4) };
 });
 const forget = (e: PointerEvent) => {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinchDist = 0;
 };
-canvas.addEventListener("pointercancel", (e) => {
-  forget(e);
-  drag = null;
-});
+canvas.addEventListener("pointercancel", (e) => { forget(e); drag = null; });
 canvas.addEventListener("pointerup", (e) => {
   forget(e);
-  if (pointers.size > 0) return; // ainda tem dedo na tela
+  if (pointers.size > 0) return;
   const wasDrag = drag?.moved;
   drag = null;
-  if (wasDrag || !myTurn() || !opts) return;
+  if (wasDrag) return;
   const { playerId, cell } = stage.pick(e.clientX, e.clientY);
-  if (mode === "passar" && playerId && opts.pass.some((p) => p.id === playerId)) return sendAction({ kind: "passar", target: playerId });
-  if (mode === "driblar") {
-    const d = opts.dribble.find((x) => x.id === playerId || (cell && eq(x.dest, cell)));
-    if (d) return sendAction({ kind: "driblar", target: d.id });
-  }
-  if (mode === "mover" && cell && opts.move.some((c) => eq(c, cell))) return sendAction({ kind: "mover", to: cell });
+  onFieldClick(playerId, cell);
 });
-canvas.addEventListener("wheel", (e) => {
-  stage.zoom = Math.min(2.2, Math.max(0.45, stage.zoom * (1 + e.deltaY * 0.001)));
-}, { passive: true });
+canvas.addEventListener("wheel", (e) => { stage.zoom = Math.min(2.2, Math.max(0.45, stage.zoom * (1 + e.deltaY * 0.001))); }, { passive: true });
 function recenter() {
   stage.yawOffset = 0;
   stage.pitch = 0.62;
@@ -190,112 +459,172 @@ function banner(text: string, tone: string, ms: number) {
   bannerTimer = window.setTimeout(() => b.classList.remove("show"), ms);
 }
 
+const RARITY_COLOR: Record<string, string> = { comum: "#9CA3AF", rara: "#3B82F6", epica: "#A855F7", lendaria: "#F5C542", mitica: "#22D3EE" };
+const TEST_DROPS = ["Chuteira", "Caneleira", "Meião", "Munhequeira", "Faixa", "Essência", "Fragmento", "Moedas"];
+
 function renderHud(msg: StateMsg) {
-  const g = msg.game;
-  $("sa").textContent = String(g.score.A);
-  $("sb").textContent = String(g.score.B);
-  const actor = getP(g, g.actor);
-  const turnEl = $("turn");
+  const st = msg.match;
+  $("sa").textContent = String(st.score.A);
+  $("sb").textContent = String(st.score.B);
+  const m = getMode(st.setup.mode);
+  $("clock").textContent = `${st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${m.turnsPerHalf}`;
+  const actor = getPlayer(st, st.actor);
   const mine = actor.id === you;
-  turnEl.classList.toggle("mine", mine);
-  $("turnText").textContent = g.finished
-    ? "Fim de jogo"
-    : mine
-      ? `Sua vez! · turno ${g.turn + 1}`
-      : `Vez de ${actor.name}${actor.human ? "" : " (bot)"} · turno ${g.turn + 1}`;
+  $("turn").classList.toggle("mine", mine);
+  $("turnText").textContent = st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
   $("feed").replaceChildren(...msg.feed.map((t) => Object.assign(document.createElement("div"), { textContent: t })));
 
+  const p = you ? getPlayer(st, you) : null;
+  $("me").classList.toggle("show", !!p);
+  if (p) {
+    const lin = p.lineages[0] ? getLineage(p.lineages[0]) : null;
+    $("meName").textContent = p.name;
+    $("meLin").textContent = lin ? `${lin.name} · ${lin.rarity}` : "";
+    $("folegoN").textContent = String(Math.round(p.folego));
+    $("fluxoN").textContent = String(Math.round(p.fluxo));
+    ($("folego").firstElementChild as HTMLElement).style.width = `${p.folego}%`;
+    ($("fluxo").firstElementChild as HTMLElement).style.width = `${p.fluxo}%`;
+    $("fluxo").classList.toggle("full", p.fluxo >= FLOW.max);
+  }
+
   const end = $("end");
-  if (g.finished) {
-    const w = g.winner;
-    const myTeam = you ? getP(g, you).team : null;
-    $("endText").textContent =
-      w === "draw" ? `Empate · ${g.score.A} x ${g.score.B}` : `${w === myTeam ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${g.score.A} x ${g.score.B}`;
+  if (st.finished) {
+    if (!end.classList.contains("show")) {
+      const w = st.winner;
+      const myTeam = p?.team ?? null;
+      $("endText").textContent = w === "draw" ? `Empate · ${st.score.A} x ${st.score.B}` : `${w === myTeam ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${st.score.A} x ${st.score.B}`;
+      $("endStats").textContent = p ? `Você: ${p.stats.goals} gol(s) · ${p.stats.assists} assist. · ${p.stats.passesOk}/${p.stats.passes} passes · ${p.stats.dribblesOk} dribles · ${p.stats.tacklesOk} desarmes` : "";
+      const cards = $("cards");
+      cards.replaceChildren(...[0, 1, 2].map((i) => {
+        const rar = ["comum", "rara", "epica", "lendaria", "mitica"][Math.min(4, Math.floor(Math.random() ** 2 * 5))];
+        const item = TEST_DROPS[Math.floor(Math.random() * TEST_DROPS.length)];
+        const c = document.createElement("div");
+        c.className = "card";
+        c.innerHTML = `<div class="in"><div class="f">?</div><div class="b" style="--rar:${RARITY_COLOR[rar]}">${item}<small>${rar}</small></div></div>`;
+        setTimeout(() => c.classList.add("flip"), 500 + i * 450);
+        return c;
+      }));
+    }
     end.classList.add("show");
   } else end.classList.remove("show");
 }
 
-// timer do turno humano
 setInterval(() => {
   const bar = $("timer").firstElementChild as HTMLElement;
-  if (!game || !game.deadline || game.finished) {
-    bar.style.width = "0";
-    return;
-  }
-  const left = game.deadline - (Date.now() + clockSkew);
+  if (!s || !deadline || s.finished) { bar.style.width = "0"; return; }
+  const left = deadline - (Date.now() + clockSkew);
   bar.style.width = `${Math.max(0, Math.min(1, left / 30000)) * 100}%`;
 }, 200);
 
-$("again").addEventListener("click", () => ws?.send(JSON.stringify({ type: "restart" })));
+for (const b of document.querySelectorAll<HTMLButtonElement>("#end button[data-mode]")) b.addEventListener("click", () => ws?.send(JSON.stringify({ type: "restart", mode: b.dataset.mode })));
 
-// ---------- aplicar estado / animar lance ----------
+// ---------- animar eventos ----------
 
-async function playStep(s: Step) {
-  switch (s.s) {
+async function playEvent(e: MatchEvent) {
+  switch (e.t) {
     case "move":
-      stage.focusOn(s.id);
-      return stage.moveToken(s.id, s.path, s.withBall);
+      stage.focusOn(e.id);
+      return stage.moveToken(e.id, e.path, e.withBall, MOVE_STEP_MS);
     case "ball":
-      return stage.flyBall(s.from, s.to, s.arc, s.dur);
+      return stage.flyBall(e.to, e.arc, ballMs(e));
     case "give":
-      stage.giveBall(s.id, s.pos);
+      stage.giveBall(e.id, e.pos);
+      return;
+    case "roll":
+      return playRoll(e.roll, names());
+    case "status":
+      if (e.status === "caido" && e.on) return stage.fall(e.id);
       return;
     case "text":
-      banner(s.text, s.tone, s.tone === "goal" ? 2100 : 850);
-      if (s.tone === "goal") stage.burst(game ? getP(game, eventActor!).team : "A");
-      return wait(s.tone === "goal" ? 2200 : 900);
-    case "fall":
-      return stage.fall(s.id);
+      banner(e.text, e.tone, e.tone === "goal" ? 2100 : 760);
+      return wait(e.tone === "goal" ? 2200 : 800);
+    case "tech": {
+      const def = getTechnique(e.tech);
+      const p = s ? s.players.find((x) => x.id === e.id) : null;
+      return playCutin({ lineage: def?.lineage ?? null, tech: def?.name ?? e.tech, player: p?.name ?? "", color: TEAM_COLOR[p?.team ?? "A"], awakening: e.awakening });
+    }
+    case "goal":
+      stage.burst(e.team);
+      stage.shake();
+      return wait(300);
+    case "halftime":
+      banner("Intervalo", "info", 1100);
+      return wait(1200);
     case "reset":
+      return wait(650);
+    case "end":
       return wait(600);
   }
 }
 
-let eventActor: string | null = null;
-
-async function applyState(msg: StateMsg, ev: TurnEvent | null) {
-  if (ev) {
+async function applyState(msg: StateMsg) {
+  if (msg.events?.length && s) {
     animating = true;
-    renderActions();
-    stage.clearMarkers();
-    eventActor = ev.actor;
-    stage.setActive(ev.actor, ev.actor === you);
-    stage.focusOn(ev.actor, true);
+    render();
+    const actorId = msg.actor;
+    stage.setActive(actorId, actorId === you);
+    stage.focusOn(actorId, true);
     await wait(250);
-    for (const s of ev.steps) await playStep(s);
+    for (const e of msg.events) await playEvent(e);
     animating = false;
   }
-  game = msg.game;
+  s = msg.match;
   you = msg.you;
-  stage.setViewTeam(you ? getP(game, you).team : "A");
-  stage.sync(game, you);
+  deadline = msg.deadline;
+  stage.setMode(getMode(s.setup.mode));
+  stage.setViewTeam(you ? getPlayer(s, you).team : "A");
+  stage.sync(s, you);
   renderHud(msg);
-  await stage.settle(game, ev ? 450 : 0);
-  const mine = game.actor === you && !game.finished;
-  stage.setActive(game.finished ? null : game.actor, mine);
-  stage.focusOn(game.actor, mine);
-  mode = "mover";
-  opts = mine ? options(game, game.actor) : null;
-  showMarkers();
-  renderActions();
+  await stage.settle(s, msg.events ? 450 : 0);
+  const mine = s.actor === you && !s.finished;
+  stage.setActive(s.finished ? null : s.actor, mine);
+  stage.focusOn(s.actor, mine);
+  plan = freshPlan();
+  if (mine) plan.step = "action";
+  render();
 }
 
 let chain: Promise<void> = Promise.resolve();
 function onState(msg: StateMsg) {
   clockSkew = msg.now - Date.now();
-  chain = chain.then(() => applyState(msg, msg.event)).catch((e) => console.error(e));
+  chain = chain.then(() => applyState(msg)).catch((e) => console.error(e));
+}
+
+// ---------- telas de demonstração (para capturas de tela no navegador) ----------
+
+async function demo(kind: string) {
+  if (!s) return;
+  const p = s.players.find((x) => x.lineages.length) ?? s.players[0];
+  if (kind === "dice") {
+    for (;;) {
+      await playRoll({ who: p.id, label: "Chute", attr: 9, die: { natural: 17, face: 17, crit: false, fumble: false, adv: 1 }, mods: [{ source: "situacao", value: 1, label: "Apoio" }, { source: "habilidade", value: 2, label: "Passiva" }], total: 29, vs: { who: "BG", label: "Goleiro", die: { natural: 8, face: 8, crit: false, fumble: false, adv: 0 }, total: 22 }, success: true, chance: 0.62 }, names());
+    }
+  }
+  if (kind === "cutin") {
+    const t = p.lineages[0] ? getLineage(p.lineages[0])?.techniques[0] : null;
+    for (;;) await playCutin({ lineage: p.lineages[0] ?? null, tech: t?.name ?? "Técnica", player: p.name, color: TEAM_COLOR[p.team], awakening: qs.get("aw") === "1", static: true });
+  }
+  if (kind === "end") {
+    // só visual: mostra a tela final com o estado atual marcado como encerrado
+    const fake = { ...s, finished: true, winner: "A" as const, score: { A: 3, B: 1 } };
+    renderHud({ type: "state", seq: 0, match: fake, you, events: null, actor: null, feed: [], deadline: 0, now: Date.now() });
+  }
+  if (kind === "zones" && myTurn()) openZones();
+  if (kind === "menu" && myTurn()) openTechMenu("acao");
 }
 
 // ---------- conexão ----------
 
 function connect(join: Record<string, unknown>) {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", ...join })));
+  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", mode: qs.get("mode") ?? undefined, ...join })));
   ws.addEventListener("message", (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "state") {
       statusEl.classList.add("hide");
+      const first = !s;
       onState(msg);
+      if (first && qs.get("demo")) chain = chain.then(() => { void demo(qs.get("demo")!); });
     }
   });
   ws.addEventListener("close", () => {
@@ -305,29 +634,16 @@ function connect(join: Record<string, unknown>) {
 }
 
 async function main() {
-  const qs = new URLSearchParams(location.search);
   if (!qs.has("frame_id")) {
-    // fora do Discord: só o modo de teste local (servidor precisa de ACTIVITY_DEV_LOGIN=1)
-    if (qs.has("dev")) return connect({ dev: true, instanceId: "dev", name: qs.get("dev") || "Dev" });
+    if (qs.has("dev")) return connect({ dev: true, instanceId: qs.get("room") ?? "dev", name: qs.get("dev") || "Dev" });
     statusEl.textContent = "Abra pelo Discord (App Launcher ou comando Launch).";
     return;
   }
-
   const sdk = new DiscordSDK(__DISCORD_CLIENT_ID__);
   await sdk.ready();
   statusEl.textContent = "Autorizando…";
-  const { code } = await sdk.commands.authorize({
-    client_id: __DISCORD_CLIENT_ID__,
-    response_type: "code",
-    state: "",
-    prompt: "none",
-    scope: ["identify"],
-  });
-  const res = await fetch("/api/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
+  const { code } = await sdk.commands.authorize({ client_id: __DISCORD_CLIENT_ID__, response_type: "code", state: "", prompt: "none", scope: ["identify"] });
+  const res = await fetch("/api/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
   const { access_token, error } = await res.json();
   if (!access_token) throw new Error(error ?? "sem access_token");
   await sdk.commands.authenticate({ access_token });
@@ -340,3 +656,5 @@ main().catch((e) => {
   statusEl.textContent = `Erro: ${e?.message ?? e}`;
   statusEl.classList.remove("hide");
 });
+
+export type { ModeId };

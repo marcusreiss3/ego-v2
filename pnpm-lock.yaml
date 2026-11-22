@@ -26,6 +26,9 @@ importers:
       '@discord/embedded-app-sdk':
         specifier: ^2.5.0
         version: 2.5.0
+      '@ego/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@ego/rules':
         specifier: workspace:*
         version: link:../../packages/rules

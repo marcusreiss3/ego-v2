@@ -3,7 +3,7 @@
 // Personalizado: coloque imagens em client/public/portraits/ e liste em portraits.json:
 //   { "A1": "camisa9.png", "B1": "rival.png" }   (chave = id do slot: A1..A4, AG, B1..B4, BG)
 
-import type { Player } from "@ego/rules/legacy";
+import type { PlayerState as Player } from "@ego/rules";
 
 const SIZE = 256;
 
@@ -45,7 +45,7 @@ const EYES = ["#2b6cff", "#3aa86b", "#a8642b", "#7b3fc4", "#c43f5a", "#1f9bb0"];
 
 /** Personagem original estilo anime, desenhado com formas simples. */
 function drawOriginal(ctx: CanvasRenderingContext2D, p: Player, bg: string) {
-  const r = rng(hash(p.id + p.botName));
+  const r = rng(hash(p.id + String(p.number)));
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
   const hair = pick(HAIR), skin = pick(SKIN), eye = pick(EYES);
   const style = Math.floor(r() * 4);

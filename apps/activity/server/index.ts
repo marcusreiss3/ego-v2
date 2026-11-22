@@ -2,19 +2,18 @@ import { createServer, type IncomingMessage } from "node:http";
 import { fileURLToPath } from "node:url";
 import { createServer as createVite } from "vite";
 import { WebSocketServer, type WebSocket } from "ws";
+import { HUMAN_TURN_MS, type ModeId } from "@ego/content";
 import {
-  HUMAN_SLOTS,
-  HUMAN_TURN_MS,
-  applyAction,
-  botAction,
-  createGame,
-  eventDuration,
-  getP,
-  validate,
-  type Action,
-  type Game,
-  type TurnEvent,
-} from "@ego/rules/legacy";
+  applyTurn,
+  botTurn,
+  createMatch,
+  getPlayer,
+  quickSetup,
+  type MatchEvent,
+  type MatchState,
+  type TurnInput,
+} from "@ego/rules";
+import { eventsMs } from "../client/timing";
 
 const PORT = Number(process.env.ACTIVITY_PORT ?? 5173);
 const CLIENT_ID = process.env.DISCORD_CLIENT_ID;
@@ -26,6 +25,7 @@ if (!CLIENT_ID || !CLIENT_SECRET) {
 }
 
 const root = fileURLToPath(new URL("../client", import.meta.url));
+const MODES: ModeId[] = ["3v3", "4v4", "5v5"];
 
 // ---------- Discord ----------
 
@@ -35,12 +35,7 @@ async function exchangeCode(code: string): Promise<string> {
   const res = await fetch("https://discord.com/api/oauth2/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      client_id: CLIENT_ID!,
-      client_secret: CLIENT_SECRET!,
-      grant_type: "authorization_code",
-      code,
-    }),
+    body: new URLSearchParams({ client_id: CLIENT_ID!, client_secret: CLIENT_SECRET!, grant_type: "authorization_code", code }),
   });
   const data = (await res.json()) as { access_token?: string };
   if (!res.ok || !data.access_token) throw new Error(`token exchange falhou: ${JSON.stringify(data)}`);
@@ -48,9 +43,7 @@ async function exchangeCode(code: string): Promise<string> {
 }
 
 async function fetchUser(accessToken: string): Promise<DiscordUser> {
-  const res = await fetch("https://discord.com/api/users/@me", {
-    headers: { Authorization: `Bearer ${accessToken}` },
-  });
+  const res = await fetch("https://discord.com/api/users/@me", { headers: { Authorization: `Bearer ${accessToken}` } });
   if (!res.ok) throw new Error(`users/@me falhou: ${res.status}`);
   return (await res.json()) as DiscordUser;
 }
@@ -75,23 +68,36 @@ function readJson(req: IncomingMessage): Promise<any> {
 type Conn = { userId: string; name: string };
 type Room = {
   id: string;
+  mode: ModeId;
   sockets: Map<WebSocket, Conn>;
-  game: Game;
+  match: MatchState;
   timer: NodeJS.Timeout | null;
   /** Antes disso o cliente ainda está animando o lance anterior. */
   readyAt: number;
+  /** Prazo do turno humano (0 = bot). */
+  deadline: number;
   feed: string[];
+  seq: number;
 };
 const rooms = new Map<string, Room>();
+
+/** Ordem em que humanos ocupam os lugares (atacantes primeiro, alternando os times). */
+function humanSlots(mode: ModeId): string[] {
+  const n = mode === "3v3" ? 2 : mode === "4v4" ? 3 : 4;
+  const out: string[] = [];
+  for (let i = 1; i <= n; i++) out.push(`A${i}`, `B${i}`);
+  return out;
+}
 
 function send(ws: WebSocket, msg: unknown) {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
 }
 
-function broadcast(room: Room, event: TurnEvent | null) {
+function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null) {
+  room.seq++;
   for (const [ws, c] of room.sockets) {
-    const you = room.game.players.find((p) => p.human === c.userId)?.id ?? null;
-    send(ws, { type: "state", game: room.game, you, event, feed: room.feed, now: Date.now() });
+    const you = room.match.players.find((p) => p.human === c.userId)?.id ?? null;
+    send(ws, { type: "state", seq: room.seq, match: room.match, you, events, actor, feed: room.feed, deadline: room.deadline, now: Date.now() });
   }
 }
 
@@ -99,59 +105,64 @@ function broadcast(room: Room, event: TurnEvent | null) {
 function schedule(room: Room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
-  const g = room.game;
-  if (g.finished) return;
-  const actor = getP(g, g.actor);
+  const s = room.match;
+  if (s.finished) {
+    room.deadline = 0;
+    return;
+  }
+  const actor = getPlayer(s, s.actor);
   const wait = Math.max(0, room.readyAt - Date.now());
   if (actor.human) {
-    g.deadline = room.readyAt + HUMAN_TURN_MS;
-    room.timer = setTimeout(() => play(room, botAction(g, g.actor)), wait + HUMAN_TURN_MS);
+    room.deadline = room.readyAt + HUMAN_TURN_MS;
+    room.timer = setTimeout(() => play(room, botTurn(s)), wait + HUMAN_TURN_MS);
   } else {
-    g.deadline = 0;
-    room.timer = setTimeout(() => play(room, botAction(g, g.actor)), wait + 350);
+    room.deadline = 0;
+    room.timer = setTimeout(() => play(room, botTurn(s)), wait + 300);
   }
 }
 
-function play(room: Room, action: Action) {
-  const ev = applyAction(room.game, action);
-  room.feed = [ev.summary, ...room.feed].slice(0, 6);
-  room.readyAt = Date.now() + eventDuration(ev);
+function play(room: Room, input: TurnInput) {
+  const r = applyTurn(room.match, input);
+  room.feed = [r.summary, ...room.feed].slice(0, 6);
+  room.readyAt = Date.now() + eventsMs(r.events);
   schedule(room);
-  broadcast(room, ev);
+  broadcast(room, r.events, r.actor);
 }
 
 function assignSlot(room: Room, c: Conn) {
-  const g = room.game;
-  const mine = g.players.find((p) => p.human === c.userId);
-  if (mine) return;
-  const free = HUMAN_SLOTS.map((id) => getP(g, id)).find((p) => !p.human);
+  const s = room.match;
+  if (s.players.some((p) => p.human === c.userId)) return;
+  const free = humanSlots(room.mode).map((id) => getPlayer(s, id)).find((p) => !p.human);
   if (!free) return; // sala cheia: assiste
   free.human = c.userId;
   free.name = c.name;
 }
 
 function releaseSlot(room: Room, userId: string) {
-  // ainda tem outra aba aberta do mesmo usuário?
   if ([...room.sockets.values()].some((c) => c.userId === userId)) return;
-  const p = room.game.players.find((x) => x.human === userId);
+  const p = room.match.players.find((x) => x.human === userId);
   if (!p) return;
   p.human = null;
-  p.name = p.botName;
-  if (room.game.actor === p.id) schedule(room);
+  const original = room.match.setup.players.find((x) => x.id === p.id);
+  p.name = original?.name ?? p.name;
+  if (room.match.actor === p.id) schedule(room);
 }
 
-function newGame(room: Room) {
-  const old = room.game;
-  room.game = createGame();
-  // humanos continuam nos mesmos lugares
-  for (const p of old?.players ?? []) {
-    if (!p.human) continue;
-    const q = getP(room.game, p.id);
-    q.human = p.human;
-    q.name = p.name;
-  }
-  room.feed = ["Nova partida!"];
-  room.readyAt = Date.now() + 800;
+function newMatch(room: Room, mode: ModeId) {
+  const humans = room.match ? room.match.players.filter((p) => p.human).map((p) => ({ id: p.id, human: p.human!, name: p.name })) : [];
+  room.mode = mode;
+  room.match = createMatch(quickSetup(mode, { seed: `${room.id}-${Date.now()}`, level: 20, rarity: "epica", firstTo: null }));
+  // humanos voltam para lugares equivalentes
+  const slots = humanSlots(mode);
+  humans.forEach((h, i) => {
+    const id = slots.includes(h.id) ? h.id : slots[i];
+    if (!id) return;
+    const p = getPlayer(room.match, id);
+    p.human = h.human;
+    p.name = h.name;
+  });
+  room.feed = [`Nova partida ${mode}!`];
+  room.readyAt = Date.now() + 900;
   schedule(room);
 }
 
@@ -164,7 +175,6 @@ const vite = await createVite({
   configFile: false,
   appType: "spa",
   envDir: false,
-  // só o client id vai pro navegador; o secret fica no servidor
   define: { __DISCORD_CLIENT_ID__: JSON.stringify(CLIENT_ID) },
   server: { middlewareMode: true, hmr: false, allowedHosts: true },
 });
@@ -230,15 +240,16 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         conn = { userId: u.id, name: u.global_name ?? u.username };
         room = rooms.get(msg.instanceId) ?? null;
         if (!room) {
-          room = { id: msg.instanceId, sockets: new Map(), game: null as unknown as Game, timer: null, readyAt: 0, feed: [] };
+          const mode: ModeId = MODES.includes(msg.mode) ? msg.mode : "5v5";
+          room = { id: msg.instanceId, mode, sockets: new Map(), match: null as unknown as MatchState, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0 };
           rooms.set(room.id, room);
-          newGame(room);
+          newMatch(room, mode);
         }
         room.sockets.set(ws, conn);
         assignSlot(room, conn);
-        if (getP(room.game, room.game.actor).human === conn.userId) schedule(room);
+        if (getPlayer(room.match, room.match.actor).human === conn.userId) schedule(room);
         console.log(`[${room.id}] entrou ${u.username} (${room.sockets.size} conexões)`);
-        broadcast(room, null);
+        broadcast(room, null, null);
       } catch (e) {
         console.error(e);
         ws.close();
@@ -248,20 +259,20 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
 
     if (!room || !conn) return;
 
-    if (msg.type === "action") {
-      const g = room.game;
-      const actor = getP(g, g.actor);
-      if (g.finished || actor.human !== conn.userId) return;
+    if (msg.type === "turn") {
+      const s = room.match;
+      const actor = getPlayer(s, s.actor);
+      if (s.finished || actor.human !== conn.userId) return;
       if (Date.now() < room.readyAt - 150) return;
-      const a = msg.action as Action;
-      if (!a || typeof a.kind !== "string" || !validate(g, actor.id, a)) return send(ws, { type: "invalid" });
-      play(room, a);
+      if (!msg.input || typeof msg.input !== "object" || !msg.input.action) return;
+      // o motor valida tudo (partes inválidas viram "ficar parado")
+      play(room, msg.input as TurnInput);
       return;
     }
 
-    if (msg.type === "restart" && room.game.finished) {
-      newGame(room);
-      broadcast(room, null);
+    if (msg.type === "restart" && room.match.finished) {
+      newMatch(room, MODES.includes(msg.mode) ? msg.mode : room.mode);
+      broadcast(room, null, null);
     }
   });
 
@@ -275,7 +286,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       return;
     }
     releaseSlot(room, conn.userId);
-    broadcast(room, null);
+    broadcast(room, null, null);
   });
 });
 

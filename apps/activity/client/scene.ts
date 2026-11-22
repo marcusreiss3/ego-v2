@@ -1,22 +1,25 @@
 import * as THREE from "three";
-import { FIELD, GOAL_ROWS, type Cell, type Game, type Player, type Team } from "@ego/rules/legacy";
+import type { ModeConfig } from "@ego/content";
+import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { makePortrait } from "./portrait";
 
 const S = 2; // tamanho de uma casa em unidades do mundo
-const HALF_W = (FIELD.w * S) / 2;
-const GOAL_HALF = (GOAL_ROWS.length * S) / 2;
+
+// dimensões do campo atual (mudam com o modo)
+let W = 15, H = 11;
+let GOAL_ROWS = [4, 5, 6];
 
 export const TEAM_COLOR: Record<Team, string> = { A: "#3b6cff", B: "#ff4d5e" };
 const KEEPER_COLOR: Record<Team, string> = { A: "#f5c542", B: "#35d07f" };
 
 export function cellToWorld(c: Cell, y = 0): THREE.Vector3 {
-  return new THREE.Vector3((c.x - (FIELD.w - 1) / 2) * S, y, (c.y - (FIELD.h - 1) / 2) * S);
+  return new THREE.Vector3((c.x - (W - 1) / 2) * S, y, (c.y - (H - 1) / 2) * S);
 }
 
 export function worldToCell(v: THREE.Vector3): Cell | null {
-  const x = Math.round(v.x / S + (FIELD.w - 1) / 2);
-  const y = Math.round(v.z / S + (FIELD.h - 1) / 2);
-  return x >= 0 && y >= 0 && x < FIELD.w && y < FIELD.h ? { x, y } : null;
+  const x = Math.round(v.x / S + (W - 1) / 2);
+  const y = Math.round(v.z / S + (H - 1) / 2);
+  return x >= 0 && y >= 0 && x < W && y < H ? { x, y } : null;
 }
 
 // ---------- tweens ----------
@@ -42,49 +45,46 @@ function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) =
   return t;
 }
 
-function fieldTexture(): THREE.CanvasTexture {
+function fieldTexture(m: ModeConfig): THREE.CanvasTexture {
   const P = 100; // px por casa
   const M = 60; // margem fora das linhas
-  const W = FIELD.w * P + M * 2;
-  const H = FIELD.h * P + M * 2;
-  return canvasTex(W, H, (ctx) => {
-    // listras de grama
-    for (let i = 0; i < FIELD.w + 2; i++) {
+  const Wp = m.width * P + M * 2;
+  const Hp = m.height * P + M * 2;
+  return canvasTex(Wp, Hp, (ctx) => {
+    for (let i = 0; i < m.width + 2; i++) {
       ctx.fillStyle = i % 2 ? "#2f8a3e" : "#348f43";
-      ctx.fillRect(M + (i - 1) * P, 0, P, H);
+      ctx.fillRect(M + (i - 1) * P, 0, P, Hp);
     }
-    // ruído
     for (let i = 0; i < 14000; i++) {
       ctx.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,255,255"},${Math.random() * 0.05})`;
-      ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+      ctx.fillRect(Math.random() * Wp, Math.random() * Hp, 2, 2);
     }
-    // grid
     ctx.strokeStyle = "rgba(255,255,255,0.10)";
     ctx.lineWidth = 2;
-    for (let x = 1; x < FIELD.w; x++) {
-      ctx.beginPath(); ctx.moveTo(M + x * P, M); ctx.lineTo(M + x * P, M + FIELD.h * P); ctx.stroke();
+    for (let x = 1; x < m.width; x++) {
+      ctx.beginPath(); ctx.moveTo(M + x * P, M); ctx.lineTo(M + x * P, M + m.height * P); ctx.stroke();
     }
-    for (let y = 1; y < FIELD.h; y++) {
-      ctx.beginPath(); ctx.moveTo(M, M + y * P); ctx.lineTo(M + FIELD.w * P, M + y * P); ctx.stroke();
+    for (let y = 1; y < m.height; y++) {
+      ctx.beginPath(); ctx.moveTo(M, M + y * P); ctx.lineTo(M + m.width * P, M + y * P); ctx.stroke();
     }
-    // linhas do campo
+    // faixas de ponta (onde dá para cruzar), bem discretas
+    ctx.fillStyle = "rgba(255,255,255,0.035)";
+    ctx.fillRect(M, M, m.width * P, m.wingLanes * P);
+    ctx.fillRect(M, M + (m.height - m.wingLanes) * P, m.width * P, m.wingLanes * P);
     ctx.strokeStyle = "rgba(255,255,255,0.92)";
     ctx.lineWidth = 6;
-    ctx.strokeRect(M, M, FIELD.w * P, FIELD.h * P);
-    const cx = M + (FIELD.w * P) / 2, cy = M + (FIELD.h * P) / 2;
-    ctx.beginPath(); ctx.moveTo(cx, M); ctx.lineTo(cx, M + FIELD.h * P); ctx.stroke();
+    ctx.strokeRect(M, M, m.width * P, m.height * P);
+    const cx = M + (m.width * P) / 2, cy = M + (m.height * P) / 2;
+    ctx.beginPath(); ctx.moveTo(cx, M); ctx.lineTo(cx, M + m.height * P); ctx.stroke();
     ctx.beginPath(); ctx.arc(cx, cy, P * 1.5, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = "white";
     ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
-    // áreas (2 colunas, linhas do gol ±1)
-    const ay = M + (GOAL_ROWS[0] - 1) * P, ah = (GOAL_ROWS.length + 2) * P;
-    ctx.strokeRect(M, ay, 2 * P, ah);
-    ctx.strokeRect(M + (FIELD.w - 2) * P, ay, 2 * P, ah);
-    // meia-lua
-    ctx.beginPath(); ctx.arc(M + 2 * P, cy, P * 0.9, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(M + (FIELD.w - 2) * P, cy, P * 0.9, Math.PI / 2, (3 * Math.PI) / 2); ctx.stroke();
-    // escanteios
-    for (const [x, y, a] of [[M, M, 0], [M + FIELD.w * P, M, Math.PI / 2], [M + FIELD.w * P, M + FIELD.h * P, Math.PI], [M, M + FIELD.h * P, -Math.PI / 2]] as const) {
+    const ay = M + m.areaRows[0] * P, ah = (m.areaRows[1] - m.areaRows[0] + 1) * P;
+    ctx.strokeRect(M, ay, m.areaDepth * P, ah);
+    ctx.strokeRect(M + (m.width - m.areaDepth) * P, ay, m.areaDepth * P, ah);
+    ctx.beginPath(); ctx.arc(M + m.areaDepth * P, cy, P * 0.9, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(M + (m.width - m.areaDepth) * P, cy, P * 0.9, Math.PI / 2, (3 * Math.PI) / 2); ctx.stroke();
+    for (const [x, y, a] of [[M, M, 0], [M + m.width * P, M, Math.PI / 2], [M + m.width * P, M + m.height * P, Math.PI], [M, M + m.height * P, -Math.PI / 2]] as const) {
       ctx.beginPath(); ctx.arc(x, y, P * 0.3, a, a + Math.PI / 2); ctx.stroke();
     }
   });
@@ -163,6 +163,18 @@ export function textSprite(text: string, opts: { color?: string; bg?: string; si
   return s;
 }
 
+const STATUS_SHORT: Partial<Record<StatusId, { t: string; c: string }>> = {
+  caido: { t: "Caído", c: "#ff7a85" },
+  desequilibrado: { t: "Deseq.", c: "#ffb86b" },
+  fora_posicao: { t: "Fora", c: "#ffb86b" },
+  marcado: { t: "Marcado", c: "#c9a2ff" },
+  humilhado: { t: "Humilh.", c: "#ff7a85" },
+  embalado: { t: "Embalado", c: "#4ade80" },
+  em_fluxo: { t: "FLUXO", c: "#22d3ee" },
+  protegendo: { t: "Protege", c: "#93c5fd" },
+  pedindo: { t: "Pede!", c: "#e8eaf0" },
+};
+
 // ---------- token do jogador ----------
 
 export class Token {
@@ -171,33 +183,30 @@ export class Token {
   hit: THREE.Mesh;
   label: THREE.Sprite | null = null;
   labelKey = "";
+  statusSprite: THREE.Sprite | null = null;
+  statusKey = "";
   facing = new THREE.Vector3(1, 0, 0);
   down = false;
-
   /** Gira o retrato pra ficar de pé pra câmera. */
   spin = new THREE.Group();
 
-  constructor(public p: Player) {
-    // botão de futebol de mesa: disco de plástico grosso, aro na cor do time, retrato no topo
+  constructor(public p: PlayerState) {
     const color = new THREE.Color(p.keeper ? KEEPER_COLOR[p.team] : TEAM_COLOR[p.team]);
-    const R = 0.82, H = 0.34;
+    const R = 0.82, Hh = 0.34;
     const plastic = new THREE.MeshPhysicalMaterial({ color, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.15 });
     const darker = new THREE.MeshPhysicalMaterial({ color: color.clone().multiplyScalar(0.45), roughness: 0.4, clearcoat: 0.6 });
-
-    // corpo com leve chanfro: base mais estreita + corpo + aro arredondado em cima
     const foot = new THREE.Mesh(new THREE.CylinderGeometry(R * 0.86, R * 0.8, 0.08, 56), darker);
     foot.position.y = 0.04;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.9, H, 56), plastic);
-    body.position.y = 0.08 + H / 2;
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(R, R * 0.9, Hh, 56), plastic);
+    body.position.y = 0.08 + Hh / 2;
     const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 0.06, 0.07, 14, 56), plastic);
     rim.rotation.x = -Math.PI / 2;
-    rim.position.y = 0.08 + H;
+    rim.position.y = 0.08 + Hh;
     const cap = new THREE.Mesh(new THREE.CircleGeometry(R - 0.06, 56), darker);
     cap.rotation.x = -Math.PI / 2;
-    cap.position.y = 0.08 + H + 0.005;
+    cap.position.y = 0.08 + Hh + 0.005;
     for (const m of [foot, body, rim]) m.castShadow = m.receiveShadow = true;
 
-    // retrato (sempre virado pra câmera, ver Stage.frame)
     const canvas = makePortrait(p, TEAM_COLOR[p.team], () => (tex.needsUpdate = true));
     const tex = new THREE.CanvasTexture(canvas);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -207,13 +216,12 @@ export class Token {
       new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 }),
     );
     face.rotation.x = -Math.PI / 2;
-    this.spin.position.y = 0.08 + H + 0.012;
+    this.spin.position.y = 0.08 + Hh + 0.012;
     this.spin.add(face);
 
     this.figure.add(foot, body, rim, cap, this.spin);
     this.group.add(this.figure);
 
-    // área de clique um pouco maior que o disco
     this.hit = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.2, 12), new THREE.MeshBasicMaterial({ visible: false }));
     this.hit.position.y = 0.6;
     this.hit.userData.playerId = p.id;
@@ -230,13 +238,24 @@ export class Token {
     this.group.add(this.label);
   }
 
+  setStatuses(ids: StatusId[]) {
+    const shown = ids.map((id) => STATUS_SHORT[id]).filter(Boolean) as { t: string; c: string }[];
+    const key = shown.map((s) => s.t).join("|");
+    if (key === this.statusKey) return;
+    this.statusKey = key;
+    if (this.statusSprite) this.group.remove(this.statusSprite);
+    this.statusSprite = null;
+    if (!shown.length) return;
+    this.statusSprite = textSprite(shown.map((s) => s.t).join(" · "), { bg: "rgba(15,17,23,0.8)", color: shown[0].c, size: 26 });
+    this.statusSprite.position.y = 1.7;
+    this.group.add(this.statusSprite);
+  }
+
   face(dir: THREE.Vector3) {
     if (dir.lengthSq() < 1e-6) return;
-    // o disco é redondo: só guarda a direção pra posicionar a bola
     this.facing.copy(dir).setY(0).normalize();
   }
 
-  /** Caído = botão virado de lado, apoiado na borda. */
   static readonly DOWN_TILT = 1.05;
   setDown(down: boolean) {
     this.down = down;
@@ -244,7 +263,6 @@ export class Token {
     this.figure.position.y = down ? 0.45 : 0;
   }
 
-  /** Ponto onde a bola fica, encostada na borda do disco. */
   feet(): THREE.Vector3 {
     return this.group.position.clone().add(this.facing.clone().multiplyScalar(1.08)).setY(0.22);
   }
@@ -260,14 +278,15 @@ export class Stage {
   ball: THREE.Mesh;
   ballHolder: string | null = null;
   ballFlying = false;
-  field: THREE.Mesh;
+  field: THREE.Mesh | null = null;
+  arena = new THREE.Group();
   markers = new THREE.Group();
   activeRing: THREE.Mesh;
   activeArrow: THREE.Mesh;
   activeId: string | null = null;
   confetti: THREE.Points | null = null;
+  modeId = "";
 
-  // câmera em terceira pessoa
   focus = new THREE.Vector3();
   focusTarget = new THREE.Vector3();
   baseYaw = 0;
@@ -275,12 +294,9 @@ export class Stage {
   pitch = 0.62;
   dist = 10;
   distTarget = 10;
-  /** Zoom do jogador (roda do mouse / pinça); sobrevive à troca de turno. */
   zoom = 1;
-  /** Tela em pé (celular na vertical): afasta a câmera pra caber o campo. */
   portrait = false;
   followBall = false;
-  /** Toque (celular/tablet): qualidade menor. */
   static touch = matchMedia("(pointer: coarse)").matches;
 
   constructor(private host: HTMLElement) {
@@ -294,8 +310,7 @@ export class Stage {
 
     const sc = this.scene;
     sc.background = new THREE.Color("#0b1020");
-    sc.fog = new THREE.Fog("#0b1020", 45, 110);
-
+    sc.fog = new THREE.Fog("#0b1020", 45, 120);
     sc.add(new THREE.HemisphereLight("#cfe0ff", "#1d3b22", 0.9));
     const sun = new THREE.DirectionalLight("#fff4e0", 2.2);
     sun.position.set(-14, 30, 12);
@@ -303,53 +318,19 @@ export class Stage {
     const shadowRes = Stage.touch ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
     const sh = sun.shadow.camera;
-    sh.left = -24; sh.right = 24; sh.top = 16; sh.bottom = -16; sh.near = 1; sh.far = 80;
+    sh.left = -26; sh.right = 26; sh.top = 18; sh.bottom = -18; sh.near = 1; sh.far = 80;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.04;
-    sc.add(sun);
+    sc.add(sun, this.arena);
 
-    // gramado
-    const margin = 0.6 * S;
-    const fw = FIELD.w * S + margin * 2, fh = FIELD.h * S + margin * 2;
-    this.field = new THREE.Mesh(
-      new THREE.PlaneGeometry(fw, fh),
-      new THREE.MeshStandardMaterial({ map: fieldTexture(), roughness: 0.95 }),
-    );
-    this.field.rotation.x = -Math.PI / 2;
-    this.field.receiveShadow = true;
-    sc.add(this.field);
-
-    const apron = new THREE.Mesh(
-      new THREE.PlaneGeometry(fw + 16, fh + 16),
-      new THREE.MeshStandardMaterial({ color: "#1f5c2a", roughness: 1 }),
-    );
-    apron.rotation.x = -Math.PI / 2;
-    apron.position.y = -0.02;
-    apron.receiveShadow = true;
-    sc.add(apron);
-
-    this.buildGoals();
-    this.buildStands(fw + 16, fh + 16);
-
-    // bola
-    this.ball = new THREE.Mesh(
-      new THREE.SphereGeometry(0.22, 28, 18),
-      new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.4 }),
-    );
+    this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 28, 18), new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.4 }));
     this.ball.castShadow = true;
     sc.add(this.ball);
 
-    // marcador de quem está agindo
-    this.activeRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1.1, 48),
-      new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9 }),
-    );
+    this.activeRing = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.1, 48), new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.9 }));
     this.activeRing.rotation.x = -Math.PI / 2;
     this.activeRing.position.y = 0.03;
-    const arrow = new THREE.Mesh(
-      new THREE.ConeGeometry(0.22, 0.4, 4),
-      new THREE.MeshBasicMaterial({ color: "#ffffff" }),
-    );
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 4), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
     arrow.rotation.x = Math.PI;
     this.activeArrow = arrow;
     sc.add(this.activeRing, this.activeArrow, this.markers);
@@ -359,44 +340,70 @@ export class Stage {
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
+  /** Monta o campo do modo (só reconstrói se mudou). */
+  setMode(m: ModeConfig) {
+    if (this.modeId === m.id) return;
+    this.modeId = m.id;
+    W = m.width;
+    H = m.height;
+    GOAL_ROWS = m.goalRows;
+    for (const c of [...this.arena.children]) this.arena.remove(c);
+    for (const t of this.tokens.values()) this.scene.remove(t.group);
+    this.tokens.clear();
+    const margin = 0.6 * S;
+    const fw = W * S + margin * 2, fh = H * S + margin * 2;
+    this.field = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), new THREE.MeshStandardMaterial({ map: fieldTexture(m), roughness: 0.95 }));
+    this.field.rotation.x = -Math.PI / 2;
+    this.field.receiveShadow = true;
+    const apron = new THREE.Mesh(new THREE.PlaneGeometry(fw + 16, fh + 16), new THREE.MeshStandardMaterial({ color: "#1f5c2a", roughness: 1 }));
+    apron.rotation.x = -Math.PI / 2;
+    apron.position.y = -0.02;
+    apron.receiveShadow = true;
+    this.arena.add(this.field, apron);
+    this.buildGoals();
+    this.buildStands(fw + 16, fh + 16);
+  }
+
   private buildGoals() {
+    const HALF_W = (W * S) / 2;
+    const GOAL_HALF = (GOAL_ROWS.length * S) / 2;
     const postMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3, metalness: 0.2 });
     const netMat = new THREE.MeshBasicMaterial({ map: netTexture(), transparent: true, side: THREE.DoubleSide, depthWrite: false });
-    const H = 2.2, D = 1.6, R = 0.08;
+    const Hg = 2.2, D = 1.6, R = 0.08;
     for (const side of [-1, 1]) {
       const g = new THREE.Group();
       const x0 = side * HALF_W;
       for (const z of [-GOAL_HALF, GOAL_HALF]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 12), postMat);
-        post.position.set(x0, H / 2, z);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(R, R, Hg, 12), postMat);
+        post.position.set(x0, Hg / 2, z);
         post.castShadow = true;
         g.add(post);
       }
       const bar = new THREE.Mesh(new THREE.CylinderGeometry(R, R, GOAL_HALF * 2 + R * 2, 12), postMat);
       bar.rotation.x = Math.PI / 2;
-      bar.position.set(x0, H, 0);
+      bar.position.set(x0, Hg, 0);
       bar.castShadow = true;
       g.add(bar);
       const net = (w: number, h: number) => {
-        const m = netMat.clone();
-        m.map = netMat.map!.clone();
-        m.map.repeat.set(w / 0.5, h / 0.5);
-        m.map.needsUpdate = true;
-        return new THREE.Mesh(new THREE.PlaneGeometry(w, h), m);
+        const mm = netMat.clone();
+        mm.map = netMat.map!.clone();
+        mm.map.repeat.set(w / 0.5, h / 0.5);
+        mm.map.needsUpdate = true;
+        return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mm);
       };
-      const back = net(GOAL_HALF * 2, H);
-      back.position.set(x0 + side * D, H / 2, 0);
+      const back = net(GOAL_HALF * 2, Hg);
+      back.position.set(x0 + side * D, Hg / 2, 0);
       back.rotation.y = Math.PI / 2;
       const top = net(D, GOAL_HALF * 2);
-      top.position.set(x0 + side * D / 2, H, 0);
+      top.position.set(x0 + (side * D) / 2, Hg, 0);
       top.rotation.x = -Math.PI / 2;
       g.add(back, top);
       for (const z of [-GOAL_HALF, GOAL_HALF]) {
-        const s = net(D, H);
-        s.position.set(x0 + side * D / 2, H / 2, z);
-        g.add(s);
+        const sn = net(D, Hg);
+        sn.position.set(x0 + (side * D) / 2, Hg / 2, z);
+        g.add(sn);
       }
-      this.scene.add(g);
+      this.arena.add(g);
     }
   }
 
@@ -418,13 +425,12 @@ export class Stage {
       }
       g.position.set(x, 0, z);
       g.rotation.y = rotY;
-      this.scene.add(g);
+      this.arena.add(g);
     };
     mk(w, 0, -h / 2 - 1, Math.PI);
     mk(w, 0, h / 2 + 1, 0);
     mk(h, -w / 2 - 1, 0, -Math.PI / 2);
     mk(h, w / 2 + 1, 0, Math.PI / 2);
-    // torres de luz
     const poleMat = new THREE.MeshStandardMaterial({ color: "#3a3f52", metalness: 0.6, roughness: 0.4 });
     const lampMat = new THREE.MeshBasicMaterial({ color: "#fff7d6" });
     for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
@@ -433,7 +439,7 @@ export class Stage {
       const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.4), lampMat);
       lamp.position.set(x * (w / 2 + 6), 22.5, z * (h / 2 + 6));
       lamp.lookAt(0, 0, 0);
-      this.scene.add(pole, lamp);
+      this.arena.add(pole, lamp);
     }
   }
 
@@ -448,8 +454,8 @@ export class Stage {
 
   // ---------- estado ----------
 
-  sync(g: Game, you: string | null) {
-    for (const p of g.players) {
+  sync(s: MatchState, you: string | null) {
+    for (const p of s.players) {
       let t = this.tokens.get(p.id);
       if (!t) {
         t = new Token(p);
@@ -459,25 +465,23 @@ export class Stage {
         t.face(new THREE.Vector3(p.team === "A" ? 1 : -1, 0, 0));
       }
       t.p = p;
-      const label = p.human ? p.name : `${p.name} · bot`;
-      t.setLabel(label, p.id === you);
-      t.setDown(p.down > 0);
+      t.setLabel(p.human ? p.name : `${p.name} · bot`, p.id === you);
+      t.setDown(p.statuses.some((x) => x.id === "caido"));
+      t.setStatuses(p.statuses.map((x) => x.id).filter((id) => id !== "caido" && id !== "tabela" && id !== "reposicao" && id !== "comandado"));
     }
   }
 
-  /** Coloca todo mundo nas posições do estado (com deslize curto). */
-  async settle(g: Game, ms = 250) {
-    const moves = g.players.map((p) => {
-      const t = this.tokens.get(p.id)!;
-      return { t, from: t.group.position.clone(), to: cellToWorld(p.pos) };
-    }).filter((m) => m.from.distanceToSquared(m.to) > 1e-4);
-    this.ballHolder = g.ball.holder;
-    if (moves.length) {
-      await tween(ms, (k) => {
-        for (const m of moves) m.t.group.position.lerpVectors(m.from, m.to, ease(k));
-      });
-    }
-    if (!g.ball.holder) this.ball.position.copy(cellToWorld(g.ball.pos, 0.22));
+  async settle(s: MatchState, ms = 250) {
+    const moves = s.players
+      .map((p) => {
+        const t = this.tokens.get(p.id)!;
+        return { t, from: t.group.position.clone(), to: cellToWorld(p.pos) };
+      })
+      .filter((m) => m.from.distanceToSquared(m.to) > 1e-4);
+    this.ballHolder = s.ball.holder;
+    if (moves.length && ms > 0) await tween(ms, (k) => { for (const m of moves) m.t.group.position.lerpVectors(m.from, m.to, ease(k)); });
+    else for (const m of moves) m.t.group.position.copy(m.to);
+    if (!s.ball.holder) this.ball.position.copy(cellToWorld(s.ball.pos, 0.22));
   }
 
   setActive(id: string | null, mine: boolean) {
@@ -498,34 +502,32 @@ export class Stage {
     this.distTarget = close ? 11 : 13;
   }
 
-  // ---------- animações dos passos ----------
+  // ---------- animações ----------
 
-  async moveToken(id: string, path: Cell[], withBall: boolean) {
-    const t = this.tokens.get(id)!;
+  async moveToken(id: string, path: Cell[], withBall: boolean, stepMs: number) {
+    const t = this.tokens.get(id);
+    if (!t) return;
     if (withBall) this.ballHolder = id;
     for (const c of path) {
       const from = t.group.position.clone();
       const to = cellToWorld(c);
       t.face(to.clone().sub(from));
-      // botão desliza pelo gramado (peteleco), com um pulinho mínimo
-      await tween(200, (k) => {
+      await tween(stepMs, (k) => {
         t.group.position.lerpVectors(from, to, k);
         t.figure.position.y = t.down ? 0.45 : Math.sin(k * Math.PI) * 0.04;
         if (this.activeId === id) this.focusTarget.copy(t.group.position);
       });
     }
     t.figure.position.y = t.down ? 0.45 : 0;
-    await wait(100);
   }
 
-  async flyBall(from: Cell, to: Cell, arc: number, dur: number) {
+  async flyBall(to: Cell, arc: number, dur: number) {
     this.ballHolder = null;
     this.ballFlying = true;
     this.followBall = true;
     const a = this.ball.position.clone();
     const b = cellToWorld(to, 0.22);
-    // chute no gol: entra na rede
-    if (to.x < 0 || to.x > FIELD.w - 1) b.y = 0.9;
+    if (to.x < 0 || to.x > W - 1) b.y = 0.9;
     const h = arc * 1.6;
     await tween(dur, (k) => {
       this.ball.position.lerpVectors(a, b, k);
@@ -534,19 +536,18 @@ export class Stage {
       this.ball.rotation.x += 0.12;
     });
     this.ballFlying = false;
-    void from;
   }
 
   giveBall(id: string | null, pos: Cell) {
     this.ballHolder = id;
     if (!id) this.ball.position.copy(cellToWorld(pos, 0.22));
-    // quem recebe vira pro gol que ataca
     const t = id ? this.tokens.get(id) : null;
     if (t) t.face(new THREE.Vector3(t.p.team === "A" ? 1 : -1, 0, 0));
   }
 
   async fall(id: string) {
-    const t = this.tokens.get(id)!;
+    const t = this.tokens.get(id);
+    if (!t || t.down) return;
     await tween(300, (k) => {
       t.figure.rotation.z = Token.DOWN_TILT * ease(k);
       t.figure.position.y = 0.45 * ease(k);
@@ -570,7 +571,6 @@ export class Stage {
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     const pts = new THREE.Points(geo, new THREE.PointsMaterial({ size: 0.25, vertexColors: true }));
-    pts.userData.vel = vel;
     this.confetti = pts;
     this.scene.add(pts);
     void tween(2200, () => {
@@ -586,17 +586,19 @@ export class Stage {
     });
   }
 
-  // ---------- marcadores de opção ----------
+  shake(ms = 350, amp = 0.35) {
+    const base = this.yawOffset;
+    void tween(ms, (k) => { this.yawOffset = base + Math.sin(k * 40) * amp * 0.05 * (1 - k); }).then(() => (this.yawOffset = base));
+  }
+
+  // ---------- marcadores ----------
 
   clearMarkers() {
     for (const c of [...this.markers.children]) this.markers.remove(c);
   }
 
   tile(c: Cell, color: string, opacity = 0.45): THREE.Mesh {
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(S * 0.9, S * 0.9),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }),
-    );
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(S * 0.9, S * 0.9), new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false }));
     m.rotation.x = -Math.PI / 2;
     m.position.copy(cellToWorld(c, 0.025));
     m.userData.cell = c;
@@ -607,16 +609,20 @@ export class Stage {
   targetMarker(id: string, text: string, color: string) {
     const t = this.tokens.get(id);
     if (!t) return;
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.95, 1.15, 40),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }),
-    );
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.15, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95, depthWrite: false }));
     ring.rotation.x = -Math.PI / 2;
     ring.position.copy(t.group.position).setY(0.04);
     ring.userData.pulse = true;
     const label = textSprite(text, { bg: color, color: "#111", size: 36 });
-    label.position.copy(t.group.position).setY(2.05);
+    label.position.copy(t.group.position).setY(2.15);
     this.markers.add(ring, label);
+  }
+
+  /** Fantasma do jogador na casa de destino planejada. */
+  ghost(c: Cell, color: string) {
+    const g = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 0.3, 40), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false }));
+    g.position.copy(cellToWorld(c, 0.16));
+    this.markers.add(g);
   }
 
   // ---------- picking ----------
@@ -628,7 +634,7 @@ export class Stage {
     this.ray.setFromCamera(ndc, this.camera);
     const hits = this.ray.intersectObjects([...this.tokens.values()].map((t) => t.hit), false);
     const playerId = (hits[0]?.object.userData.playerId as string) ?? null;
-    const fh = this.ray.intersectObject(this.field, false)[0];
+    const fh = this.field ? this.ray.intersectObject(this.field, false)[0] : undefined;
     return { playerId, cell: fh ? worldToCell(fh.point) : null };
   }
 
@@ -638,7 +644,6 @@ export class Stage {
   private frame(now: number) {
     const dt = Math.min(0.05, (now - (this.last || now)) / 1000);
     this.last = now;
-
     for (let i = tweens.length - 1; i >= 0; i--) {
       const tw = tweens[i];
       const k = Math.min(1, (performance.now() - tw.start) / tw.dur);
@@ -648,8 +653,6 @@ export class Stage {
         tw.done();
       }
     }
-
-    // bola no pé de quem tem a posse
     if (this.ballHolder && !this.ballFlying) {
       const t = this.tokens.get(this.ballHolder);
       if (t) {
@@ -658,8 +661,6 @@ export class Stage {
         this.ball.rotation.z -= this.ball.position.distanceTo(target) * 0.5;
       }
     }
-
-    // marcador do jogador da vez
     const at = this.activeId ? this.tokens.get(this.activeId) : null;
     this.activeRing.visible = this.activeArrow.visible = !!at;
     if (at) {
@@ -670,26 +671,18 @@ export class Stage {
       this.activeArrow.rotation.y += dt * 2;
     }
     for (const m of this.markers.children) if (m.userData.pulse) m.scale.setScalar(1 + Math.sin(now / 200) * 0.07);
-
-    // retratos de pé pra quem olha
     const spinY = this.baseYaw + this.yawOffset - Math.PI / 2;
     for (const t of this.tokens.values()) t.spin.rotation.y = spinY;
 
-    // câmera em terceira pessoa
     if (this.followBall) this.focusTarget.copy(this.ball.position).setY(0);
     this.focus.lerp(this.focusTarget, 1 - Math.exp(-dt * 4));
     const want = this.distTarget * this.zoom * (this.portrait ? 1.45 : 1);
     this.dist += (want - this.dist) * (1 - Math.exp(-dt * 3));
     const yaw = this.baseYaw + this.yawOffset;
     const horiz = Math.cos(this.pitch) * this.dist;
-    const cam = new THREE.Vector3(
-      this.focus.x - Math.cos(yaw) * horiz,
-      Math.sin(this.pitch) * this.dist + 0.5,
-      this.focus.z - Math.sin(yaw) * horiz,
-    );
+    const cam = new THREE.Vector3(this.focus.x - Math.cos(yaw) * horiz, Math.sin(this.pitch) * this.dist + 0.5, this.focus.z - Math.sin(yaw) * horiz);
     this.camera.position.lerp(cam, 1 - Math.exp(-dt * 6));
     this.camera.lookAt(this.focus.x + Math.cos(yaw) * 3, 1, this.focus.z + Math.sin(yaw) * 3);
-
     this.renderer.render(this.scene, this.camera);
   }
 }

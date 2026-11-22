@@ -8,13 +8,16 @@
       :root {
         color-scheme: dark;
         --bg: #0b1020;
-        --panel: rgba(12, 15, 26, 0.78);
+        --panel: rgba(12, 15, 26, 0.82);
         --line: rgba(255, 255, 255, 0.1);
         --text: #eef0f6;
         --muted: #9aa0b4;
         --a: #3b6cff;
         --b: #ff4d5e;
         --you: #f5c542;
+        --ok: #4ade80;
+        --bad: #ff7a85;
+        --flow: #22d3ee;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
@@ -22,56 +25,137 @@
       #stage canvas { display: block; touch-action: none; }
       .hud { position: fixed; pointer-events: none; }
       .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(6px); }
+      button { font: inherit; }
 
+      /* topo */
       #top { top: 12px; left: 50%; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; }
       #score { display: flex; align-items: center; gap: 12px; padding: 6px 14px; font-weight: 800; font-size: 20px; }
       #score .team { display: flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: 1px; color: var(--muted); }
       #score .dot { width: 10px; height: 10px; border-radius: 50%; }
       #score .num { min-width: 22px; text-align: center; }
+      #clock { font-size: 11px; color: var(--muted); font-weight: 600; }
       #turn { padding: 6px 14px; font-size: 14px; display: grid; gap: 5px; justify-items: center; min-width: 220px; }
       #turn.mine { border-color: var(--you); }
       #timer { height: 4px; width: 100%; border-radius: 2px; background: var(--line); overflow: hidden; }
       #timer > div { height: 100%; background: var(--you); width: 0; }
 
-      #banner {
-        top: 32%; left: 50%; transform: translate(-50%, -50%) scale(.9); opacity: 0;
-        padding: 10px 22px; font-weight: 800; font-size: 22px; transition: opacity .15s, transform .15s; white-space: nowrap;
-      }
+      /* minhas barras */
+      #me { top: 12px; left: 12px; padding: 10px 12px; display: none; gap: 6px; width: 200px; font-size: 12px; }
+      #me.show { display: grid; }
+      #me .row { display: flex; justify-content: space-between; color: var(--muted); }
+      .bar { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
+      .bar > div { height: 100%; width: 0; transition: width .3s; }
+      #folego > div { background: var(--ok); }
+      #fluxo > div { background: var(--flow); }
+      #fluxo.full > div { background: linear-gradient(90deg, var(--flow), #a78bfa, var(--flow)); background-size: 200% 100%; animation: shine 1.2s linear infinite; }
+      @keyframes shine { to { background-position: -200% 0; } }
+
+      /* banner */
+      #banner { top: 30%; left: 50%; transform: translate(-50%, -50%) scale(.9); opacity: 0; padding: 10px 22px; font-weight: 800; font-size: 22px; transition: opacity .15s, transform .15s; white-space: nowrap; }
       #banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-      #banner.good { border-color: #35d07f; }
+      #banner.good { border-color: var(--ok); }
       #banner.bad { border-color: var(--b); }
       #banner.goal { font-size: 44px; letter-spacing: 2px; border-color: var(--you); color: var(--you); padding: 14px 34px; }
 
-      #actions { bottom: 14px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; padding: 8px; pointer-events: auto; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 32px); }
-      #actions.show { display: flex; }
-      #actions button {
-        font: inherit; font-weight: 700; font-size: 14px; color: var(--text); background: #1c2133; border: 1px solid var(--line);
-        border-radius: 9px; padding: 9px 14px; cursor: pointer; display: grid; justify-items: center; gap: 1px; min-width: 84px;
+      /* painel da jogada */
+      #plan { bottom: 14px; left: 50%; transform: translateX(-50%); display: none; gap: 8px; padding: 10px; pointer-events: auto; width: min(760px, calc(100% - 24px)); }
+      #plan.show { display: grid; }
+      #plan .steps { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; font-size: 12px; color: var(--muted); }
+      #plan .chip { padding: 3px 9px; border-radius: 999px; background: #1c2133; border: 1px solid var(--line); color: var(--text); }
+      #plan .chip.set { border-color: var(--you); }
+      #plan .row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; }
+      #plan button, .menu button {
+        font-weight: 700; font-size: 13px; color: var(--text); background: #1c2133; border: 1px solid var(--line);
+        border-radius: 9px; padding: 8px 12px; cursor: pointer; display: grid; justify-items: center; gap: 1px; min-width: 78px;
       }
-      #actions button small { font-weight: 600; font-size: 11px; color: var(--muted); }
-      #actions button.on { background: var(--you); color: #111; border-color: var(--you); }
-      #actions button.on small { color: #3a2f0a; }
-      #actions button:disabled { opacity: .35; cursor: default; }
-      #hint { bottom: 82px; left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--muted); padding: 5px 12px; display: none; white-space: nowrap; }
+      #plan button small, .menu button small { font-weight: 600; font-size: 11px; color: var(--muted); }
+      #plan button.on, .menu button.on { background: var(--you); color: #111; border-color: var(--you); }
+      #plan button.on small, .menu button.on small { color: #3a2f0a; }
+      #plan button:disabled, .menu button:disabled { opacity: .35; cursor: default; }
+      #plan button.go { background: var(--ok); color: #062b14; border-color: var(--ok); min-width: 140px; }
+      #plan button.tech { border-color: #7c5cff; }
+      #plan .extras { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; border-top: 1px solid var(--line); padding-top: 8px; }
+      #hint { bottom: auto; top: 122px; left: 50%; transform: translateX(-50%); font-size: 13px; color: var(--muted); padding: 5px 12px; display: none; white-space: nowrap; }
       #hint.show { display: block; }
 
+      /* submenu (tipos de drible, estilos de passe, técnicas) */
+      .menu { position: fixed; display: none; gap: 6px; padding: 8px; pointer-events: auto; z-index: 5; flex-wrap: wrap; justify-content: center; max-width: min(560px, calc(100% - 24px)); left: 50%; transform: translateX(-50%); bottom: 190px; }
+      .menu.show { display: flex; }
+
+      /* zonas do chute */
+      #zones { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); display: none; padding: 12px 12px 16px; pointer-events: auto; z-index: 5; text-align: center; }
+      #zones.show { display: block; }
+      #zones .goal { display: grid; grid-template-columns: repeat(3, 92px); grid-template-rows: repeat(2, 62px); gap: 4px; padding: 6px; border: 4px solid #f1f1f1; border-bottom: none; border-radius: 6px 6px 0 0; background: repeating-linear-gradient(90deg, rgba(255,255,255,.07) 0 6px, transparent 6px 14px); }
+      #zones .goal button { border-radius: 6px; border: 1px solid var(--line); background: rgba(28, 33, 51, .85); color: var(--text); font-weight: 800; font-size: 15px; cursor: pointer; }
+      #zones .goal button:hover { background: var(--you); color: #111; }
+      #zones .cap { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+
+      /* dado */
+      #dice { top: 20%; left: 50%; transform: translate(-50%, -10px); opacity: 0; transition: opacity .12s, transform .12s; padding: 12px 18px; min-width: 300px; text-align: center; z-index: 6; }
+      #dice.show { opacity: 1; transform: translate(-50%, 0); }
+      .dice-title { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+      .dice-row { display: flex; align-items: center; justify-content: center; gap: 14px; }
+      .dice-side { display: grid; justify-items: center; gap: 3px; }
+      .dice-who { font-size: 11px; color: var(--muted); max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .dice-vs { font-weight: 800; color: var(--muted); }
+      .dice-total { font-weight: 800; font-size: 18px; }
+      .dice-dc { width: 52px; height: 52px; display: grid; place-items: center; font-weight: 900; font-size: 22px; border: 2px dashed var(--muted); border-radius: 12px; }
+      .die { position: relative; width: 52px; height: 52px; display: grid; place-items: center; font-weight: 900; font-size: 22px; color: #111; background: #f4f4f4; clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+      .die.crit { background: var(--you); box-shadow: 0 0 18px var(--you); }
+      .die.fumble { background: var(--bad); }
+      .die-adv { position: absolute; top: 2px; right: 6px; font-size: 10px; font-weight: 900; color: #0a6b2f; }
+      .die-adv.dis { color: #9b1c2a; }
+      .dice-math { font-size: 12px; color: var(--muted); margin-top: 8px; }
+      .dice-math b { color: var(--text); }
+      .dice-result { margin-top: 6px; font-weight: 800; opacity: 0; transition: opacity .15s; }
+      .dice-result.show { opacity: 1; }
+      .dice-result.ok { color: var(--ok); }
+      .dice-result.bad { color: var(--bad); }
+
+      /* cut-in */
+      #cutin { position: fixed; inset: 0; pointer-events: none; z-index: 7; display: none; }
+      #cutin.show { display: block; }
+      .cutin-band { position: absolute; left: -10%; right: -10%; top: 30%; height: 38%; transform: skewY(-8deg); background: linear-gradient(90deg, #0b1020 0%, var(--team) 45%, #0b1020 100%); border-top: 4px solid #fff; border-bottom: 4px solid #fff; overflow: hidden; animation: band-in .25s ease-out; box-shadow: 0 0 40px rgba(0,0,0,.6); }
+      .cutin.awaken .cutin-band { height: 46%; top: 26%; border-color: var(--you); box-shadow: 0 0 60px var(--you); }
+      @keyframes band-in { from { transform: skewY(-8deg) translateX(-110%); } to { transform: skewY(-8deg) translateX(0); } }
+      .cutin-lines { position: absolute; inset: 0; background: repeating-linear-gradient(0deg, rgba(255,255,255,.18) 0 2px, transparent 2px 14px); animation: lines .4s linear infinite; }
+      @keyframes lines { to { background-position: 0 -28px; } }
+      .cutin-art { position: absolute; left: 12%; bottom: -6%; height: 120%; transform: skewY(8deg); animation: art-in .35s ease-out; }
+      .cutin-art img, .cutin-art svg { height: 100%; width: auto; filter: drop-shadow(0 6px 12px rgba(0,0,0,.6)); }
+      @keyframes art-in { from { transform: skewY(8deg) translateX(-60%); opacity: 0; } to { transform: skewY(8deg); opacity: 1; } }
+      .cutin-text { position: absolute; right: 14%; top: 50%; transform: skewY(8deg) translateY(-50%); text-align: right; animation: text-in .3s .08s ease-out both; }
+      @keyframes text-in { from { transform: skewY(8deg) translateY(-50%) translateX(40%); opacity: 0; } to { opacity: 1; } }
+      .cutin.static *, .cutin.static { animation: none !important; }
+      .cutin-tag { font-size: 14px; font-weight: 900; letter-spacing: 4px; color: var(--you); }
+      .cutin-name { font-size: clamp(26px, 5vw, 54px); font-weight: 900; text-transform: uppercase; letter-spacing: 1px; text-shadow: 3px 3px 0 #0b1020; }
+      .cutin-player { font-size: 14px; color: #e8eaf0; font-weight: 700; }
+
+      /* feed e ajuda */
       #feed { left: 12px; bottom: 14px; padding: 8px 12px; font-size: 12px; color: var(--muted); display: grid; gap: 3px; max-width: 260px; }
       #feed div:first-child { color: var(--text); }
       #help { right: 12px; bottom: 14px; font-size: 11px; color: var(--muted); padding: 6px 10px; }
+      #recenter { top: 12px; right: 12px; width: 40px; height: 40px; pointer-events: auto; cursor: pointer; color: var(--text); display: grid; place-items: center; padding: 0; }
 
-      #end { inset: 0; display: none; place-items: center; background: rgba(5, 7, 14, .55); pointer-events: auto; }
+      /* fim de jogo */
+      #end { inset: 0; display: none; place-items: center; background: rgba(5, 7, 14, .65); pointer-events: auto; z-index: 8; }
       #end.show { display: grid; }
-      #end .panel { padding: 22px 28px; text-align: center; display: grid; gap: 14px; }
+      #end .panel { padding: 22px 28px; text-align: center; display: grid; gap: 14px; max-width: calc(100% - 32px); }
       #end h2 { margin: 0; font-size: 26px; }
-      #end button { font: inherit; font-weight: 700; color: #111; background: var(--you); border: 0; border-radius: 10px; padding: 11px 18px; cursor: pointer; }
+      #endStats { font-size: 13px; color: var(--muted); }
+      #cards { display: flex; gap: 10px; justify-content: center; }
+      .card { width: 96px; height: 130px; perspective: 600px; }
+      .card .in { position: relative; width: 100%; height: 100%; transition: transform .6s; transform-style: preserve-3d; }
+      .card.flip .in { transform: rotateY(180deg); }
+      .card .f, .card .b { position: absolute; inset: 0; border-radius: 10px; backface-visibility: hidden; display: grid; place-items: center; font-weight: 800; font-size: 12px; padding: 8px; text-align: center; }
+      .card .f { background: linear-gradient(135deg, #1e3a8a, #3b82f6); border: 2px solid #f8fafc; font-size: 28px; }
+      .card .b { transform: rotateY(180deg); background: #1c2133; border: 2px solid var(--rar, #9ca3af); box-shadow: 0 0 16px var(--rar, transparent); }
+      .card .b small { display: block; color: var(--muted); font-weight: 600; }
+      #end .modes { display: flex; gap: 8px; justify-content: center; }
+      #end button { font-weight: 700; color: #111; background: var(--you); border: 0; border-radius: 10px; padding: 11px 16px; cursor: pointer; }
+      #end .note { font-size: 11px; color: var(--muted); }
 
-      #status { inset: 0; display: grid; place-items: center; font-size: 15px; color: var(--muted); background: var(--bg); }
+      #status { inset: 0; display: grid; place-items: center; font-size: 15px; color: var(--muted); background: var(--bg); z-index: 9; }
       #status.hide { display: none; }
-
-      #recenter {
-        top: 12px; right: 12px; width: 40px; height: 40px; pointer-events: auto; cursor: pointer;
-        font: inherit; font-size: 20px; color: var(--text); display: grid; place-items: center; padding: 0;
-      }
 
       @media (max-width: 640px) {
         #feed, #help { display: none; }
@@ -79,12 +163,15 @@
         #score { font-size: 16px; padding: 4px 10px; gap: 8px; }
         #score .team { font-size: 0; gap: 0; }
         #turn { font-size: 12px; min-width: 0; padding: 4px 10px; }
+        #me { top: auto; bottom: 230px; left: 8px; width: 150px; padding: 6px 8px; }
         #recenter { top: max(8px, env(safe-area-inset-top)); right: 8px; width: 36px; height: 36px; }
-        #actions { bottom: max(10px, env(safe-area-inset-bottom)); left: 8px; right: 8px; transform: none; max-width: none; gap: 6px; padding: 6px; }
-        #actions button { min-width: 0; padding: 10px 10px; font-size: 13px; flex: 1 1 28%; }
-        #hint { bottom: auto; top: 96px; font-size: 12px; }
+        #plan { bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; right: 8px; transform: none; width: auto; }
+        #plan button { min-width: 0; flex: 1 1 28%; padding: 8px 6px; }
+        #zones .goal { grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(2, 50px); }
+        .menu { bottom: 250px; }
         #banner { font-size: 17px; white-space: normal; text-align: center; max-width: calc(100% - 32px); }
         #banner.goal { font-size: 32px; }
+        #dice { min-width: 0; width: calc(100% - 32px); }
       }
     </style>
   </head>
@@ -97,19 +184,44 @@
         <span class="num" id="sa">0</span><span>–</span><span class="num" id="sb">0</span>
         <span class="team">VERMELHO<span class="dot" style="background:var(--b)"></span></span>
       </div>
+      <div id="clock"></div>
       <div id="turn" class="panel"><span id="turnText">…</span><div id="timer"><div></div></div></div>
+    </div>
+
+    <div id="me" class="hud panel">
+      <div class="row"><span id="meName">Você</span><span id="meLin"></span></div>
+      <div class="row"><span>Fôlego</span><span id="folegoN"></span></div>
+      <div id="folego" class="bar"><div></div></div>
+      <div class="row"><span>Fluxo</span><span id="fluxoN"></span></div>
+      <div id="fluxo" class="bar"><div></div></div>
     </div>
 
     <div id="banner" class="hud panel"></div>
     <div id="hint" class="hud panel"></div>
-    <div id="actions" class="hud panel"></div>
+    <div id="plan" class="hud panel">
+      <div class="steps" id="steps"></div>
+      <div class="row" id="actions"></div>
+      <div class="extras" id="extras"></div>
+    </div>
+    <div id="menu" class="menu panel"></div>
+    <div id="zones" class="panel"><div class="cap" id="zonesCap">Escolha o canto (chance sem contar a leitura do goleiro)</div><div class="goal" id="goal"></div></div>
+    <div id="dice" class="hud panel dice"></div>
+    <div id="cutin" class="cutin"></div>
     <div id="feed" class="hud panel"></div>
     <div id="help" class="hud panel">Arraste pra girar · roda do mouse ou pinça aproxima · duplo clique recentra</div>
     <button id="recenter" class="hud panel" title="Recentrar câmera" aria-label="Recentrar câmera">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
     </button>
 
-    <div id="end" class="hud"><div class="panel"><h2 id="endText"></h2><button id="again">Jogar de novo</button></div></div>
+    <div id="end" class="hud">
+      <div class="panel">
+        <h2 id="endText"></h2>
+        <div id="endStats"></div>
+        <div id="cards"></div>
+        <div class="note">Drops de teste — o sistema de recompensas real entra na fase de grind.</div>
+        <div class="modes"><button data-mode="3v3">Jogar 3v3</button><button data-mode="4v4">Jogar 4v4</button><button data-mode="5v5">Jogar 5v5</button></div>
+      </div>
+    </div>
     <div id="status" class="hud">Conectando…</div>
 
     <script type="module" src="/main.ts"></script>

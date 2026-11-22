@@ -55,6 +55,16 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
   - Zero erros de regra em 200+ partidas.
 - Testes: 150 passando.
 
+## Fase 5 — Activity v2 ✅
+- Servidor (`apps/activity/server`) roda o motor v2: uma partida por sala, modo escolhido ao criar (`?mode=3v3|4v4|5v5`), humanos ocupam os lugares de linha (A1, B1, A2…), turno humano de 30 s (depois a IA joga por ele), ritmo dos bots pelo tempo de animação dos eventos (`client/timing.ts`), revanche escolhendo o modo.
+- Cliente:
+  - Campo por modo (tamanho, áreas, faixas de ponta, gols).
+  - Montagem do turno em passos: mover (com Corrida) → ação → confirmar; submenus de passe (rasteiro/alto/no espaço), cruzamento para a área, drible (alvo + tipo com %), chute com seletor de 6 zonas e %, desarme/marcar/pedir/proteger/ficar, goleiro (repor/comandar/ler o chute), técnicas de ação, técnica de apoio, reação armada, Estado de Fluxo e Despertar. Chances calculadas a partir da casa planejada.
+  - Dado animado com a conta completa (`client/dice.ts`), cut-in de técnica/Despertar (`client/cutin.ts`) com imagens de `public/cutins/cutins.json` e silhueta genérica original quando não houver imagem, estados no token (Caído, Marcado, Embalado, FLUXO…), barras de fôlego e Fluxo, tela final com estatísticas e drops de teste.
+- Telas de demonstração para capturas: `?dev=Nome&demo=zones|menu|dice|cutin|end` (só com o login de teste local).
+- Capturas em `docs/screens/`: turno-5v5, zonas, tecnicas, dado, cutin, despertar, fim, campo-3v3, celular.
+- Verificado: typecheck limpo, 150 testes, cliente automático (`scripts/wsbot.ts`) jogando 34 lances contra o servidor sem erro.
+
 ## Decisões tomadas pelo agente
 - **Soma dos tetos** passou a ser comum 56 · rara 64 · épica 72 · lendária 80 · mítica 88 (formas: comum 10/10/10/9/9/8 … mítica 17/17/14/14/13/13). Os valores antigos do plano (78–94) não cabiam com picos de 10 a 17. Pontos de atributo que não cabem nos tetos ficam guardados para quando o teto subir (linhagem secundária, nível 5 da linhagem, ascensão de raridade).
 - **Evolução II** existe para todas as raridades menos comum (mais profundidade de grind); por isso as árvores de rara/épica/lendária ficaram um pouco maiores que no plano. Com 50 pontos de técnica continua impossível completar três linhagens altas.

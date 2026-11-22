@@ -1,0 +1,70 @@
+# Ícones
+
+- `bola.png` — bola de futebol.
+- `moeda-jogo.png` — moeda azul com bola gravada.
+- `moeda-premium.png` — gema azul elétrica brilhante.
+- `xp.png` — estrela com seta para cima.
+- `giro.png` — bilhete dourado com estrela.
+- `bau.png` — baú de recompensa entreaberto e brilhante.
+- `carta-virada.png` — verso de carta azul com raio.
+- `raridade-comum.png` — gema cinza comum.
+- `raridade-rara.png` — gema azul rara.
+- `raridade-epica.png` — gema roxa épica.
+- `raridade-lendaria.png` — gema dourada lendária.
+- `raridade-mitica.png` — gema mítica rosa e ciano.
+- `chuteira.png` — chuteira de futebol.
+- `caneleira.png` — caneleira com tiras.
+- `meiao.png` — meião de futebol.
+- `munhequeira.png` — munhequeira esportiva.
+- `faixa.png` — faixa de capitão.
+- `luvas-goleiro.png` — luvas de goleiro.
+- `essencia-comum.png` — frasco de essência comum.
+- `essencia-rara.png` — frasco de essência rara.
+- `essencia-epica.png` — frasco de essência épica.
+- `essencia-lendaria.png` — frasco de essência lendária.
+- `essencia-mitica.png` — frasco de essência mítica.
+- `fragmento.png` — estilhaço de cristal.
+- `material-ascensao.png` — cristal com aura de ascensão.
+- `material-couro.png` — tira de couro para aprimoramento.
+- `material-travas.png` — travas metálicas de chuteira.
+- `material-tecido.png` — tecido esportivo para aprimoramento.
+- `folego.png` — pulmões com gota de suor.
+- `fluxo.png` — chama azul em espiral.
+- `despertar.png` — olho brilhante com raios.
+- `estado-caido.png` — bola caída com impacto.
+- `estado-desequilibrado.png` — bola em desequilíbrio.
+- `estado-fora-posicao.png` — bola fora do marcador de posição.
+- `estado-marcado.png` — bola marcada por alvo vermelho.
+- `estado-cansado.png` — bola cansada com gota de suor.
+- `estado-humilhado.png` — bola com faixa vermelha descendente.
+- `estado-embalado.png` — bola com rastros dourados de impulso.
+- `estado-em-fluxo.png` — bola envolta em aura de fluxo azul.
+- `acao-passe.png` — passe de bola.
+- `acao-passe-alto.png` — passe alto em arco.
+- `acao-chute.png` — chute veloz.
+- `acao-drible.png` — drible entre cones.
+- `acao-cruzamento.png` — cruzamento curvo.
+- `acao-cabecada.png` — cabeçada indicada por arco ascendente.
+- `acao-desarme.png` — desarme com escudo angular.
+- `acao-proteger.png` — proteção da bola com escudo.
+- `acao-marcar.png` — marcação por retícula vermelha.
+- `acao-corrida.png` — corrida com rastros azuis.
+- `acao-defesa.png` — defesa com luva de goleiro.
+- `trofeu-regional.png` — troféu regional prateado.
+- `trofeu-bluelock.png` — troféu azul elétrico.
+- `trofeu-liga-neo.png` — troféu de liga com fita azul.
+- `trofeu-copa.png` — grande taça dourada.
+- `wild-card.png` — carta coringa de estrela e raio.
+- `area-trancada.png` — cadeado azul.
+- `apito.png` — apito de árbitro.
+- `cartao-amarelo.png` — cartão amarelo.
+- `cartao-vermelho.png` — cartão vermelho.
+- `calendario-evento.png` — calendário de evento com selo.
+- `check-in.png` — prancheta de check-in.
+- `missao.png` — prancheta de missão com alvo.
+- `ranking.png` — pódio de três degraus.
+- `passe-temporada.png` — medalha de passe de temporada.
+- `loja.png` — sacola de loja com bola.
+- `chefe.png` — escudo de chefe com chifres.
+- `escada.png` — escada com estrela no topo.
+- `treino.png` — cone de treino com bola.
