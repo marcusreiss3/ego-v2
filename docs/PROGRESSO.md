@@ -96,6 +96,26 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Capturas agora por `apps/activity/scripts/shot.ts` (protocolo de depuração do Chrome); o `--virtual-time-budget` do Chrome travava com o WebSocket aberto.
 - Verificado: 181 testes (165 motor/conteúdo + 16 banco), typecheck limpo, simulador igual ao da fase 4 (bots sem equipamento), cliente automático jogou uma partida contra bots Difícil até o fim e recebeu XP, moedas, 4 drops (foco dobrou) e a carta escolhida.
 
+## Fase 8 — Bot ✅
+- `apps/bot` (discord.js 14.22, Components V2): tudo em containers com cor da raridade, miniaturas e botões com os ícones do Codex.
+- **Emojis**: `corepack pnpm emojis` sobe os 68 ícones de `assets/icons/` (só leitura, 128 px) como emojis do app (`:acao_chute:`, `:raridade_mitica:`…). Só envia os que faltam; `-- --update` reenvia.
+- **Comandos** (de servidor, registrados sozinhos em todo servidor onde o bot está; o `launch` global da Activity não é tocado):
+  - `/ficha` — criação guiada (linha ou goleiro) com giro inicial animado; se já tem ficha, mostra o perfil.
+  - `/perfil [usuario]` — nível e XP, moedas, foco, sequência, atributos com teto, linhagens, técnicas montadas, equipamento, materiais, últimas partidas; atalhos para atributos, mochila, linhagens e missões.
+  - `/atributos` — gastar pontos na mão (×1/×5/×10), ligar/desligar o automático, redistribuir (grátis até o nível 10).
+  - `/giro` — chances e garantia na tela, 1× (500) ou 10× (4.500), animação e resultado com NOVA/Ressonância.
+  - `/linhagens` — espaços (2ª no nível 10, 3ª no 30), coleção, detalhes da linhagem, trocar principal/secundárias.
+  - `/mochila` — itens e materiais; equipar/desequipar, aprimorar (com % e garantia), reforjar cada efeito, desmontar com confirmação.
+  - `/missoes` — check-in diário e 3 missões do dia com barra de progresso e resgate.
+  - `/ranking` — nível, vitórias ou gols.
+  - `/jogar` — abre a Activity direto.
+  - `/admin` (só administradores) — `dar` (moedas, XP, material, item), `area`, `anuncios` (canal), `resetar`.
+- **Anúncios**: drop épico/lendário e giro lendário/mítico viram mensagem no canal escolhido em `/admin anuncios` (o bot lê o `drop_log` a cada 15 s).
+- **Banco**: atributos na mão (`autoAttrs`), coleção de linhagens (`owned`), missões do dia, `setting`; funções `spendPoints`, `resetAttrs`, `spin`, `setLineage`, `track`, `claimMission`, `checkin`, `ranking`, `dropsSince`, `setArea`, `deleteCharacter`. `capsOf` soma +1 de teto da especialidade de cada secundária. `busy_timeout` para Activity e bot dividirem o arquivo.
+- **Activity**: conta missões no fim da partida e dos treinos; recarrega a ficha ao entrar em campo (pega o que mudou pelo bot).
+- `apps/bot/scripts/check-screens.ts` monta todas as telas e confere os limites do Discord (componentes e texto) sem enviar nada.
+- Verificado: 190 testes (165 + 25 do banco), typecheck limpo, 12 telas dentro dos limites, bot online com 68 emojis e comandos registrados.
+
 ## Resumo da madrugada
 Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 159 testes passando, typecheck limpo.
 
@@ -130,4 +150,8 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 - **Áreas**: a ficha começa no Regional (Fácil/Normal, treino nível 1, drop até rara). Como as competições (fase 9) ainda não existem, o login de teste local e `ACTIVITY_UNLOCK_ALL=1` liberam tudo.
 - **Contra bots, humanos todos no Azul**; antes alternavam os times. "Entre jogadores" mantém o jeito antigo.
 - **Bots não usam equipamento** por enquanto (a dificuldade já sobe nível e raridade).
+- **Giro** custa 500 moedas (10× por 4.500); repetida vira Ressonância (guardada, ainda sem efeito).
+- **Trocar linhagem** devolve os pontos de atributo de graça (os tetos mudam); se o automático estiver ligado, redistribui na hora.
+- **Missões**: 3 por dia sorteadas de um grupo de 10 (fixas por jogador e dia), mais check-in (50 moedas + 2 fragmentos).
+- **Comandos de servidor** em vez de globais (aparecem na hora e não mexem no `launch` da Activity). O `DISCORD_GUILD_ID` antigo do `.env` aponta para um servidor onde o bot não está, então o bot registra em todos os servidores em que estiver.
 

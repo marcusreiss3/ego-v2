@@ -23,7 +23,16 @@ import {
   upgradeCost,
   MAX_PLUS,
   SLOTS,
+  CHECKIN_REWARD,
+  MAX_RESONANCE,
+  SPIN_COST,
+  SPIN10_COST,
+  dailyMissions,
+  rollLineage as rollLineageGiro,
   type Area,
+  type LineageDef,
+  type MissionStat,
+  type Rarity,
   type Attrs,
   type AttrKey,
   type GearSlot,
@@ -59,6 +68,12 @@ export interface CharacterRow {
   /** Item equipado por espaço. */
   equipped: Partial<Record<GearSlot, string>>;
   materials: Partial<Record<MaterialId, number>>;
+  /** Gasta pontos sozinho ao subir de nível (desliga quando o jogador distribui na mão). */
+  autoAttrs: boolean;
+  /** Linhagens que o jogador tem (cópias; acima de 1 vira Ressonância). */
+  owned: Record<string, number>;
+  /** Missões do dia: contadores, missões resgatadas e check-in. */
+  missions: { day: string; stats: Partial<Record<MissionStat, number>>; claimed: string[]; checkin: boolean };
   createdAt: number;
   updatedAt: number;
 }
@@ -115,6 +130,10 @@ const MIGRATIONS = [
      reason TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS setting (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   )`,
   `CREATE TABLE IF NOT EXISTS drop_log (
      id INTEGER PRIMARY KEY AUTOINCREMENT,
      discord_id TEXT NOT NULL,
@@ -137,8 +156,33 @@ function normalize(c: CharacterRow): CharacterRow {
   c.daily ??= { day: dayKey(), matches: 0 };
   c.equipped ??= {};
   c.materials ??= {};
+  c.autoAttrs ??= true;
+  c.owned ??= Object.fromEntries(c.lineages.map((id) => [id, 1]));
+  c.missions ??= { day: dayKey(), stats: {}, claimed: [], checkin: false };
+  if (c.missions.day !== dayKey()) c.missions = { day: dayKey(), stats: {}, claimed: [], checkin: false };
   return c;
 }
+
+/** Tetos de atributo: da linhagem principal, +1 na especialidade de cada secundária (máximo 20). */
+export function capsOf(c: Pick<CharacterRow, 'lineages'>): Attrs {
+  const main = getLineage(c.lineages[0]);
+  const caps = { ...(main?.caps ?? { finalizacao: 10, passe: 10, drible: 10, velocidade: 10, defesa: 10, fisico: 10, reflexo: 10 }) };
+  for (const id of c.lineages.slice(1)) {
+    const l = getLineage(id);
+    if (l) caps[l.specialty] = Math.min(20, caps[l.specialty] + 1);
+  }
+  return caps;
+}
+
+/** Espaços de linhagem pelo nível (1ª no 1, 2ª no 10, 3ª no 30). */
+export const lineageSlotsAt = (level: number) => (level >= 30 ? 3 : level >= 10 ? 2 : 1);
+
+/** Custo de redistribuir atributos: grátis até o nível 10. */
+export const respecCost = (level: number) => (level <= 10 ? 0 : 50 * level);
+
+export type RankKind = 'nivel' | 'vitorias' | 'gols';
+
+export type SpinResult = { lineage: LineageDef; rarity: Rarity; isNew: boolean; copies: number };
 
 export interface Grant {
   coins?: number;
@@ -173,6 +217,27 @@ export interface Repo {
   reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
   dismantle(discordId: string, itemId: string): ForgeResult;
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
+  /** Gasta pontos livres num atributo (respeitando o teto). */
+  spendPoints(discordId: string, attr: AttrKey, n: number): ForgeResult;
+  /** Devolve todos os pontos (grátis até o nível 10). */
+  resetAttrs(discordId: string): ForgeResult;
+  setAutoAttrs(discordId: string, on: boolean): ForgeResult;
+  /** Giro de linhagem (1 ou 10) com garantia. */
+  spin(discordId: string, count: 1 | 10, rng?: () => number): { ok: true; results: SpinResult[]; character: CharacterRow } | { ok: false; error: string };
+  /** Põe uma linhagem num espaço (0 = principal). Trocar a principal devolve os pontos de atributo. */
+  setLineage(discordId: string, slot: number, lineageId: string | null): ForgeResult;
+  /** Soma contadores das missões do dia. */
+  track(discordId: string, stats: Partial<Record<MissionStat, number>>): void;
+  claimMission(discordId: string, missionId: string): ForgeResult;
+  checkin(discordId: string): ForgeResult;
+  ranking(kind: RankKind, limit?: number): { discordId: string; name: string; value: number; level: number; lineage: string }[];
+  getSetting(key: string): string | null;
+  setSetting(key: string, value: string): void;
+  /** Drops gravados depois do id (para anúncios). */
+  dropsSince(id: number): { id: number; discordId: string; source: string; data: string; createdAt: number }[];
+  lastDropId(): number;
+  deleteCharacter(discordId: string): void;
+  setArea(discordId: string, area: Area): ForgeResult;
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   close(): void;
 }
@@ -194,6 +259,7 @@ export function totalPoints(c: Pick<CharacterRow, 'level' | 'lineages'>): number
 export function autoSpend(c: CharacterRow): void {
   const main = getLineage(c.lineages[0]);
   if (!main) return;
+  const caps = capsOf(c);
   const order = spendOrder(main.id).slice(0, 6);
   while (c.freePoints > 0) {
     let moved = false;
@@ -201,7 +267,7 @@ export function autoSpend(c: CharacterRow): void {
       const k = order[i];
       const rounds = i < 2 ? 2 : 1;
       for (let r = 0; r < rounds && c.freePoints > 0; r++) {
-        if (c.attrs[k] >= main.caps[k]) break;
+        if (c.attrs[k] >= caps[k]) break;
         c.attrs[k]++;
         c.freePoints--;
         moved = true;
@@ -224,6 +290,8 @@ export function openDb(file: string): Repo {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec('PRAGMA journal_mode = WAL');
+  // a Activity e o bot abrem o mesmo arquivo
+  db.exec('PRAGMA busy_timeout = 5000');
   for (const sql of MIGRATIONS) db.exec(sql);
 
   const getStmt = db.prepare('SELECT data FROM character WHERE discord_id = ?');
@@ -245,6 +313,12 @@ export function openDb(file: string): Repo {
     return r ? (JSON.parse(r.data) as Item) : null;
   };
   const saveItem = (discordId: string, it: Item) => updItem.run(JSON.stringify(it), it.id, discordId);
+
+  /** Devolve os pontos gastos para "livres". */
+  const refundAttrs = (c: CharacterRow) => {
+    c.attrs = { finalizacao: 3, passe: 3, drible: 3, velocidade: 3, defesa: 3, fisico: 3, reflexo: 3 };
+    c.freePoints = totalPoints(c);
+  };
 
   /** Toda moeda passa pelo ledger (seção 13). */
   const addCoins = (c: CharacterRow, delta: number, reason: string) => {
@@ -297,6 +371,9 @@ export function openDb(file: string): Repo {
         daily: { day: dayKey(now), matches: 0 },
         equipped: {},
         materials: {},
+        autoAttrs: true,
+        owned: { [lin.id]: 1 },
+        missions: { day: dayKey(now), stats: {}, claimed: [], checkin: false },
         createdAt: now,
         updatedAt: now,
       };
@@ -322,7 +399,7 @@ export function openDb(file: string): Repo {
       c.level = r.level;
       c.xp = r.xp;
       c.freePoints += totalPoints(c) - pointsBefore;
-      autoSpend(c);
+      if (c.autoAttrs) autoSpend(c);
       autoLoadout(c);
       repo.saveCharacter(c);
       return { before, after: c, levelsUp: r.levelsUp };
@@ -468,6 +545,162 @@ export function openDb(file: string): Repo {
       return db
         .prepare('SELECT delta, balance, reason, created_at AS createdAt FROM currency_ledger WHERE discord_id = ? ORDER BY id DESC LIMIT ?')
         .all(discordId, limit) as { delta: number; balance: number; reason: string; createdAt: number }[];
+    },
+
+    spendPoints(discordId, attr, n) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const caps = capsOf(c);
+      const room = caps[attr] - c.attrs[attr];
+      const k = Math.min(n, c.freePoints, room);
+      if (k <= 0) return { ok: false, error: c.freePoints <= 0 ? 'Sem pontos livres' : 'Atributo no teto' };
+      c.attrs[attr] += k;
+      c.freePoints -= k;
+      c.autoAttrs = false;
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    resetAttrs(discordId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const cost = respecCost(c.level);
+      if (c.coins < cost) return { ok: false, error: `Redistribuir custa ${cost} moedas` };
+      if (cost) addCoins(c, -cost, 'redistribuir atributos');
+      refundAttrs(c);
+      c.autoAttrs = false;
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    setAutoAttrs(discordId, on) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      c.autoAttrs = on;
+      if (on) autoSpend(c);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    spin(discordId, count, rng = Math.random) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const cost = count === 10 ? SPIN10_COST : SPIN_COST;
+      if (c.coins < cost) return { ok: false, error: `Faltam ${cost - c.coins} moedas` };
+      addCoins(c, -cost, `giro x${count}`);
+      const results: SpinResult[] = [];
+      for (let i = 0; i < count; i++) {
+        const r = rollLineageGiro(rng, c.position, c.pity);
+        c.pity = r.pity;
+        const had = c.owned[r.lineage.id] ?? 0;
+        c.owned[r.lineage.id] = Math.min(1 + MAX_RESONANCE, had + 1);
+        results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id] });
+      }
+      repo.saveCharacter(c);
+      dropStmt.run(discordId, `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
+      return { ok: true, results, character: c };
+    },
+
+    setLineage(discordId, slot, lineageId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      if (slot < 0 || slot >= lineageSlotsAt(c.level)) return { ok: false, error: slot === 1 ? 'A 2ª linhagem libera no nível 10' : 'A 3ª linhagem libera no nível 30' };
+      if (lineageId === null) {
+        if (slot === 0) return { ok: false, error: 'A principal não pode ficar vazia' };
+        c.lineages = c.lineages.filter((_, i) => i !== slot);
+      } else {
+        const l = getLineage(lineageId);
+        if (!l || !c.owned[lineageId]) return { ok: false, error: 'Você não tem essa linhagem' };
+        if (slot === 0 && l.position !== c.position) return { ok: false, error: c.position === 'goleiro' ? 'A principal de goleiro precisa ser de goleiro' : 'A principal precisa ser de linha' };
+        const next = c.lineages.filter((id) => id !== lineageId);
+        next.splice(Math.min(slot, next.length), slot < next.length ? 1 : 0, lineageId);
+        c.lineages = next.slice(0, lineageSlotsAt(c.level));
+      }
+      // tetos mudaram: devolve os pontos (de graça) e redistribui se estiver no automático
+      refundAttrs(c);
+      if (c.autoAttrs) autoSpend(c);
+      c.loadout = [];
+      autoLoadout(c);
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
+    },
+
+    track(discordId, stats) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return;
+      for (const [k, v] of Object.entries(stats) as [MissionStat, number][]) if (v) c.missions.stats[k] = (c.missions.stats[k] ?? 0) + v;
+      repo.saveCharacter(c);
+    },
+
+    claimMission(discordId, missionId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      const m = dailyMissions(c.missions.day, discordId, c.position).find((x) => x.id === missionId);
+      if (!m) return { ok: false, error: 'Missão não é de hoje' };
+      if (c.missions.claimed.includes(m.id)) return { ok: false, error: 'Já resgatada' };
+      if ((c.missions.stats[m.stat] ?? 0) < m.goal) return { ok: false, error: 'Ainda não completou' };
+      c.missions.claimed.push(m.id);
+      repo.saveCharacter(c);
+      repo.grant(discordId, { coins: m.coins, materials: m.materials }, `missão ${m.id}`);
+      return { ok: true, item: null, character: repo.getCharacter(discordId)! };
+    },
+
+    checkin(discordId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      if (c.missions.checkin) return { ok: false, error: 'Check-in de hoje já feito' };
+      c.missions.checkin = true;
+      repo.saveCharacter(c);
+      repo.grant(discordId, { coins: CHECKIN_REWARD.coins, materials: CHECKIN_REWARD.materials }, 'check-in');
+      return { ok: true, item: null, character: repo.getCharacter(discordId)! };
+    },
+
+    ranking(kind, limit = 10) {
+      const chars = (db.prepare('SELECT data FROM character').all() as { data: string }[]).map((r) => JSON.parse(r.data) as CharacterRow);
+      const extra = new Map<string, number>();
+      if (kind !== 'nivel') {
+        const rows = db.prepare('SELECT mp.discord_id AS id, mp.team, mp.stats, m.winner FROM match_player mp JOIN match m ON m.id = mp.match_id').all() as { id: string; team: string; stats: string; winner: string }[];
+        for (const r of rows) {
+          const v = kind === 'vitorias' ? (r.winner === r.team ? 1 : 0) : (JSON.parse(r.stats).goals ?? 0);
+          extra.set(r.id, (extra.get(r.id) ?? 0) + v);
+        }
+      }
+      return chars
+        .map((c) => ({ discordId: c.discordId, name: c.name, level: c.level, lineage: c.lineages[0], value: kind === 'nivel' ? c.level : extra.get(c.discordId) ?? 0, xp: c.xp }))
+        .sort((a, b) => b.value - a.value || b.level - a.level || b.xp - a.xp)
+        .slice(0, limit)
+        .map(({ xp: _x, ...rest }) => rest);
+    },
+
+    getSetting(key) {
+      const r = db.prepare('SELECT value FROM setting WHERE key = ?').get(key) as { value: string } | undefined;
+      return r?.value ?? null;
+    },
+
+    setSetting(key, value) {
+      db.prepare('INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value);
+    },
+
+    dropsSince(id) {
+      return db.prepare('SELECT id, discord_id AS discordId, source, data, created_at AS createdAt FROM drop_log WHERE id > ? ORDER BY id').all(id) as { id: number; discordId: string; source: string; data: string; createdAt: number }[];
+    },
+
+    lastDropId() {
+      const r = db.prepare('SELECT MAX(id) AS id FROM drop_log').get() as { id: number | null };
+      return r.id ?? 0;
+    },
+
+    deleteCharacter(discordId) {
+      db.prepare('DELETE FROM item WHERE discord_id = ?').run(discordId);
+      db.prepare('DELETE FROM character WHERE discord_id = ?').run(discordId);
+    },
+
+    setArea(discordId, area) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      c.area = area;
+      repo.saveCharacter(c);
+      return { ok: true, item: null, character: c };
     },
 
     close() {

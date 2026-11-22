@@ -1,0 +1,119 @@
+import { dailyMissions, getLineage, SPIN_COST, SPIN10_COST } from '@ego/content';
+import { describe, expect, it } from 'vitest';
+import { capsOf, dayKey, openDb, respecCost } from '../src/index';
+
+function setup(lin = 'isagi') {
+  const db = openDb(':memory:');
+  db.createCharacter({ discordId: 'u', name: 'U', lineage: lin });
+  return db;
+}
+
+describe('atributos na mão', () => {
+  it('gastar respeita pontos livres e teto, e desliga o automático', () => {
+    const db = setup();
+    db.grantXp('u', 1500);
+    const c0 = db.resetAttrs('u');
+    expect(c0.ok).toBe(true);
+    const free = db.getCharacter('u')!.freePoints;
+    const r = db.spendPoints('u', 'finalizacao', 1);
+    expect(r.ok).toBe(true);
+    const c = db.getCharacter('u')!;
+    expect(c.freePoints).toBe(free - 1);
+    expect(c.autoAttrs).toBe(false);
+    expect(db.spendPoints('u', 'finalizacao', 999).ok).toBe(free > 1);
+    expect(db.getCharacter('u')!.attrs.finalizacao).toBeLessThanOrEqual(capsOf(c).finalizacao);
+    db.close();
+  });
+
+  it('com o automático desligado, subir de nível guarda os pontos', () => {
+    const db = setup();
+    db.setAutoAttrs('u', false);
+    const before = db.getCharacter('u')!.freePoints;
+    db.grantXp('u', 2000);
+    expect(db.getCharacter('u')!.freePoints).toBeGreaterThan(before);
+    db.close();
+  });
+
+  it('redistribuir é grátis até o nível 10 e cobra depois', () => {
+    expect(respecCost(10)).toBe(0);
+    expect(respecCost(11)).toBeGreaterThan(0);
+  });
+});
+
+describe('giro e linhagens', () => {
+  it('giro cobra moedas, guarda na coleção e respeita a posição', () => {
+    const db = setup();
+    expect(db.spin('u', 1).ok).toBe(false);
+    db.grant('u', { coins: SPIN_COST + SPIN10_COST }, 'teste');
+    const one = db.spin('u', 1);
+    expect(one.ok).toBe(true);
+    const ten = db.spin('u', 10);
+    expect(ten.ok && ten.results.length).toBe(10);
+    const c = db.getCharacter('u')!;
+    expect(c.coins).toBe(0);
+    for (const id of Object.keys(c.owned)) expect(getLineage(id)?.position).toBe('linha');
+    db.close();
+  });
+
+  it('2ª linhagem só no nível 10; secundária dá +1 no teto da especialidade', () => {
+    const db = setup('isagi');
+    db.grant('u', { coins: SPIN10_COST * 3 }, 'teste');
+    for (let i = 0; i < 3; i++) db.spin('u', 10);
+    const other = Object.keys(db.getCharacter('u')!.owned).find((id) => id !== 'isagi')!;
+    expect(db.setLineage('u', 1, other).ok).toBe(false);
+    db.grantXp('u', 6000);
+    expect(db.getCharacter('u')!.level).toBeGreaterThanOrEqual(10);
+    const r = db.setLineage('u', 1, other);
+    expect(r.ok).toBe(true);
+    const c = db.getCharacter('u')!;
+    expect(c.lineages).toEqual(['isagi', other]);
+    const spec = getLineage(other)!.specialty;
+    expect(capsOf(c)[spec]).toBe(Math.min(20, getLineage('isagi')!.caps[spec] + 1));
+    db.close();
+  });
+
+  it('não pode pôr linhagem que não tem', () => {
+    const db = setup();
+    expect(db.setLineage('u', 0, 'sae').ok).toBe(false);
+    db.close();
+  });
+});
+
+describe('missões e check-in', () => {
+  it('missões do dia são fixas, contam progresso e pagam uma vez', () => {
+    const db = setup();
+    const ms = dailyMissions(dayKey(), 'u', 'linha');
+    expect(ms.length).toBe(3);
+    expect(dailyMissions(dayKey(), 'u', 'linha')).toEqual(ms);
+    const m = ms[0];
+    expect(db.claimMission('u', m.id).ok).toBe(false);
+    db.track('u', { [m.stat]: m.goal });
+    expect(db.claimMission('u', m.id).ok).toBe(true);
+    expect(db.claimMission('u', m.id).ok).toBe(false);
+    expect(db.getCharacter('u')!.coins).toBe(m.coins);
+    db.close();
+  });
+
+  it('check-in uma vez por dia', () => {
+    const db = setup();
+    expect(db.checkin('u').ok).toBe(true);
+    expect(db.checkin('u').ok).toBe(false);
+    db.close();
+  });
+});
+
+describe('ranking e configurações', () => {
+  it('ranking por nível e vitórias', () => {
+    const db = openDb(':memory:');
+    db.createCharacter({ discordId: 'a', name: 'A', lineage: 'kuon' });
+    db.createCharacter({ discordId: 'b', name: 'B', lineage: 'kuon' });
+    db.grantXp('b', 1000);
+    db.recordMatch({ mode: '3v3', scoreA: 1, scoreB: 0, winner: 'A', players: [{ discordId: 'a', team: 'A', stats: { goals: 1 }, xp: 1 }] });
+    expect(db.ranking('nivel')[0].discordId).toBe('b');
+    expect(db.ranking('vitorias')[0]).toMatchObject({ discordId: 'a', value: 1 });
+    expect(db.ranking('gols')[0]).toMatchObject({ discordId: 'a', value: 1 });
+    db.setSetting('x', '1');
+    expect(db.getSetting('x')).toBe('1');
+    db.close();
+  });
+});

@@ -274,6 +274,7 @@ function finishMatch(room: Room) {
       ({ coins, drops, cards, focus, streakMult } = r);
     } else coins = friendlyReward(result, p.stats.goals).coins;
     repo.grant(uid, dropsToGrant(drops, coins), `partida ${room.cfg.kind} ${room.cfg.difficulty}`);
+    repo.track(uid, { matches: 1, wins: vsBots && result === "win" ? 1 : 0, hardWins: vsBots && result === "win" && (room.cfg.difficulty === "dificil" || room.cfg.difficulty === "infernal") ? 1 : 0, goals: p.stats.goals, passes: p.stats.passesOk, dribbles: p.stats.dribblesOk, tackles: p.stats.tacklesOk, saves: p.stats.saves });
     const r = repo.grantXp(uid, xp);
     if (cards.length) room.pending[uid] = cards;
     if (r) {
@@ -297,6 +298,8 @@ function play(room: Room, input: TurnInput) {
 
 /** A ficha entra no lugar do bot: atributos, linhagens, técnicas, perfil de dado e equipamento. */
 function applyCharacter(p: PlayerState, c: Conn) {
+  // a ficha pode ter mudado pelo bot (atributos, linhagens, equipamento)
+  c.char = repo.getCharacter(c.userId) ?? c.char;
   const ch = c.char;
   const main = getLineage(ch.lineages[0]);
   const g = repo.gearOf(c.userId);
@@ -430,6 +433,7 @@ function finishDrill(c: Conn, st: DrillState) {
   const materials: Partial<Record<MaterialId, number>> = { [r.material]: r.qty };
   if (r.essence) materials[r.essence] = 1;
   repo.grant(c.userId, { coins: r.coins, materials }, `treino ${st.drill} ${st.level}`);
+  repo.track(c.userId, { drills: 1 });
   const x = repo.grantXp(c.userId, r.xp);
   if (x) c.char = x.after;
   const rarity: ItemRarity = st.level === 3 ? "epica" : st.level === 2 ? "rara" : "comum";

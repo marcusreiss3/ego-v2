@@ -1,0 +1,22 @@
+{
+  "name": "@ego/bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
+    "emojis": "node --env-file-if-exists=../../.env --import tsx scripts/emojis.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@ego/content": "workspace:*",
+    "@ego/db": "workspace:*",
+    "discord.js": "14.22.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.0",
+    "sharp": "0.34.4",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3"
+  }
+}

@@ -7,7 +7,9 @@
     "tunnel": "corepack pnpm --filter @ego/activity tunnel",
     "typecheck": "corepack pnpm -r typecheck",
     "test": "corepack pnpm -r test",
-    "sim": "corepack pnpm --filter @ego/rules sim"
+    "sim": "corepack pnpm --filter @ego/rules sim",
+    "bot": "corepack pnpm --filter @ego/bot start",
+    "emojis": "corepack pnpm --filter @ego/bot emojis"
   },
   "devDependencies": {
     "@types/node": "22.18.0",
