@@ -91,6 +91,11 @@ export interface FichaRoll {
 
 export type FichaResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
+export interface FichaWipe {
+  threadId: string | null;
+  reviews: { channelId: string; messageId: string }[];
+}
+
 export interface FichaStore {
   getDraft(discordId: string): FichaDraft | null;
   /** Cria o rascunho (o último giro inicial já feito volta como opção). */
@@ -118,8 +123,9 @@ export interface FichaStore {
   approve(id: number, reviewer: string): FichaResult<{ ficha: FichaRecord }>;
   /** Recusa (só se ainda pendente): solta a aparência e devolve um rascunho na revisão para ajustar. */
   reject(id: number, reviewer: string, reason: string): FichaResult<{ ficha: FichaRecord; draft: FichaDraft }>;
-  /** Apaga rascunho e fichas do jogador (staff). Com `rolls`, zera também os giros iniciais. */
-  wipe(discordId: string, opts?: { rolls?: boolean }): void;
+  /** Apaga rascunho e fichas do jogador (staff). Com `rolls`, zera também os giros iniciais.
+   *  Devolve o chat de criação e as mensagens de análise que sobraram, para o bot apagar. */
+  wipe(discordId: string, opts?: { rolls?: boolean }): FichaWipe;
 }
 
 export const FICHA_MIGRATIONS = [
@@ -456,9 +462,16 @@ export function createFichaStore(
     },
 
     wipe(discordId, opts = {}) {
+      const threadId = store.getDraft(discordId)?.threadId ?? null;
+      const reviews = (
+        db
+          .prepare('SELECT review_channel AS channelId, review_message AS messageId FROM ficha WHERE discord_id = ? AND review_channel IS NOT NULL AND review_message IS NOT NULL')
+          .all(discordId) as { channelId: string; messageId: string }[]
+      ).map((r) => ({ channelId: r.channelId, messageId: r.messageId }));
       db.prepare('DELETE FROM ficha_draft WHERE discord_id = ?').run(discordId);
       db.prepare('DELETE FROM ficha WHERE discord_id = ?').run(discordId);
       if (opts.rolls) db.prepare('DELETE FROM ficha_roll WHERE discord_id = ?').run(discordId);
+      return { threadId, reviews };
     },
   };
   return store;

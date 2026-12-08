@@ -26,7 +26,6 @@ import {
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
-  PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
@@ -40,6 +39,7 @@ import {
 } from "discord.js";
 import { lineageBlock, spinning } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, gallery, notice, rar, row, section, sep, text, type Part } from "./ui";
+import { isStaff } from "./staff";
 
 // ---------- configuração ----------
 
@@ -614,8 +614,8 @@ export function setupFicha(repo: Repo, client: Client) {
     F.setReviewMessage(f.id, ch.id, msg.id);
   }
 
-  /** Por enquanto só administradores analisam fichas. */
-  const isRegistrar = (i: AnyInteraction) => !!i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+  /** Administradores e STAFF_IDS analisam fichas. */
+  const isRegistrar = (i: AnyInteraction) => isStaff(i);
 
   async function dm(uid: string, p: Panel): Promise<boolean> {
     const u = await client.users.fetch(uid).catch(() => null);
@@ -625,7 +625,7 @@ export function setupFicha(repo: Repo, client: Client) {
 
   async function onReviewButton(i: ButtonInteraction) {
     const [, idTxt, action] = i.customId.split("|");
-    if (!isRegistrar(i)) return i.reply(notice("Só administradores podem analisar fichas."));
+    if (!isRegistrar(i)) return i.reply(notice("Só a staff pode analisar fichas."));
     const f = F.get(Number(idTxt));
     if (!f) return i.reply(notice("Ficha não encontrada."));
     if (f.status !== "pendente") return i.update(editOf(reviewCard(f, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
@@ -661,7 +661,7 @@ export function setupFicha(repo: Repo, client: Client) {
 
   async function onReviewModal(i: ModalSubmitInteraction) {
     const id = Number(i.customId.split("|")[1]);
-    if (!isRegistrar(i)) return i.reply(notice("Só administradores podem analisar fichas."));
+    if (!isRegistrar(i)) return i.reply(notice("Só a staff pode analisar fichas."));
     const reason = i.fields.getTextInputValue("reason").trim();
     const r = F.reject(id, i.user.id, reason);
     const f = F.get(id);
@@ -698,6 +698,24 @@ export function setupFicha(repo: Repo, client: Client) {
     }
   }
 
+  /** Reset completo (testes/staff): ficha de jogo, criação, fichas enviadas e, por padrão, os giros iniciais.
+   *  Apaga na hora o chat de criação e as mensagens de análise. */
+  async function reset(discordId: string, opts: { rolls?: boolean } = {}) {
+    const hadChar = !!repo.getCharacter(discordId);
+    repo.deleteCharacter(discordId);
+    const w = F.wipe(discordId, { rolls: opts.rolls ?? true });
+    let cleaned = 0;
+    if (w.threadId) {
+      const t = (await client.channels.fetch(w.threadId).catch(() => null)) as ThreadChannel | null;
+      if (t && (await t.delete("ficha resetada").then(() => true).catch(() => false))) cleaned++;
+    }
+    for (const r of w.reviews) {
+      const ch = await client.channels.fetch(r.channelId).catch(() => null);
+      if (ch?.isTextBased() && (await ch.messages.delete(r.messageId).then(() => true).catch(() => false))) cleaned++;
+    }
+    return { hadChar, thread: !!w.threadId, reviews: w.reviews.length, cleaned };
+  }
+
   return {
     onCommand,
     onComponent,
@@ -705,6 +723,7 @@ export function setupFicha(repo: Repo, client: Client) {
     onReviewButton,
     onReviewModal,
     cleanupThreads,
+    reset,
     /** Dados de exemplo para conferir as telas sem Discord. */
     panelOf,
   };

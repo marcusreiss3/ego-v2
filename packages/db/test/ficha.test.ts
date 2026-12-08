@@ -114,6 +114,25 @@ describe('análise', () => {
     db.close();
   });
 
+  it('reset devolve chat e mensagens de análise e libera tudo', () => {
+    const db = openDb(':memory:');
+    db.fichas.roll('a', 'linha');
+    fill(db, 'a');
+    const sent = db.fichas.submit('a');
+    const id = sent.ok ? sent.ficha.id : 0;
+    db.fichas.setReviewMessage(id, 'canal', 'msg');
+    const d = db.fichas.createDraft('a');
+    d.threadId = 'thread';
+    db.fichas.saveDraft(d);
+    expect(db.fichas.wipe('a', { rolls: true })).toEqual({ threadId: 'thread', reviews: [{ channelId: 'canal', messageId: 'msg' }] });
+    expect(db.fichas.getDraft('a')).toBeNull();
+    expect(db.fichas.pendingOf('a')).toBeNull();
+    expect(db.fichas.rollsLeft('a')).toBe(FICHA_RULES.rolls);
+    expect(db.fichas.appearanceTaken({ character: 'Itoshi Rin', work: 'Blue Lock' })).toBeNull();
+    expect(db.fichas.wipe('a')).toEqual({ threadId: null, reviews: [] });
+    db.close();
+  });
+
   it('não envia rascunho incompleto', () => {
     const db = openDb(':memory:');
     db.fichas.createDraft('a');

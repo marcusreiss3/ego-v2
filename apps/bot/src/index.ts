@@ -26,7 +26,6 @@ import {
   Events,
   GatewayIntentBits,
   MessageFlags,
-  PermissionFlagsBits,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type RESTPostAPIChatInputApplicationCommandsJSONBody,
@@ -49,6 +48,7 @@ import {
   type Who,
 } from "./screens";
 import { FICHA_CFG, setupFicha } from "./ficha";
+import { isStaff } from "./staff";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -73,12 +73,16 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     description: "Ranking do servidor",
     options: [{ name: "tipo", description: "O que contar", type: ApplicationCommandOptionType.String, choices: [{ name: "Nível", value: "nivel" }, { name: "Vitórias", value: "vitorias" }, { name: "Gols", value: "gols" }] }],
   },
+  {
+    name: "resetar",
+    description: "[Testes] Apaga sua ficha (ou a de alguém) e zera os giros para começar do zero",
+    options: [userOpt(), { name: "manter_giros", description: "Não zera os giros iniciais de linhagem", type: ApplicationCommandOptionType.Boolean }],
+  },
   { name: "jogar", description: "Abre a Activity do EGO" },
   { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
   {
     name: "admin",
     description: "Ferramentas da staff",
-    default_member_permissions: String(PermissionFlagsBits.Administrator),
     options: [
       {
         name: "dar",
@@ -219,9 +223,25 @@ async function onCommand(i: ChatInputCommandInteraction) {
       const md = `## ${e("check-in")} Portal do EGO\nÁrvore de habilidades, montagem, atributos, linhagens e mochila.\n-# Link só seu, vale 10 minutos e uma vez. Não compartilhe.${warn}`;
       return i.reply(view(card(BRAND, [section(md, emojiUrl("check-in")), row(linkBtn)]), { ephemeral: true }));
     }
+    case "resetar": {
+      if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
+      const u = i.options.getUser("usuario") ?? i.user;
+      return doReset(i, u, !i.options.getBoolean("manter_giros"));
+    }
     case "admin":
+      if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
       return onAdmin(i);
   }
+}
+
+async function doReset(i: ChatInputCommandInteraction, u: { id: string; username: string }, rolls: boolean) {
+  await i.deferReply({ flags: MessageFlags.Ephemeral });
+  const r = await ficha.reset(u.id, { rolls });
+  const who = u.id === i.user.id ? "Sua ficha" : `Ficha de **${u.username}**`;
+  const what = [r.hadChar ? "ficha de jogo" : "", r.thread ? "criação em andamento" : "", r.reviews ? `${r.reviews} ficha(s) enviada(s)` : ""].filter(Boolean).join(", ");
+  const md = `${e("check-in")} ${who} foi resetada.\n-# Apagado: ${what || "nada para apagar"}${rolls ? " · giros iniciais zerados" : " · giros mantidos"}. Use **/ficha** em <#${FICHA_CFG.channel}> para recomeçar.`;
+  // usado dentro do próprio chat de ficha, o canal some junto: não há onde responder
+  await i.editReply(edit(card(OK, [text(md)]))).catch(() => {});
 }
 
 async function onAdmin(i: ChatInputCommandInteraction) {
@@ -233,12 +253,7 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     return i.reply(notice(`${e("check-in")} Drops raros (épico e lendário) e giros lendários/míticos serão anunciados em <#${ch.id}>.`, OK));
   }
   const u = i.options.getUser("usuario", true);
-  if (sub === "resetar") {
-    const giros = i.options.getBoolean("giros") ?? false;
-    repo.deleteCharacter(u.id);
-    repo.fichas.wipe(u.id, { rolls: giros });
-    return i.reply(notice(`Ficha de **${u.username}** apagada${giros ? " (giros iniciais zerados)" : ""}.`, OK));
-  }
+  if (sub === "resetar") return doReset(i, u, i.options.getBoolean("giros") ?? false);
   const c = repo.getCharacter(u.id);
   if (!c) return i.reply(notice("Esse jogador não tem ficha."));
   if (sub === "area") {
