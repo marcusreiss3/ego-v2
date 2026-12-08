@@ -1,0 +1,713 @@
+// Criação de ficha guiada (/ficha): chat privado e temporário por jogador, etapas Nome → Idade → Sexo →
+// Linhagem → Aparência → Revisão, tudo salvo no banco a cada passo. Depois vai para a análise dos registradores
+// (aprovar/recusar com motivo). Interface em Components V2: um container principal que é atualizado no lugar.
+
+import { fileURLToPath } from "node:url";
+import { GACHA_ODDS, getLineage } from "@ego/content";
+import {
+  FICHA_RULES,
+  FICHA_STEPS,
+  draftMissing,
+  fichaAgeProblem,
+  fichaNameProblem,
+  tidy,
+  type Appearance,
+  type FichaData,
+  type FichaDraft,
+  type FichaImage,
+  type FichaRecord,
+  type FichaStep,
+  type Repo,
+} from "@ego/db";
+import {
+  AttachmentBuilder,
+  ChannelType,
+  FileUploadBuilder,
+  LabelBuilder,
+  MessageFlags,
+  ModalBuilder,
+  PermissionFlagsBits,
+  TextInputBuilder,
+  TextInputStyle,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Client,
+  type ContainerBuilder,
+  type ModalSubmitInteraction,
+  type StringSelectMenuInteraction,
+  type ThreadChannel,
+  type User,
+} from "discord.js";
+import { lineageBlock, spinning } from "./screens";
+import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, gallery, notice, rar, row, section, sep, text, type Part } from "./ui";
+
+// ---------- configuração ----------
+
+/** Por enquanto tudo acontece num único chat; cada parte pode ir para um canal próprio pelo .env. */
+export const FICHA_CFG = {
+  channel: process.env.FICHA_CHANNEL ?? "1573936106842619905",
+  review: process.env.FICHA_REVIEW_CHANNEL ?? process.env.FICHA_CHANNEL ?? "1573936106842619905",
+  done: process.env.FICHA_DONE_CHANNEL ?? process.env.FICHA_CHANNEL ?? "1573936106842619905",
+};
+
+const BANNER_FILE = fileURLToPath(new URL("../assets/ficha-banner.png", import.meta.url));
+const BANNER_NAME = "ficha-banner.png";
+/** Tempo até apagar o chat temporário depois de enviar/cancelar. */
+const THREAD_TTL_MS = 20_000;
+
+// ---------- textos das etapas ----------
+
+const STEP_INFO: Record<FichaStep, { title: string; emoji: string; todo: string }> = {
+  nome: { title: "Nome", emoji: "✍️", todo: `Digite o nome do seu personagem (de ${FICHA_RULES.nameMin} a ${FICHA_RULES.nameMax} caracteres).\n-# Sem nome de linhagem (ex.: Isagi, Nagi, Bachira).` },
+  idade: { title: "Idade", emoji: "🎂", todo: `Digite a idade do seu personagem (de ${FICHA_RULES.ageMin} a ${FICHA_RULES.ageMax} anos).` },
+  sexo: { title: "Sexo", emoji: "👤", todo: "Escolha o sexo do seu personagem." },
+  linhagem: {
+    title: "Linhagem",
+    emoji: "🧬",
+    todo: `Gire sua linhagem: você tem **${FICHA_RULES.rolls} giros iniciais**, com as mesmas chances do \`/giro\`. Depois de cada giro, gire de novo ou siga com o resultado.\n-# Giros usados não voltam, nem cancelando a ficha.`,
+  },
+  aparencia: { title: "Aparência", emoji: "🖼️", todo: "Envie uma imagem do personagem que será sua aparência (PNG, JPG, WEBP ou GIF, até 8 MB)." },
+  revisao: { title: "Revisão", emoji: "📋", todo: "Confira tudo. Se estiver certo, envie para a análise dos registradores." },
+};
+
+const SEX_LABEL = { masculino: "Masculino", feminino: "Feminino" } as const;
+
+const fid = (owner: string, action: string, ...args: (string | number)[]) => ["fc", owner, action, ...args].join("|");
+const mid = (owner: string, kind: string) => ["fcm", owner, kind].join("|");
+
+const lineageLine = (id: string) => {
+  const l = getLineage(id);
+  return l ? `${e(`raridade-${l.rarity}`)} **${l.name}** · ${RARITY_LABEL[l.rarity]} · ${l.position === "goleiro" ? "Goleiro" : "Linha"} · ${l.style}` : id;
+};
+const appearanceLine = (a: Appearance) => `**${a.character}** — *${a.work}*`;
+
+// ---------- tela principal ----------
+
+export interface PanelCtx {
+  rollsLeft: number;
+  /** A aparência do rascunho já é de outra ficha. */
+  taken: boolean;
+  image: FichaImage | null;
+  /** Giro em andamento (animação). */
+  spinning?: boolean;
+  /** Estado final (enviada). */
+  sent?: FichaRecord;
+}
+
+export interface Panel {
+  container: ContainerBuilder;
+  files: AttachmentBuilder[];
+}
+
+function progress(d: FichaDraft): string {
+  const total = FICHA_STEPS.length;
+  const idx = d.step === "revisao" ? total : FICHA_STEPS.indexOf(d.step);
+  const missing = new Set(draftMissing(d));
+  const track = FICHA_STEPS.map((s) => {
+    const label = STEP_INFO[s].title;
+    if (s === d.step) return `▸ **${label}**`;
+    return missing.has(s) ? `◻ ${label}` : `✅ ${label}`;
+  }).join("  ");
+  const pct = Math.round((idx / total) * 100);
+  const head = d.step === "revisao" ? `Todas as ${total} etapas preenchidas` : `Etapa ${idx + 1} de ${total} · faltam ${total - idx}`;
+  return `${head}\n\`${bar(idx, total, 15)}\` **${pct}%**\n-# ${track}`;
+}
+
+function previewLines(d: FichaDraft): string {
+  const out: string[] = [];
+  if (d.name) out.push(`${STEP_INFO.nome.emoji} **Nome** ${d.name}`);
+  if (d.age != null) out.push(`${STEP_INFO.idade.emoji} **Idade** ${d.age} anos`);
+  if (d.sex) out.push(`${STEP_INFO.sexo.emoji} **Sexo** ${SEX_LABEL[d.sex]}`);
+  if (d.lineage) out.push(`${STEP_INFO.linhagem.emoji} **Linhagem** ${lineageLine(d.lineage)}`);
+  if (d.appearance && d.appearanceConfirmed) out.push(`${STEP_INFO.aparencia.emoji} **Aparência** ${appearanceLine(d.appearance)}`);
+  return out.join("\n");
+}
+
+function oddsLine(): string {
+  return `-# ${(["comum", "rara", "epica", "lendaria", "mitica"] as const).map((r) => `${RARITY_LABEL[r]} ${(GACHA_ODDS[r] * 100).toLocaleString("pt-BR")}%`).join(" · ")} (goleiro não tem mítica)`;
+}
+
+/** Corpo da etapa atual: o que fazer, conteúdo e botões. */
+function stepBody(d: FichaDraft, ctx: PanelCtx, imageUrl: string | null): Part[] {
+  const o = d.discordId;
+  const parts: Part[] = [text(`### Nesta etapa\n${STEP_INFO[d.step].todo}`)];
+  switch (d.step) {
+    case "nome":
+      parts.push(row(btn(fid(o, "nome"), d.name ? `Mudar nome (${d.name})`.slice(0, 80) : "Digitar nome", { style: ButtonStyle.Primary })));
+      break;
+    case "idade":
+      parts.push(row(btn(fid(o, "idade"), d.age != null ? `Mudar idade (${d.age})` : "Digitar idade", { style: ButtonStyle.Primary })));
+      break;
+    case "sexo":
+      parts.push(
+        row(
+          btn(fid(o, "sexo", "masculino"), "Masculino", { style: d.sex === "masculino" ? ButtonStyle.Success : ButtonStyle.Primary }).setEmoji("♂️"),
+          btn(fid(o, "sexo", "feminino"), "Feminino", { style: d.sex === "feminino" ? ButtonStyle.Success : ButtonStyle.Primary }).setEmoji("♀️"),
+        ),
+      );
+      break;
+    case "linhagem": {
+      const used = FICHA_RULES.rolls - ctx.rollsLeft;
+      parts.push(text(`${e("giro")} **Giros iniciais** ${"●".repeat(used)}${"○".repeat(ctx.rollsLeft)} · ${ctx.rollsLeft} de ${FICHA_RULES.rolls} restante(s)\n${oddsLine()}`));
+      if (ctx.spinning) {
+        parts.push(sep(), ...spinning("Girando sua linhagem"));
+        break;
+      }
+      const show = d.rolled ?? d.lineage;
+      if (show) {
+        const l = getLineage(show)!;
+        const tag = d.rolled ? "Resultado do giro" : "Linhagem atual";
+        parts.push(sep(), section(`-# ${tag}\n## ${e(`raridade-${l.rarity}`)} ${l.name}\n${rar(l.rarity)} · ${l.position === "goleiro" ? "Goleiro" : "Linha"} · ${l.style}`, emojiUrl(`raridade-${l.rarity}`)), text(lineageBlock(l.id)));
+      }
+      const none = ctx.rollsLeft <= 0;
+      const btns = [
+        btn(fid(o, "girar", "linha"), show ? "Girar de novo · Linha" : "Girar · Linha", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "bola", disabled: none }),
+        btn(fid(o, "girar", "goleiro"), show ? "Girar de novo · Goleiro" : "Girar · Goleiro", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "luvas-goleiro", disabled: none }),
+      ];
+      if (show) btns.push(btn(fid(o, "aceitar"), `Seguir com ${getLineage(show)!.name}`.slice(0, 80), { style: ButtonStyle.Success }));
+      parts.push(row(...btns));
+      if (none && !show) parts.push(text("-# Sem giros e sem resultado: fale com a staff."));
+      break;
+    }
+    case "aparencia": {
+      if (!d.hasImage) {
+        parts.push(row(btn(fid(o, "img"), "Enviar imagem", { style: ButtonStyle.Primary }).setEmoji("🖼️")));
+        break;
+      }
+      if (imageUrl) parts.push(gallery(imageUrl));
+      if (!d.appearance) {
+        parts.push(text(`Imagem recebida. Agora diga **qual é o personagem** e **de qual obra** ele é.`));
+      } else if (ctx.taken) {
+        parts.push(text(`⛔ **Aparência já em uso**\n${appearanceLine(d.appearance)} já está registrado em outra ficha. Troque a aparência.`));
+      } else {
+        parts.push(text(`**Personagem** ${d.appearance.character}\n**Obra** ${d.appearance.work}\n✅ Disponível · confira se está certo e confirme.`));
+      }
+      parts.push(
+        row(
+          btn(fid(o, "def"), d.appearance ? "Corrigir personagem" : "Definir personagem", { style: d.appearance ? ButtonStyle.Secondary : ButtonStyle.Primary }).setEmoji("✏️"),
+          btn(fid(o, "conf"), "Confirmar personagem", { style: ButtonStyle.Success, disabled: !d.appearance || ctx.taken }).setEmoji("✅"),
+          btn(fid(o, "trocar"), "Trocar de personagem", { style: ctx.taken ? ButtonStyle.Danger : ButtonStyle.Secondary }).setEmoji("🔁"),
+        ),
+      );
+      break;
+    }
+    case "revisao": {
+      if (d.rejectReason) parts.push(text(`> ⚠️ **Ficha recusada**${d.rejectedBy ? ` por <@${d.rejectedBy}>` : ""}\n> ${d.rejectReason.replace(/\n/g, "\n> ")}\n-# Ajuste o que for preciso e envie de novo.`));
+      parts.push(sep(), text(`### Prévia da ficha\n${previewLines(d) || "—"}`));
+      if (imageUrl) parts.push(gallery(imageUrl));
+      if (ctx.taken) parts.push(text("⛔ **Aparência já em uso** por outra ficha. Troque a aparência antes de enviar."));
+      const missing = draftMissing(d);
+      if (missing.length) parts.push(text(`-# Falta: ${missing.map((s) => STEP_INFO[s].title).join(", ")}`));
+      parts.push(row(btn(fid(o, "enviar"), "Enviar para análise", { style: ButtonStyle.Success, disabled: !!missing.length || ctx.taken }).setEmoji("📨")));
+      parts.push(row(...FICHA_STEPS.map((s) => btn(fid(o, "ir", s), STEP_INFO[s].title).setEmoji(STEP_INFO[s].emoji))));
+      break;
+    }
+  }
+  return parts;
+}
+
+/** Container principal da criação (com banner no topo). */
+export function fichaPanel(d: FichaDraft, ctx: PanelCtx): Panel {
+  const files = [new AttachmentBuilder(BANNER_FILE, { name: BANNER_NAME })];
+  const imageUrl = ctx.image ? `attachment://${ctx.image.name}` : null;
+  if (ctx.image) files.push(new AttachmentBuilder(Buffer.from(ctx.image.data), { name: ctx.image.name }));
+
+  if (ctx.sent) {
+    const parts: Part[] = [
+      gallery(`attachment://${BANNER_NAME}`),
+      text(`## 📨 Ficha enviada\nSua ficha **#${ctx.sent.id}** foi para a análise dos registradores. Você recebe o resultado por mensagem direta.\n\`${bar(1, 1, 15)}\` **100%**`),
+      sep(),
+      text(previewLines({ ...d, ...ctx.sent.data, appearanceConfirmed: true })),
+      ...(imageUrl ? [gallery(imageUrl)] : []),
+      text("-# Este chat será apagado em instantes."),
+    ];
+    return { container: card(OK, parts), files };
+  }
+
+  const info = STEP_INFO[d.step];
+  const color = ctx.taken && (d.step === "aparencia" || d.step === "revisao") ? BAD : BRAND;
+  const parts: Part[] = [gallery(`attachment://${BANNER_NAME}`), text(`## ${info.emoji} ${info.title}\n${progress(d)}`), sep(), ...stepBody(d, ctx, imageUrl)];
+  const prev = d.step !== "revisao" ? previewLines(d) : "";
+  if (prev) parts.push(sep(), text(`-# Até agora\n${prev}`));
+  parts.push(sep(), text(`-# 💾 Seu progresso fica salvo a cada passo. Se sair, use **/ficha** em <#${FICHA_CFG.channel}> para continuar de onde parou.`));
+  const nav = [];
+  if (d.reviewing && d.step !== "revisao") nav.push(btn(fid(d.discordId, "ir", "revisao"), "Voltar à revisão").setEmoji("📋"));
+  else if (!d.reviewing && d.step !== "nome") nav.push(btn(fid(d.discordId, "voltar"), "Etapa anterior").setEmoji("◀️"));
+  nav.push(btn(fid(d.discordId, "cancelar"), "Cancelar ficha", { style: ButtonStyle.Danger }));
+  parts.push(row(...nav));
+  return { container: card(color, parts), files };
+}
+
+/** Ficha para os registradores (e versão final aprovada/recusada). */
+export function reviewCard(f: FichaRecord, image: FichaImage | null, rollsUsed: number, mode: "analise" | "final"): Panel {
+  const files: AttachmentBuilder[] = [];
+  if (image) files.push(new AttachmentBuilder(Buffer.from(image.data), { name: image.name }));
+  const l = getLineage(f.data.lineage);
+  const head =
+    mode === "final"
+      ? `## ✅ Ficha aprovada · ${f.data.name}\nJogador: <@${f.discordId}>`
+      : f.status === "pendente"
+        ? `## 📋 Ficha #${f.id} · em análise\nJogador: <@${f.discordId}> · enviada <t:${Math.floor(f.createdAt / 1000)}:R>`
+        : f.status === "aprovada"
+          ? `## ✅ Ficha #${f.id} · aprovada\nJogador: <@${f.discordId}> · por <@${f.reviewer}>`
+          : `## ❌ Ficha #${f.id} · recusada\nJogador: <@${f.discordId}> · por <@${f.reviewer}>`;
+  const body = [
+    `${STEP_INFO.nome.emoji} **Nome** ${f.data.name}`,
+    `${STEP_INFO.idade.emoji} **Idade** ${f.data.age} anos`,
+    `${STEP_INFO.sexo.emoji} **Sexo** ${SEX_LABEL[f.data.sex]}`,
+    `${STEP_INFO.linhagem.emoji} **Linhagem** ${lineageLine(f.data.lineage)}`,
+    `${STEP_INFO.aparencia.emoji} **Aparência** ${appearanceLine(f.data.appearance)}`,
+  ].join("\n");
+  const parts: Part[] = [section(head, emojiUrl(`raridade-${l?.rarity ?? "comum"}`)), sep(), text(body)];
+  if (image) parts.push(gallery(`attachment://${image.name}`));
+  if (f.status === "recusada" && f.reason) parts.push(text(`> **Motivo:** ${f.reason.replace(/\n/g, "\n> ")}`));
+  if (mode === "analise") {
+    parts.push(text(`-# Giros iniciais usados: ${rollsUsed}/${FICHA_RULES.rolls}`));
+    if (f.status === "pendente")
+      parts.push(row(btn(`fr|${f.id}|aprovar`, "Aprovar", { style: ButtonStyle.Success }).setEmoji("✅"), btn(`fr|${f.id}|recusar`, "Recusar", { style: ButtonStyle.Danger }).setEmoji("❌")));
+  }
+  const color = mode === "final" ? RARITY_COLOR[l?.rarity ?? "comum"] : f.status === "pendente" ? BRAND : f.status === "aprovada" ? OK : BAD;
+  return { container: card(color, parts), files };
+}
+
+// ---------- mensagens ----------
+
+const msgOf = (p: Panel) => ({ components: [p.container], files: p.files, flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } });
+/** Para editar: troca os anexos antigos pelos novos. */
+const editOf = (p: Panel) => ({ components: [p.container], files: p.files, attachments: [], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } });
+
+// ---------- lógica ----------
+
+type AnyInteraction = ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction;
+
+export function setupFicha(repo: Repo, client: Client) {
+  const F = repo.fichas;
+
+  const ctxOf = (d: FichaDraft, extra: Partial<PanelCtx> = {}): PanelCtx => ({
+    rollsLeft: F.rollsLeft(d.discordId),
+    taken: !!(d.appearance && F.appearanceTaken(d.appearance, d.discordId)),
+    image: d.hasImage ? F.draftImage(d.discordId) : null,
+    ...extra,
+  });
+  const panelOf = (d: FichaDraft, extra: Partial<PanelCtx> = {}) => fichaPanel(d, ctxOf(d, extra));
+
+  /** Depois de preencher uma etapa: próxima etapa (ou volta à revisão). */
+  const advance = (d: FichaDraft) => {
+    if (d.reviewing) d.step = "revisao";
+    else {
+      const i = FICHA_STEPS.indexOf(d.step as (typeof FICHA_STEPS)[number]);
+      d.step = i >= 0 && i < FICHA_STEPS.length - 1 ? FICHA_STEPS[i + 1] : "revisao";
+    }
+    if (d.step === "revisao") d.reviewing = true;
+  };
+
+  const deleteLater = (threadId: string | null) => {
+    if (!threadId) return;
+    setTimeout(async () => {
+      const t = (await client.channels.fetch(threadId).catch(() => null)) as ThreadChannel | null;
+      if (!t) return;
+      await t.delete("ficha encerrada").catch(async () => {
+        await t.setLocked(true).catch(() => {});
+        await t.setArchived(true).catch(() => {});
+      });
+    }, THREAD_TTL_MS);
+  };
+
+  /** Abre (ou reabre) o chat privado do jogador e manda o painel lá. */
+  async function openThread(d: FichaDraft, user: User): Promise<ThreadChannel> {
+    let thread = d.threadId ? ((await client.channels.fetch(d.threadId).catch(() => null)) as ThreadChannel | null) : null;
+    if (thread && thread.archived) await thread.setArchived(false).catch(() => {});
+    if (!thread) {
+      const parent = await client.channels.fetch(FICHA_CFG.channel);
+      if (!parent || parent.type !== ChannelType.GuildText) throw new Error("O canal de fichas não é um canal de texto.");
+      thread = await parent.threads.create({
+        name: `ficha-${user.username}`.slice(0, 100),
+        type: ChannelType.PrivateThread,
+        invitable: false,
+        autoArchiveDuration: 1440,
+        reason: `Criação de ficha de ${user.username}`,
+      });
+      d.threadId = thread.id;
+      d.messageId = null;
+    }
+    // (re)adiciona o jogador: ele pode ter saído do chat
+    await thread.members.add(user.id);
+    // painel sempre por último no chat
+    if (d.messageId) await thread.messages.delete(d.messageId).catch(() => {});
+    const msg = await thread.send(msgOf(panelOf(d)));
+    d.messageId = msg.id;
+    F.saveDraft(d);
+    return thread;
+  }
+
+  /** /ficha (o index já tratou quem tem ficha de jogo). */
+  async function onCommand(i: ChatInputCommandInteraction) {
+    const uid = i.user.id;
+    const own = F.getDraft(uid);
+    const inOwnThread = !!own?.threadId && i.channelId === own.threadId;
+    if (i.channelId !== FICHA_CFG.channel && !inOwnThread) return i.reply(notice(`O **/ficha** só funciona em <#${FICHA_CFG.channel}>.`));
+    const pending = F.pendingOf(uid);
+    if (pending) return i.reply(notice(`📋 Sua ficha **#${pending.id}** está em análise. Você recebe o resultado por mensagem direta.`, BRAND));
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const d = own ?? F.createDraft(uid);
+    const thread = await openThread(d, i.user);
+    const fresh = !own;
+    return i.editReply({
+      components: [card(BRAND, [text(`## ${fresh ? "✍️ Ficha iniciada" : "↩️ Continuando sua ficha"}\nSeu chat de ficha: <#${thread.id}>\n-# Só você e a staff veem esse chat.`)])],
+      flags: MessageFlags.IsComponentsV2,
+    });
+  }
+
+  // ---------- modais ----------
+
+  const textModal = (owner: string, kind: string, title: string, fields: { id: string; label: string; desc?: string; min: number; max: number; value?: string | null; placeholder?: string; long?: boolean }[]) => {
+    const m = new ModalBuilder().setCustomId(mid(owner, kind)).setTitle(title);
+    for (const f of fields) {
+      const input = new TextInputBuilder()
+        .setCustomId(f.id)
+        .setStyle(f.long ? TextInputStyle.Paragraph : TextInputStyle.Short)
+        .setMinLength(f.min)
+        .setMaxLength(f.max)
+        .setRequired(true);
+      if (f.value) input.setValue(f.value);
+      if (f.placeholder) input.setPlaceholder(f.placeholder);
+      const label = new LabelBuilder().setLabel(f.label).setTextInputComponent(input);
+      if (f.desc) label.setDescription(f.desc);
+      m.addLabelComponents(label);
+    }
+    return m;
+  };
+
+  const imageModal = (owner: string) =>
+    new ModalBuilder()
+      .setCustomId(mid(owner, "img"))
+      .setTitle("Aparência")
+      .addLabelComponents(
+        new LabelBuilder()
+          .setLabel("Imagem do personagem")
+          .setDescription("PNG, JPG, WEBP ou GIF, até 8 MB")
+          .setFileUploadComponent(new FileUploadBuilder().setCustomId("img").setMinValues(1).setMaxValues(1).setRequired(true)),
+      );
+
+  const appearanceModal = (owner: string, a: Appearance | null) =>
+    textModal(owner, "def", "Definir personagem", [
+      { id: "char", label: "Nome do personagem", min: 2, max: FICHA_RULES.characterMax, value: a?.character, placeholder: "Ex.: Itoshi Rin" },
+      { id: "work", label: "Obra de origem", min: 2, max: FICHA_RULES.workMax, value: a?.work, placeholder: "Ex.: Blue Lock" },
+    ]);
+
+  // ---------- botões do painel ----------
+
+  async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
+    const [, owner, action, ...args] = i.customId.split("|");
+    if (owner !== i.user.id) return i.reply(notice("Essa ficha é de outra pessoa."));
+    const uid = owner;
+
+    // confirmação de cancelamento (mensagem efêmera)
+    if (action === "cancelar-sim") {
+      const d = F.getDraft(uid);
+      F.deleteDraft(uid);
+      await i.update({ components: [card(BAD, [text(`## 🗑️ Ficha cancelada\nTudo o que você preencheu foi apagado. Os giros de linhagem usados continuam contando.\n-# Use **/ficha** em <#${FICHA_CFG.channel}> para começar de novo quando quiser.`)])], flags: MessageFlags.IsComponentsV2 });
+      if (d?.threadId && d.messageId) {
+        const t = (await client.channels.fetch(d.threadId).catch(() => null)) as ThreadChannel | null;
+        await t?.messages.edit(d.messageId, { components: [card(BAD, [text("## 🗑️ Ficha cancelada\n-# Este chat será apagado em instantes.")])], files: [], attachments: [], flags: MessageFlags.IsComponentsV2 }).catch(() => {});
+      }
+      deleteLater(d?.threadId ?? null);
+      return;
+    }
+    if (action === "cancelar-nao") {
+      await i.deferUpdate();
+      return i.deleteReply().catch(() => {});
+    }
+
+    const d = F.getDraft(uid);
+    if (!d) return i.reply(notice(`Essa ficha não existe mais. Use **/ficha** em <#${FICHA_CFG.channel}>.`));
+    const refresh = () => i.update(editOf(panelOf(d)));
+
+    switch (action) {
+      case "cancelar":
+        return i.reply({
+          components: [
+            card(BAD, [
+              text(`## ⚠️ Cancelar a criação?\nTudo o que você preencheu será **apagado**. Os giros de linhagem já usados **não voltam** (restam ${F.rollsLeft(uid)}).`),
+              row(btn(fid(uid, "cancelar-sim"), "Sim, cancelar", { style: ButtonStyle.Danger }), btn(fid(uid, "cancelar-nao"), "Continuar a ficha")),
+            ]),
+          ],
+          flags: MessageFlags.IsComponentsV2 | MessageFlags.Ephemeral,
+        });
+
+      case "voltar": {
+        const k = FICHA_STEPS.indexOf(d.step as (typeof FICHA_STEPS)[number]);
+        if (k > 0) d.step = FICHA_STEPS[k - 1];
+        F.saveDraft(d);
+        return refresh();
+      }
+
+      case "ir": {
+        // pular entre etapas só depois de chegar na revisão uma vez
+        const to = args[0] as FichaStep;
+        if (d.reviewing && (to === "revisao" || FICHA_STEPS.includes(to as (typeof FICHA_STEPS)[number]))) d.step = to;
+        F.saveDraft(d);
+        return refresh();
+      }
+
+      case "nome":
+        if (d.step !== "nome") return refresh();
+        return i.showModal(textModal(uid, "nome", "Nome do personagem", [{ id: "v", label: "Nome", desc: `De ${FICHA_RULES.nameMin} a ${FICHA_RULES.nameMax} caracteres, sem nome de linhagem`, min: FICHA_RULES.nameMin, max: FICHA_RULES.nameMax, value: d.name }]));
+
+      case "idade":
+        if (d.step !== "idade") return refresh();
+        return i.showModal(textModal(uid, "idade", "Idade do personagem", [{ id: "v", label: "Idade", desc: `De ${FICHA_RULES.ageMin} a ${FICHA_RULES.ageMax} anos`, min: 2, max: 2, value: d.age != null ? String(d.age) : null, placeholder: "14" }]));
+
+      case "sexo":
+        if (d.step !== "sexo") return refresh();
+        d.sex = args[0] === "feminino" ? "feminino" : "masculino";
+        advance(d);
+        F.saveDraft(d);
+        return refresh();
+
+      case "girar": {
+        if (d.step !== "linhagem") return refresh();
+        const r = F.roll(uid, args[0] === "goleiro" ? "goleiro" : "linha");
+        if (!r.ok) return i.reply(notice(r.error));
+        await i.update(editOf(panelOf(r.draft, { spinning: true })));
+        await new Promise((ok) => setTimeout(ok, 1500));
+        return i.editReply(editOf(panelOf(F.getDraft(uid) ?? r.draft)));
+      }
+
+      case "aceitar": {
+        if (d.step !== "linhagem") return refresh();
+        const pick = d.rolled ?? d.lineage;
+        if (!pick) return i.reply(notice("Gire uma linhagem primeiro."));
+        d.lineage = pick;
+        d.rolled = null;
+        advance(d);
+        F.saveDraft(d);
+        return refresh();
+      }
+
+      case "img":
+        if (d.step !== "aparencia") return refresh();
+        return i.showModal(imageModal(uid));
+
+      case "def":
+        if (d.step !== "aparencia" || !d.hasImage) return refresh();
+        return i.showModal(appearanceModal(uid, d.appearance));
+
+      case "trocar":
+        if (d.step !== "aparencia") return refresh();
+        d.appearance = null;
+        d.appearanceConfirmed = false;
+        F.setDraftImage(uid, null);
+        d.hasImage = false;
+        F.saveDraft(d);
+        return refresh();
+
+      case "conf": {
+        if (d.step !== "aparencia" || !d.appearance || !d.hasImage) return refresh();
+        const taken = F.appearanceTaken(d.appearance, uid);
+        if (taken) {
+          await refresh();
+          return i.followUp(takenNotice(d.appearance, taken.status));
+        }
+        d.appearanceConfirmed = true;
+        advance(d);
+        F.saveDraft(d);
+        return refresh();
+      }
+
+      case "enviar": {
+        if (d.step !== "revisao") return refresh();
+        const taken = d.appearance ? F.appearanceTaken(d.appearance, uid) : null;
+        if (taken) {
+          await refresh();
+          return i.followUp(takenNotice(d.appearance!, taken.status));
+        }
+        await i.deferUpdate();
+        const image = F.draftImage(uid);
+        const r = F.submit(uid);
+        if (!r.ok) {
+          const again = F.getDraft(uid);
+          if (again) await i.editReply(editOf(panelOf(again)));
+          return i.followUp(notice(r.error));
+        }
+        await i.editReply(editOf(fichaPanel(d, { rollsLeft: 0, taken: false, image, sent: r.ficha })));
+        await postReview(r.ficha);
+        deleteLater(d.threadId);
+        return;
+      }
+    }
+    return refresh();
+  }
+
+  const takenNotice = (a: Appearance, status: string) =>
+    notice(`## ⛔ Aparência já em uso\n${appearanceLine(a)} já está ${status === "pendente" ? "reservado por uma ficha em análise" : "registrado em uma ficha aprovada"}.\nTroque a aparência para continuar.`);
+
+  // ---------- envio dos modais do painel ----------
+
+  async function onModal(i: ModalSubmitInteraction) {
+    const [, owner, kind] = i.customId.split("|");
+    if (owner !== i.user.id) return i.reply(notice("Essa ficha é de outra pessoa."));
+    const d = F.getDraft(owner);
+    if (!d) return i.reply(notice(`Essa ficha não existe mais. Use **/ficha** em <#${FICHA_CFG.channel}>.`));
+    const done = async () => {
+      F.saveDraft(d);
+      if (i.isFromMessage()) return i.update(editOf(panelOf(d)));
+      return i.reply(notice("Salvo. Abra o painel da ficha de novo com **/ficha**.", OK));
+    };
+
+    switch (kind) {
+      case "nome": {
+        const v = i.fields.getTextInputValue("v");
+        const prob = fichaNameProblem(v);
+        if (prob) return i.reply(notice(`✍️ ${prob}`));
+        d.name = tidy(v);
+        if (d.step === "nome") advance(d);
+        return done();
+      }
+      case "idade": {
+        const v = i.fields.getTextInputValue("v");
+        const prob = fichaAgeProblem(v);
+        if (prob) return i.reply(notice(`🎂 ${prob}`));
+        d.age = Number(v.trim());
+        if (d.step === "idade") advance(d);
+        return done();
+      }
+      case "img": {
+        const files = i.fields.getUploadedFiles("img", true);
+        const att = files.first();
+        if (!att) return i.reply(notice("Nenhuma imagem recebida."));
+        const type = (att.contentType ?? "").split(";")[0];
+        const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[type];
+        if (!ext) return i.reply(notice("🖼️ Envie uma imagem PNG, JPG, WEBP ou GIF."));
+        if (att.size > FICHA_RULES.imageMaxBytes) return i.reply(notice("🖼️ A imagem passa de 8 MB."));
+        await i.deferUpdate();
+        const res = await fetch(att.url);
+        if (!res.ok) return i.followUp(notice("Não consegui baixar a imagem. Tente de novo."));
+        const data = new Uint8Array(await res.arrayBuffer());
+        F.setDraftImage(owner, { data, name: `aparencia.${ext}` });
+        d.hasImage = true;
+        d.appearance = null;
+        d.appearanceConfirmed = false;
+        F.saveDraft(d);
+        return i.editReply(editOf(panelOf(d)));
+      }
+      case "def": {
+        const a: Appearance = { character: tidy(i.fields.getTextInputValue("char")), work: tidy(i.fields.getTextInputValue("work")) };
+        if (a.character.length < 2 || a.work.length < 2) return i.reply(notice("Preencha o personagem e a obra."));
+        d.appearance = a;
+        d.appearanceConfirmed = false;
+        F.saveDraft(d);
+        const taken = F.appearanceTaken(a, owner);
+        await done();
+        if (taken) return i.followUp(takenNotice(a, taken.status));
+        return;
+      }
+    }
+  }
+
+  // ---------- análise ----------
+
+  async function postReview(f: FichaRecord) {
+    const ch = await client.channels.fetch(FICHA_CFG.review).catch(() => null);
+    if (!ch || !ch.isSendable()) return console.error("ficha: canal de análise indisponível");
+    const msg = await ch.send(msgOf(reviewCard(f, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
+    F.setReviewMessage(f.id, ch.id, msg.id);
+  }
+
+  /** Por enquanto só administradores analisam fichas. */
+  const isRegistrar = (i: AnyInteraction) => !!i.memberPermissions?.has(PermissionFlagsBits.Administrator);
+
+  async function dm(uid: string, p: Panel): Promise<boolean> {
+    const u = await client.users.fetch(uid).catch(() => null);
+    if (!u) return false;
+    return !!(await u.send(msgOf(p)).catch(() => null));
+  }
+
+  async function onReviewButton(i: ButtonInteraction) {
+    const [, idTxt, action] = i.customId.split("|");
+    if (!isRegistrar(i)) return i.reply(notice("Só administradores podem analisar fichas."));
+    const f = F.get(Number(idTxt));
+    if (!f) return i.reply(notice("Ficha não encontrada."));
+    if (f.status !== "pendente") return i.update(editOf(reviewCard(f, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
+
+    if (action === "recusar") {
+      return i.showModal(
+        new ModalBuilder()
+          .setCustomId(`frm|${f.id}`)
+          .setTitle(`Recusar ficha #${f.id}`)
+          .addLabelComponents(
+            new LabelBuilder()
+              .setLabel("Motivo")
+              .setDescription("Vai para o jogador junto com a opção de ajustar e reenviar")
+              .setTextInputComponent(new TextInputBuilder().setCustomId("reason").setStyle(TextInputStyle.Paragraph).setMinLength(3).setMaxLength(1000).setRequired(true)),
+          ),
+      );
+    }
+    if (action === "aprovar") {
+      await i.deferUpdate();
+      const r = F.approve(f.id, i.user.id);
+      const now = F.get(f.id)!;
+      await i.editReply(editOf(reviewCard(now, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
+      if (!r.ok) return i.followUp(notice(r.error));
+      // versão final no chat de fichas confirmadas
+      const done = await client.channels.fetch(FICHA_CFG.done).catch(() => null);
+      if (done?.isSendable()) await done.send(msgOf(reviewCard(now, F.image(f.id), 0, "final"))).catch((err) => console.error("ficha confirmada:", err));
+      await dm(
+        f.discordId,
+        { container: card(OK, [text(`## ✅ Ficha aprovada!\nSua ficha **${f.data.name}** foi aprovada por <@${i.user.id}>. Bem-vindo ao **EGO**!\n-# Use **/perfil** para ver sua ficha e abra a Activity para jogar.`)]), files: [] },
+      );
+    }
+  }
+
+  async function onReviewModal(i: ModalSubmitInteraction) {
+    const id = Number(i.customId.split("|")[1]);
+    if (!isRegistrar(i)) return i.reply(notice("Só administradores podem analisar fichas."));
+    const reason = i.fields.getTextInputValue("reason").trim();
+    const r = F.reject(id, i.user.id, reason);
+    const f = F.get(id);
+    if (i.isFromMessage() && f) await i.update(editOf(reviewCard(f, F.image(id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
+    else await i.reply(notice(r.ok ? "Ficha recusada." : r.error, r.ok ? OK : BAD));
+    if (!r.ok) return i.isFromMessage() ? i.followUp(notice(r.error)) : undefined;
+    const sent = await dm(r.ficha.discordId, {
+      container: card(BAD, [
+        text(`## ❌ Ficha recusada\nSua ficha **${r.ficha.data.name}** foi recusada por <@${i.user.id}>.\n> **Motivo:** ${reason.replace(/\n/g, "\n> ")}`),
+        sep(),
+        text(`Seus dados foram guardados. Use **/ficha** em <#${FICHA_CFG.channel}> para ajustar o que estiver errado e enviar de novo.\n-# A reserva da aparência foi liberada: ela é conferida de novo no reenvio.`),
+      ]),
+      files: [],
+    });
+    if (!sent) {
+      // DM fechada: avisa no canal de fichas, sem expor o motivo
+      const ch = await client.channels.fetch(FICHA_CFG.channel).catch(() => null);
+      if (ch?.isSendable())
+        await ch
+          .send({ content: `<@${r.ficha.discordId}>, sua ficha foi recusada e não consegui te mandar mensagem direta. Use **/ficha** aqui para ver o motivo e ajustar.`, allowedMentions: { users: [r.ficha.discordId] } })
+          .catch(() => {});
+    }
+  }
+
+  /** Apaga chats de ficha que ficaram para trás (bot reiniciou antes de apagar). */
+  async function cleanupThreads() {
+    const parent = await client.channels.fetch(FICHA_CFG.channel).catch(() => null);
+    if (!parent || parent.type !== ChannelType.GuildText) return console.warn(`ficha: canal ${FICHA_CFG.channel} não encontrado ou não é de texto`);
+    const live = new Set(F.draftThreads());
+    const active = await parent.threads.fetchActive().catch(() => null);
+    for (const t of active?.threads.values() ?? []) {
+      if (t.parentId !== parent.id || t.ownerId !== client.user?.id || !t.name.startsWith("ficha-") || live.has(t.id)) continue;
+      await t.delete("chat de ficha órfão").catch(() => {});
+    }
+  }
+
+  return {
+    onCommand,
+    onComponent,
+    onModal,
+    onReviewButton,
+    onReviewModal,
+    cleanupThreads,
+    /** Dados de exemplo para conferir as telas sem Discord. */
+    panelOf,
+  };
+}
+
+export type { FichaData };

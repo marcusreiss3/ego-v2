@@ -50,6 +50,16 @@ import {
   type MaterialId,
   type PityState,
 } from '@ego/content';
+import { createFichaStore, type FichaStore, type Sex } from './ficha';
+
+export * from './ficha';
+
+/** Dados de roleplay vindos da ficha aprovada. */
+export interface CharacterProfile {
+  age: number;
+  sex: Sex;
+  appearance: { character: string; work: string };
+}
 
 export interface CharacterRow {
   discordId: string;
@@ -87,6 +97,8 @@ export interface CharacterRow {
   owned: Record<string, number>;
   /** Missões do dia: contadores, missões resgatadas e check-in. */
   missions: { day: string; stats: Partial<Record<MissionStat, number>>; claimed: string[]; checkin: boolean };
+  /** Idade, sexo e aparência (fichas criadas pelo /ficha guiado). */
+  profile?: CharacterProfile;
   createdAt: number;
   updatedAt: number;
 }
@@ -236,7 +248,7 @@ export type ForgeResult =
 
 export interface Repo {
   getCharacter(discordId: string): CharacterRow | null;
-  createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number }): CharacterRow;
+  createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number; pity?: PityState; profile?: CharacterProfile }): CharacterRow;
   saveCharacter(c: CharacterRow): void;
   /** Soma XP, sobe de nível e gasta os pontos novos (temporário até existir a tela de atributos). */
   grantXp(discordId: string, gained: number): { before: CharacterRow; after: CharacterRow; levelsUp: number } | null;
@@ -293,6 +305,8 @@ export interface Repo {
   sessionUser(session: string): string | null;
   deleteSession(session: string): void;
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
+  /** Criação de ficha guiada (rascunho, giros iniciais, análise). */
+  fichas: FichaStore;
   close(): void;
 }
 
@@ -395,11 +409,11 @@ export function openDb(file: string): Repo {
       return row ? normalize(JSON.parse(row.data) as CharacterRow) : null;
     },
 
-    createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random }) {
+    createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random, pity: pity0, profile }) {
       const existing = repo.getCharacter(discordId);
       if (existing) return existing;
       let lin = lineage ? getLineage(lineage) : undefined;
-      let pity: PityState = { sinceLegendary: 0, sinceMythic: 0 };
+      let pity: PityState = pity0 ?? { sinceLegendary: 0, sinceMythic: 0 };
       if (!lin) {
         const r = rollLineage(rng, position, pity);
         lin = r.lineage;
@@ -430,6 +444,7 @@ export function openDb(file: string): Repo {
         autoTree: true,
         owned: { [lin.id]: 1 },
         missions: { day: dayKey(now), stats: {}, claimed: [], checkin: false },
+        ...(profile ? { profile } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -834,9 +849,25 @@ export function openDb(file: string): Repo {
       db.prepare('DELETE FROM site_session WHERE id = ?').run(session);
     },
 
+    fichas: null as unknown as FichaStore,
+
     close() {
       db.close();
     },
   };
+  repo.fichas = createFichaStore(db, {
+    onApprove(discordId, data, pity) {
+      const profile: CharacterProfile = { age: data.age, sex: data.sex, appearance: data.appearance };
+      const existing = repo.getCharacter(discordId);
+      if (existing) {
+        // já tinha ficha de jogo (de antes do /ficha guiado): ganha só o nome e os dados de roleplay
+        existing.name = data.name;
+        existing.profile = profile;
+        repo.saveCharacter(existing);
+        return;
+      }
+      repo.createCharacter({ discordId, name: data.name, lineage: data.lineage, pity, profile });
+    },
+  });
   return repo;
 }

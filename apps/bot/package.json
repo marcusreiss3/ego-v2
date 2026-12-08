@@ -11,7 +11,7 @@
   "dependencies": {
     "@ego/content": "workspace:*",
     "@ego/db": "workspace:*",
-    "discord.js": "14.22.1"
+    "discord.js": "14.28.1"
   },
   "devDependencies": {
     "@types/node": "22.18.0",

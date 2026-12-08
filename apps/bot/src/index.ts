@@ -36,8 +36,6 @@ import {
   announceDrop,
   attributes,
   backpack,
-  fichaCreated,
-  fichaStart,
   gacha,
   gachaResult,
   id,
@@ -50,6 +48,7 @@ import {
   type RankKind,
   type Who,
 } from "./screens";
+import { FICHA_CFG, setupFicha } from "./ficha";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -62,7 +61,7 @@ const repo: Repo = openDb(DB_FILE);
 const userOpt = (required = false) => ({ name: "usuario", description: "Jogador", type: ApplicationCommandOptionType.User, required }) as const;
 
 const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
-  { name: "ficha", description: "Cria sua ficha (primeira linhagem no giro) ou mostra a sua" },
+  { name: "ficha", description: "Cria sua ficha (no canal de fichas) ou continua de onde parou" },
   { name: "perfil", description: "Perfil de um jogador", options: [userOpt()] },
   { name: "atributos", description: "Distribui seus pontos de atributo" },
   { name: "giro", description: "Gira uma linhagem nova" },
@@ -107,7 +106,12 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         type: ApplicationCommandOptionType.Subcommand,
         options: [{ name: "canal", description: "Canal de texto", type: ApplicationCommandOptionType.Channel, required: true }],
       },
-      { name: "resetar", description: "Apaga a ficha de um jogador", type: ApplicationCommandOptionType.Subcommand, options: [userOpt(true)] },
+      {
+        name: "resetar",
+        description: "Apaga a ficha de um jogador (ficha de jogo, criação em andamento e fichas enviadas)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [userOpt(true), { name: "giros", description: "Também zera os giros iniciais de linhagem da ficha", type: ApplicationCommandOptionType.Boolean }],
+      },
     ],
   },
 ];
@@ -115,6 +119,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
 // ---------- cliente ----------
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const ficha = setupFicha(repo, client);
 
 client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
@@ -123,8 +128,9 @@ client.once(Events.ClientReady, async (c) => {
     await g.commands.set(COMMANDS);
     console.log(`comandos registrados em ${g.name}`);
   }
-  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${DB_FILE}`);
+  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${DB_FILE} · fichas em #${FICHA_CFG.channel}`);
   startAnnouncements();
+  await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
 });
 
 client.on(Events.GuildCreate, async (g) => {
@@ -135,7 +141,7 @@ const whoOf = (u: { id: string; displayName?: string; username: string; displayA
 
 function needChar(i: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction, uid = i.user.id) {
   const c = repo.getCharacter(uid);
-  if (!c) void i.reply(notice(`${e("check-in")} ${uid === i.user.id ? "Você ainda não tem ficha. Use **/ficha**." : "Esse jogador ainda não tem ficha."}`, BRAND));
+  if (!c) void i.reply(notice(`${e("check-in")} ${uid === i.user.id ? `Você ainda não tem ficha. Use **/ficha** em <#${FICHA_CFG.channel}>.` : "Esse jogador ainda não tem ficha."}`, BRAND));
   return c;
 }
 
@@ -143,6 +149,10 @@ client.on(Events.InteractionCreate, async (i) => {
   try {
     if (i.isChatInputCommand()) return await onCommand(i);
     if (i.isButton() || i.isStringSelectMenu()) return await onComponent(i);
+    if (i.isModalSubmit()) {
+      if (i.customId.startsWith("fcm|")) return await ficha.onModal(i);
+      if (i.customId.startsWith("frm|")) return await ficha.onReviewModal(i);
+    }
   } catch (err) {
     console.error(err);
     const msg = notice(`Deu erro: ${String((err as Error)?.message ?? err).slice(0, 200)}`);
@@ -158,8 +168,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
   switch (i.commandName) {
     case "ficha": {
       const c = repo.getCharacter(uid);
-      if (c) return i.reply(view(card(RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"], profile(repo, whoOf(i.user), true))));
-      return i.reply(view(card(BRAND, fichaStart(uid))));
+      if (c) return i.reply(view(card(RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"], profile(repo, whoOf(i.user), true)), { ephemeral: true }));
+      return ficha.onCommand(i);
     }
     case "perfil": {
       const u = i.options.getUser("usuario") ?? i.user;
@@ -224,8 +234,10 @@ async function onAdmin(i: ChatInputCommandInteraction) {
   }
   const u = i.options.getUser("usuario", true);
   if (sub === "resetar") {
+    const giros = i.options.getBoolean("giros") ?? false;
     repo.deleteCharacter(u.id);
-    return i.reply(notice(`Ficha de **${u.username}** apagada.`, OK));
+    repo.fichas.wipe(u.id, { rolls: giros });
+    return i.reply(notice(`Ficha de **${u.username}** apagada${giros ? " (giros iniciais zerados)" : ""}.`, OK));
   }
   const c = repo.getCharacter(u.id);
   if (!c) return i.reply(notice("Esse jogador não tem ficha."));
@@ -253,20 +265,13 @@ async function onAdmin(i: ChatInputCommandInteraction) {
 
 async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   const [cmd, owner, action, ...args] = i.customId.split("|");
+  if (cmd === "fc") return ficha.onComponent(i);
+  if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
   if (owner && owner !== i.user.id && cmd !== "ranking") return i.reply(notice("Esse painel é de outra pessoa. Use o comando você mesmo."));
   const uid = i.user.id;
 
-  if (cmd === "ficha" && action === "criar") {
-    if (repo.getCharacter(uid)) return i.update(edit(card(BRAND, [text("Você já tem ficha. Use **/perfil**.")])));
-    await i.update(edit(card(BRAND, spinning("Giro inicial"))));
-    const name = (i.member && "displayName" in i.member ? i.member.displayName : null) ?? i.user.displayName ?? i.user.username;
-    const c = repo.createCharacter({ discordId: uid, name, position: args[0] === "goleiro" ? "goleiro" : "linha" });
-    await new Promise((r) => setTimeout(r, 1600));
-    return i.editReply(edit(card(RARITY_COLOR[getLineage(c.lineages[0])!.rarity], fichaCreated(uid, c))));
-  }
-
   const c = repo.getCharacter(uid);
-  if (!c && cmd !== "ranking") return i.reply(notice("Você ainda não tem ficha. Use **/ficha**.", BRAND));
+  if (!c && cmd !== "ranking") return i.reply(notice(`Você ainda não tem ficha. Use **/ficha** em <#${FICHA_CFG.channel}>.`, BRAND));
 
   switch (cmd) {
     case "perfil":

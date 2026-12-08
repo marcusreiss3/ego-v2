@@ -75,15 +75,6 @@ export interface Who {
 
 // ---------- ficha ----------
 
-export function fichaStart(owner: string): Part[] {
-  return [
-    section(`## ${e("check-in")} Criar ficha\nBem-vindo ao **EGO**. Sua primeira linhagem sai num giro: as chances são as mesmas do \`/giro\`.\n\n${e("bola")} **Linha** — chuta, passa, dribla e desarma.\n${e("luvas-goleiro")} **Goleiro** — defende o gol e repõe a bola.`, emojiUrl("carta-virada")),
-    sep(),
-    text(`-# Comum 50% · Rara 30% · Épica 14,5% · Lendária 5% · Mítica 0,5% (goleiro não tem mítica)`),
-    row(btn(id("ficha", owner, "criar", "linha"), "Jogador de linha", { style: ButtonStyle.Primary, icon: "bola" }), btn(id("ficha", owner, "criar", "goleiro"), "Goleiro", { style: ButtonStyle.Primary, icon: "luvas-goleiro" })),
-  ];
-}
-
 export function spinning(label: string): Part[] {
   return [section(`## ${e("giro")} ${label}\n${e("carta-virada")} ${e("carta-virada")} ${e("carta-virada")}\n-# girando…`, emojiUrl("giro"))];
 }
@@ -96,18 +87,6 @@ export function lineageBlock(lineageId: string): string {
   return `${passives}\n\n${techs}`;
 }
 
-export function fichaCreated(owner: string, c: CharacterRow): Part[] {
-  const l = getLineage(c.lineages[0])!;
-  return [
-    section(`## ${e(`raridade-${l.rarity}`)} ${l.name}\n**${RARITY_LABEL[l.rarity]}** · ${l.position === "goleiro" ? "Goleiro" : "Linha"} · ${l.style}\nFicha de **${c.name}** criada!`, emojiUrl(`raridade-${l.rarity}`)),
-    sep(),
-    text(lineageBlock(l.id)),
-    sep(),
-    text(`-# Abra a Activity no chat para jogar. Subindo de nível você ganha pontos para \`/atributos\`.`),
-    row(btn(id("perfil", owner, "ver"), "Ver perfil", { icon: "xp" }), btn(id("attr", owner, "ver", 1), "Atributos", { icon: "acao-chute" }), btn(id("missoes", owner, "ver"), "Missões", { icon: "missao" })),
-  ];
-}
-
 // ---------- perfil ----------
 
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {
@@ -117,6 +96,7 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
   const focus = Math.max(0, FOCUS_MATCHES_PER_DAY - (c.daily.day === dayKey() ? c.daily.matches : 0));
   const head = [
     `## ${c.name}`,
+    ...(c.profile ? [`${c.profile.age} anos · ${c.profile.sex === "feminino" ? "Feminino" : "Masculino"} · 🖼️ ${c.profile.appearance.character} (*${c.profile.appearance.work}*)`] : []),
     `${l ? rar(l.rarity) : ""} · **${l?.name ?? "?"}** · ${c.position === "goleiro" ? "Goleiro" : "Linha"} · ${AREA_LABEL[c.area]}`,
     `${e("xp")} **Nível ${c.level}** \`${bar(c.xp, xpToNext(c.level))}\` ${c.xp}/${xpToNext(c.level)}`,
     `${e("moeda-jogo")} **${num(c.coins)}**  ·  ${e("bau")} Foco ${focus}/${FOCUS_MATCHES_PER_DAY}${c.streak ? `  ·  ${e("trofeu-regional")} ${c.streak} seguidas` : ""}`,

@@ -126,6 +126,18 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Verificado: 194 testes (165 + 29 do banco), typecheck limpo, API testada de ponta a ponta (login, refazer árvore, comprar nó, pedido sem cabeçalho recusado), site respondendo pelo túnel.
 - Fica para depois: loja e passe (moeda premium/compras), XP e nível de linhagem, variantes A/B, cosméticos.
 
+## Rework do /ficha — criação guiada com análise
+- **Onde**: `/ficha` só funciona no canal de fichas (`FICHA_CHANNEL`, padrão 1573936106842619905). O bot abre um **chat privado e temporário** (thread privada) para o jogador e manda o painel lá.
+- **Etapas**: Nome (modal, 2–30, sem nome de linhagem) → Idade (modal, 12–16) → Sexo (botões) → Linhagem (3 giros iniciais com as chances e a animação do `/giro`, pool de linha ou goleiro; girar de novo ou seguir) → Aparência (imagem por upload em modal, depois personagem + obra por modal; Definir/Corrigir, Confirmar, Trocar) → Revisão (prévia completa, editar qualquer etapa, enviar).
+- **Painel**: banner no topo (`apps/bot/assets/ficha-banner.png`, provisório, gerado por `scripts/banner.ts`), emoji + título, barra de progresso com as etapas, "Nesta etapa", prévia do que já foi preenchido e aviso de progresso salvo. Erros e avisos em mensagens efêmeras.
+- **Persistência**: rascunho no banco (`ficha_draft`, com a imagem) a cada passo; sobrevive a reinício; um rascunho por jogador; `/ficha` reabre o chat de onde parou. Cancelar apaga tudo, mas os giros (`ficha_roll`) continuam contando e o último resultado volta como opção.
+- **Aparência**: chave = personagem + obra sem caixa, acento e espaços extras. Conferida ao definir, ao confirmar e no envio (e por índice único no banco). Fica reservada enquanto a ficha está em análise ou aprovada; recusada solta.
+- **Análise**: a ficha vai para `FICHA_REVIEW_CHANNEL` com Aprovar/Recusar (só administradores, por enquanto). Recusar pede o motivo (modal), manda DM ao jogador e devolve o rascunho na Revisão para ajustar e reenviar (sem DM: aviso no canal, sem o motivo). Aprovar cria a ficha de jogo (nome, linhagem, e idade/sexo/aparência em `profile`), avisa por DM e publica a versão final em `FICHA_DONE_CHANNEL`.
+- **Activity**: não cria mais ficha sozinha; sem ficha aprovada, a conexão é recusada com aviso (em análise ou "use /ficha"). O login de teste local (`dev:`) continua criando na hora.
+- **Staff**: `/admin resetar` apaga também o rascunho e as fichas enviadas; com `giros: true` zera os giros iniciais.
+- discord.js 14.22.1 → 14.28.1 (upload de arquivo e rótulos em modal).
+- Verificado: 203 testes (165 + 38 do banco, 9 novos da ficha), typecheck limpo, 25 telas dentro dos limites. Ainda não testado ao vivo no Discord.
+
 ## Resumo da madrugada
 Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 159 testes passando, typecheck limpo.
 

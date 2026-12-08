@@ -712,10 +712,13 @@ function connect(join: Record<string, unknown>) {
       }
     } else if (msg.type === "error") {
       banner(msg.text, "bad", 1600);
+    } else if (msg.type === "noFicha") {
+      blocked = String(msg.text);
     }
   });
+  let blocked = "";
   ws.addEventListener("close", () => {
-    statusEl.textContent = "Desconectado. Feche e abra a atividade de novo.";
+    statusEl.textContent = blocked || "Desconectado. Feche e abra a atividade de novo.";
     statusEl.classList.remove("hide");
   });
 }

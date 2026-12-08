@@ -521,15 +521,23 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           u = await fetchUser(msg.accessToken);
         }
         const display = u.global_name ?? u.username;
-        // ficha do jogador: cria na primeira vez (no teste local dá para escolher a linhagem com ?lin= e ?pos=goleiro)
+        // ficha do jogador: nasce só pelo /ficha (aprovada pelos registradores). No teste local (dev) ainda
+        // cria na hora, e dá para escolher a linhagem com ?lin= e ?pos=goleiro
         const char =
           repo.getCharacter(u.id) ??
-          repo.createCharacter({
-            discordId: u.id,
-            name: display,
-            lineage: dev && typeof msg.lin === "string" ? msg.lin : undefined,
-            position: dev && msg.pos === "goleiro" ? "goleiro" : "linha",
-          });
+          (dev
+            ? repo.createCharacter({
+                discordId: u.id,
+                name: display,
+                lineage: typeof msg.lin === "string" ? msg.lin : undefined,
+                position: msg.pos === "goleiro" ? "goleiro" : "linha",
+              })
+            : null);
+        if (!char) {
+          const pending = repo.fichas.pendingOf(u.id);
+          send(ws, { type: "noFicha", text: pending ? "Sua ficha está em análise. Assim que for aprovada, abra a atividade de novo." : "Você ainda não tem ficha. Use /ficha no canal de fichas do servidor e espere a aprovação." });
+          return ws.close();
+        }
         conn = { userId: u.id, name: display, char, dev, drill: null };
         room = rooms.get(msg.instanceId) ?? null;
         if (!room) {

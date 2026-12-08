@@ -5,6 +5,8 @@ import {
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
+  MediaGalleryBuilder,
+  MediaGalleryItemBuilder,
   MessageFlags,
   SectionBuilder,
   SeparatorBuilder,
@@ -68,7 +70,12 @@ export const num = (n: number) => n.toLocaleString("pt-BR");
 
 // ---------- Components V2 ----------
 
-export type Part = TextDisplayBuilder | SectionBuilder | SeparatorBuilder | ActionRowBuilder<MessageActionRowComponentBuilder>;
+export type Part = TextDisplayBuilder | SectionBuilder | SeparatorBuilder | MediaGalleryBuilder | ActionRowBuilder<MessageActionRowComponentBuilder>;
+
+/** Imagens em galeria (URL ou `attachment://arquivo`). */
+export function gallery(...urls: string[]): MediaGalleryBuilder {
+  return new MediaGalleryBuilder().addItems(...urls.map((u) => new MediaGalleryItemBuilder().setURL(u)));
+}
 
 export const text = (md: string) => new TextDisplayBuilder().setContent(md);
 export const sep = (big = false) => new SeparatorBuilder().setDivider(true).setSpacing(big ? SeparatorSpacingSize.Large : SeparatorSpacingSize.Small);
@@ -111,6 +118,7 @@ export function card(color: number, parts: Part[]): ContainerBuilder {
     if (p instanceof TextDisplayBuilder) c.addTextDisplayComponents(p);
     else if (p instanceof SectionBuilder) c.addSectionComponents(p);
     else if (p instanceof SeparatorBuilder) c.addSeparatorComponents(p);
+    else if (p instanceof MediaGalleryBuilder) c.addMediaGalleryComponents(p);
     else c.addActionRowComponents(p);
   }
   return c;

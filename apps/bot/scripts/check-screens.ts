@@ -2,7 +2,8 @@
 // Não fala com o Discord. Uso: node --import tsx scripts/check-screens.ts
 import { rollItem, SPIN10_COST } from "@ego/content";
 import { openDb } from "@ego/db";
-import { attributes, backpack, fichaCreated, fichaStart, gacha, gachaResult, itemDetail, lineages, missions, profile, ranking, spinning } from "../src/screens";
+import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, missions, profile, ranking, spinning } from "../src/screens";
+import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
 import { card, type Part } from "../src/ui";
 
 const repo = openDb(":memory:");
@@ -15,9 +16,52 @@ const c = repo.getCharacter(uid)!;
 const spin = repo.spin(uid, 10);
 const item = repo.items(uid)[0];
 
+// ficha guiada: cada etapa e estado
+const fu = "223456789012345678";
+const IMG = { data: new Uint8Array([137, 80, 78, 71]), name: "aparencia.png" };
+const F = repo.fichas;
+const d = F.createDraft(fu);
+const panels: Record<string, Panel> = {};
+const snap = (name: string, extra: Partial<Parameters<typeof fichaPanel>[1]> = {}) => {
+  const cur = F.getDraft(fu)!;
+  panels[name] = fichaPanel(cur, { rollsLeft: F.rollsLeft(fu), taken: false, image: cur.hasImage ? IMG : null, ...extra });
+};
+snap("ficha:nome");
+Object.assign(d, { name: "Kenji Mori", step: "idade" });
+F.saveDraft(d);
+snap("ficha:idade");
+Object.assign(d, { age: 15, step: "sexo" });
+F.saveDraft(d);
+snap("ficha:sexo");
+Object.assign(d, { sex: "masculino", step: "linhagem" });
+F.saveDraft(d);
+snap("ficha:linhagem");
+snap("ficha:girando", { spinning: true });
+F.roll(fu, "linha");
+snap("ficha:linhagem+giro");
+const d2 = F.getDraft(fu)!;
+Object.assign(d2, { lineage: "sae", rolled: null, step: "aparencia" });
+F.saveDraft(d2);
+snap("ficha:aparencia");
+F.setDraftImage(fu, IMG);
+snap("ficha:aparencia+img");
+Object.assign(d2, { appearance: { character: "Itoshi Rin", work: "Blue Lock" } });
+F.saveDraft(d2);
+snap("ficha:aparencia+def");
+snap("ficha:aparencia+usada", { taken: true });
+Object.assign(d2, { appearanceConfirmed: true, step: "revisao", reviewing: true, rejectReason: "Imagem cortada. ".repeat(60), rejectedBy: uid });
+F.saveDraft(d2);
+snap("ficha:revisao");
+const sent = F.submit(fu);
+if (sent.ok) {
+  panels["ficha:enviada"] = fichaPanel(d2, { rollsLeft: 0, taken: false, image: IMG, sent: sent.ficha });
+  panels["ficha:analise"] = reviewCard(sent.ficha, IMG, 1, "analise");
+  F.reject(sent.ficha.id, uid, "Motivo ".repeat(140));
+  panels["ficha:recusada"] = reviewCard(F.get(sent.ficha.id)!, IMG, 1, "analise");
+  panels["ficha:final"] = reviewCard(sent.ficha, IMG, 1, "final");
+}
+
 const screens: Record<string, Part[]> = {
-  fichaStart: fichaStart(uid),
-  fichaCreated: fichaCreated(uid, c),
   spinning: spinning("Giro"),
   profile: profile(repo, { id: uid, name: "Teste", avatar: "https://cdn.discordapp.com/embed/avatars/0.png" }, true),
   attributes: attributes(c, 5, "msg"),
@@ -31,8 +75,11 @@ const screens: Record<string, Part[]> = {
 };
 
 let bad = 0;
-for (const [name, parts] of Object.entries(screens)) {
-  const json = card(0x3b6cff, parts).toJSON() as unknown as { components: unknown[] };
+const all: [string, { components: unknown[] }][] = [
+  ...Object.entries(screens).map(([n, p]) => [n, card(0x3b6cff, p).toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),
+  ...Object.entries(panels).map(([n, p]) => [n, p.container.toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),
+];
+for (const [name, json] of all) {
   let count = 1;
   let chars = 0;
   const walk = (x: any) => {
@@ -47,6 +94,6 @@ for (const [name, parts] of Object.entries(screens)) {
   walk(json.components);
   const ok = count <= 40 && chars <= 4000;
   if (!ok) bad++;
-  console.log(`${ok ? "ok " : "ERRO"} ${name.padEnd(13)} componentes ${String(count).padStart(2)}/40 · texto ${String(chars).padStart(4)}/4000`);
+  console.log(`${ok ? "ok " : "ERRO"} ${name.padEnd(22)} componentes ${String(count).padStart(2)}/40 · texto ${String(chars).padStart(4)}/4000`);
 }
 process.exit(bad ? 1 : 0);
