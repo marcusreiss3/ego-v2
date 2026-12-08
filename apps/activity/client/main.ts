@@ -668,7 +668,7 @@ async function demo(kind: string) {
     const fake = { ...s, finished: true, winner: "A" as const, score: { A: 3, B: 1 } };
     const r = Math.random;
     const progress: MatchProgress = {
-      xp: 182, level: 7, levelsUp: 1, xpInto: 60, xpNeed: 340, coins: 135, focus: true, streak: 3, streakMult: 2,
+      xp: 123, raw: 123, lineage: "Isagi", missions: ["Campo"], level: 3, levelsUp: 1, xpInto: 43, xpNeed: 280, coins: 135, focus: true, streak: 3, streakMult: 2,
       drops: [
         { kind: "item", item: rollItem(r, "chuteira", "epica") },
         { kind: "material", material: "travas", qty: 3, rarity: "rara" },

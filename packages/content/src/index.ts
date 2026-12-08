@@ -10,3 +10,4 @@ export * from './drops';
 export * from './training';
 export * from './missions';
 export * from './tree';
+export * from './progress';

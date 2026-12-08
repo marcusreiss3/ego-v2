@@ -1,4 +1,5 @@
 // Progressão do jogador e giro de linhagem (docs/PLANO.md seções 5 e 6.4).
+// O XP acumulado (`xpTotal`) é a fonte de verdade: nível, progresso e prestígio saem dele.
 
 import { allLineages } from './registry';
 import type { LineageDef } from './techniques';
@@ -6,10 +7,60 @@ import type { Rarity } from './types';
 
 export const MAX_LEVEL = 50;
 
-/** XP para passar do nível `level` para o seguinte. */
+/** XP para passar do nível `level` para o seguinte: 400 + 80 × (nível − 1). */
 export function xpToNext(level: number): number {
-  return 100 + 40 * (Math.max(1, level) - 1);
+  return 400 + 80 * (Math.max(1, level) - 1);
 }
+
+/** XP acumulado para chegar ao nível (nível 1 = 0). */
+export function xpForLevel(level: number): number {
+  const n = Math.max(0, Math.min(MAX_LEVEL, Math.floor(level)) - 1);
+  return 400 * n + 40 * n * (n - 1);
+}
+
+/** XP acumulado para chegar ao nível máximo (113.680). Daqui em diante tudo vira prestígio. */
+export const XP_CAP = xpForLevel(MAX_LEVEL);
+/** XP de cada nível de prestígio (o mesmo que o último degrau da curva). */
+export const PRESTIGE_XP = xpToNext(MAX_LEVEL);
+
+export interface LevelInfo {
+  level: number;
+  /** XP dentro do nível atual. */
+  into: number;
+  /** XP do nível atual para o próximo (0 no máximo). */
+  need: number;
+  xpTotal: number;
+  /** Prestígio: XP acima do nível 50, contado à parte (sem bônus de jogo). */
+  prestige: { level: number; into: number; need: number; xp: number };
+}
+
+/** Nível e progresso a partir do XP acumulado. */
+export function levelFromXp(xpTotal: number): LevelInfo {
+  const total = Math.max(0, Math.floor(xpTotal));
+  let level = 1;
+  while (level < MAX_LEVEL && total >= xpForLevel(level + 1)) level++;
+  const extra = Math.max(0, total - XP_CAP);
+  const prestige = { level: Math.floor(extra / PRESTIGE_XP), into: extra % PRESTIGE_XP, need: PRESTIGE_XP, xp: extra };
+  if (level >= MAX_LEVEL) return { level, into: 0, need: 0, xpTotal: total, prestige };
+  return { level, into: total - xpForLevel(level), need: xpToNext(level), xpTotal: total, prestige };
+}
+
+/** Desbloqueios por nível (os números vêm das funções que já aplicam cada regra). */
+export const LEVEL_UNLOCKS: { level: number; label: string }[] = [
+  { level: 1, label: 'Primeira linhagem' },
+  { level: 5, label: '2º espaço de técnica' },
+  { level: 10, label: 'Segunda linhagem' },
+  { level: 15, label: 'Fluxo · 3º espaço de técnica' },
+  { level: 20, label: 'Despertar' },
+  { level: 25, label: '4º espaço de técnica' },
+  { level: 30, label: 'Terceira linhagem' },
+  { level: 40, label: 'Segundo espaço de build' },
+];
+/** Nível do segundo espaço de build. */
+export const BUILD_SLOT2_LEVEL = 40;
+
+/** Máximo de pontos de treinamento especializado pelo nível: floor(nível / 5), acumulado entre atributos. */
+export const trainingPointLimit = (level: number) => Math.floor(Math.max(0, Math.min(MAX_LEVEL, level)) / 5);
 
 export interface MatchStatsLike {
   goals: number;
@@ -21,22 +72,16 @@ export interface MatchStatsLike {
   saves: number;
 }
 
-/** XP de uma partida: jogar, resultado e o que fez em campo. */
+/** XP de uma partida: jogar, resultado e o que fez em campo. Alimenta a maestria da linhagem principal. */
 export function matchXp(st: MatchStatsLike, result: 'win' | 'draw' | 'loss'): number {
   const res = result === 'win' ? 40 : result === 'draw' ? 15 : 0;
   return 40 + res + st.goals * 25 + st.assists * 15 + st.passesOk + st.dribblesOk * 3 + st.tacklesOk * 4 + st.interceptions * 4 + st.saves * 6;
 }
 
-/** Soma XP e sobe de nível quantas vezes der. */
+/** Soma XP e sobe de nível (pelo acumulado; `xp` é o progresso dentro do nível). */
 export function addXp(level: number, xp: number, gained: number): { level: number; xp: number; levelsUp: number } {
-  let lv = level, x = xp + gained, up = 0;
-  while (lv < MAX_LEVEL && x >= xpToNext(lv)) {
-    x -= xpToNext(lv);
-    lv++;
-    up++;
-  }
-  if (lv >= MAX_LEVEL) x = 0;
-  return { level: lv, xp: x, levelsUp: up };
+  const after = levelFromXp(xpForLevel(level) + xp + gained);
+  return { level: after.level, xp: after.into, levelsUp: after.level - level };
 }
 
 /** Pontos de atributo até o nível (1 por nível + 1 a cada 5). */
@@ -44,7 +89,6 @@ export function attrPointsAt(level: number): number {
   const lv = Math.max(1, Math.min(MAX_LEVEL, level));
   return lv - 1 + Math.floor(lv / 5);
 }
-
 /** Pontos extras da raridade da linhagem principal, liberados conforme o nível. */
 export const RARITY_EXTRA_POINTS: Record<Rarity, number> = { comum: 0, rara: 3, epica: 6, lendaria: 9, mitica: 12 };
 export function rarityPointsAt(rarity: Rarity, level: number): number {

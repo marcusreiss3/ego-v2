@@ -5,8 +5,8 @@ import type { MaterialId } from './items';
 import type { RollTag } from './techniques';
 import type { AttrKey } from './types';
 
-export type DrillId = 'finalizacao' | 'rondo' | 'circuito' | 'muralha' | 'reflexo';
-export const DRILLS: DrillId[] = ['finalizacao', 'rondo', 'circuito', 'muralha', 'reflexo'];
+export type DrillId = 'finalizacao' | 'rondo' | 'circuito' | 'arrancada' | 'muralha' | 'duelo' | 'reflexo';
+export const DRILLS: DrillId[] = ['finalizacao', 'rondo', 'circuito', 'arrancada', 'muralha', 'duelo', 'reflexo'];
 
 export interface DrillOption {
   id: string;
@@ -39,7 +39,9 @@ export const DRILL_DEFS: Record<DrillId, DrillDef> = {
   finalizacao: { id: 'finalizacao', name: 'Finalização', desc: 'Chutes contra o goleiro de treino', attr: 'finalizacao', tag: 'chute', material: 'travas', icon: 'acao-chute', options: opts('Rasteiro', 'Meia altura', 'No ângulo') },
   rondo: { id: 'rondo', name: 'Rondo', desc: 'Passes sob pressão no meio da roda', attr: 'passe', tag: 'passe', material: 'tecido', icon: 'acao-passe', options: opts('Passe curto', 'Passe vertical', 'Enfiada') },
   circuito: { id: 'circuito', name: 'Circuito', desc: 'Dribles entre cones e marcadores', attr: 'drible', tag: 'drible', material: 'tecido', icon: 'acao-drible', options: opts('Condução', 'Corte seco', 'Elástico') },
+  arrancada: { id: 'arrancada', name: 'Arrancada', desc: 'Tiros curtos e mudanças de direção entre estacas', attr: 'velocidade', tag: 'drible', material: 'tecido', icon: 'acao-corrida', options: opts('Trote', 'Tiro curto', 'Explosão') },
   muralha: { id: 'muralha', name: 'Muralha', desc: 'Desarmes contra atacantes de treino', attr: 'defesa', tag: 'desarme', material: 'couro', icon: 'acao-desarme', options: opts('Cercar', 'Bote', 'Carrinho') },
+  duelo: { id: 'duelo', name: 'Duelo', desc: 'Disputas de corpo contra zagueiros de treino', attr: 'fisico', tag: 'protecao', material: 'couro', icon: 'acao-proteger', options: opts('Segurar', 'Ombro a ombro', 'Arrancar na força') },
   reflexo: { id: 'reflexo', name: 'Reflexo', desc: 'Defesas contra a máquina de chutes', attr: 'reflexo', tag: 'defesa_gk', material: 'couro', icon: 'acao-defesa', options: opts('Posicionar', 'Espalmar', 'Voo no ângulo'), keeperOnly: true },
 };
 

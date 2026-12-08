@@ -1,0 +1,184 @@
+// Missões com progresso automático. Cada fonte (partida, cena, treino) entra uma vez só (progress_event) e pode
+// alimentar várias missões ao mesmo tempo (diária e semanal) — a sobreposição é intencional.
+// Concluir paga na hora (XP pelo xp_ledger, moedas pelo currency_ledger), uma única vez por missão e período.
+
+import { getMission, missionsFor, type MaterialId, type MissionDef, type MissionPeriod, type MissionStat } from '@ego/content';
+import { dayKey, weekKey } from '../time';
+import type { Ctx } from './ctx';
+import type { XpService } from './xp';
+
+export interface MissionRow {
+  missionId: string;
+  period: MissionPeriod;
+  periodKey: string;
+  slot: number;
+  goal: number;
+  progress: number;
+  xp: number;
+  coins: number;
+  materials: Partial<Record<MaterialId, number>>;
+  completedAt: number | null;
+  rewardedAt: number | null;
+  def: MissionDef;
+}
+
+export interface MissionView {
+  daily: { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
+  weekly: { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
+}
+
+type Stats = Partial<Record<MissionStat, number>>;
+
+const periodKeyOf = (period: MissionPeriod, now: number) => (period === 'daily' ? `d:${dayKey(now)}` : `w:${weekKey(now)}`);
+
+export function createMissions(ctx: Ctx, xp: XpService) {
+  const { db } = ctx;
+  const insRow = db.prepare(
+    'INSERT OR IGNORE INTO mission_progress (discord_id, period, period_key, mission_id, slot, goal, progress, xp, coins, materials) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?)',
+  );
+  const rowsOf = db.prepare(
+    'SELECT mission_id AS missionId, period, period_key AS periodKey, slot, goal, progress, xp, coins, materials, completed_at AS completedAt, rewarded_at AS rewardedAt FROM mission_progress WHERE discord_id = ? AND period_key = ? ORDER BY slot',
+  );
+  const setProgress = db.prepare('UPDATE mission_progress SET progress = ?, completed_at = ? WHERE discord_id = ? AND period_key = ? AND mission_id = ?');
+  const setRewarded = db.prepare('UPDATE mission_progress SET rewarded_at = ? WHERE discord_id = ? AND period_key = ? AND mission_id = ?');
+  const insEvent = db.prepare('INSERT OR IGNORE INTO progress_event (discord_id, ref, kind, data, created_at) VALUES (?, ?, ?, ?, ?)');
+
+  const parse = (r: Omit<MissionRow, 'def' | 'materials'> & { materials: string }): MissionRow | null => {
+    const def = getMission(r.missionId);
+    return def ? { ...r, materials: JSON.parse(r.materials), def } : null;
+  };
+
+  /** Cria as missões do período (fixas no período: a recompensa e a meta ficam guardadas na linha). */
+  function ensure(discordId: string, period: MissionPeriod, now: number): MissionRow[] {
+    const key = periodKeyOf(period, now);
+    let rows = (rowsOf.all(discordId, key) as unknown as (Omit<MissionRow, 'def' | 'materials'> & { materials: string })[]).map(parse).filter((x): x is MissionRow => !!x);
+    if (rows.length) return rows;
+    const c = ctx.getChar(discordId);
+    if (!c) return [];
+    const forced = { field: ctx.setting(period === 'daily' ? 'missoes.campo_diaria' : 'missoes.campo_semanal') };
+    const defs = missionsFor(period, key.slice(2) || key, discordId, c.position, forced);
+    defs.forEach((m, slot) => insRow.run(discordId, period, key, m.id, slot, m.goal, m.xp, m.coins, JSON.stringify(m.materials ?? {})));
+    rows = (rowsOf.all(discordId, key) as unknown as (Omit<MissionRow, 'def' | 'materials'> & { materials: string })[]).map(parse).filter((x): x is MissionRow => !!x);
+    return rows;
+  }
+
+  /** Paga a missão (uma vez: rewarded_at + chave no xp_ledger). */
+  function pay(discordId: string, row: MissionRow): boolean {
+    if (row.rewardedAt) return false;
+    const ref = `missao:${row.periodKey}:${row.missionId}`;
+    const r = xp.award(discordId, row.xp, 'missao', ref, `missão ${row.def.name} (${row.missionId})`, { period: row.periodKey });
+    if (r.applied && (row.coins || Object.keys(row.materials).length)) ctx.grantGoods(discordId, { coins: row.coins, materials: row.materials }, `missão ${row.missionId}`);
+    setRewarded.run(ctx.now(), discordId, row.periodKey, row.missionId);
+    row.rewardedAt = ctx.now();
+    return r.applied;
+  }
+
+  function complete(discordId: string, row: MissionRow, progress: number): MissionRow[] {
+    const done: MissionRow[] = [];
+    const now = ctx.now();
+    const finished = progress >= row.goal;
+    setProgress.run(progress, finished ? (row.completedAt ?? now) : null, discordId, row.periodKey, row.missionId);
+    row.progress = progress;
+    if (finished && !row.completedAt) {
+      row.completedAt = now;
+      const paid = pay(discordId, row);
+      done.push(row);
+      ctx.notify(discordId, 'missao', { id: row.missionId, name: row.def.name, desc: row.def.desc, period: row.period, xp: paid ? row.xp : 0, coins: paid ? row.coins : 0 });
+    }
+    return done;
+  }
+
+  /** Atualiza o bônus do período: conta as missões (sem o bônus) concluídas. */
+  function refreshBonus(discordId: string, rows: MissionRow[]): MissionRow[] {
+    const bonus = rows.find((r) => r.def.category === 'bonus');
+    if (!bonus) return [];
+    const count = rows.filter((r) => r !== bonus && r.completedAt).length;
+    if (count === bonus.progress && (bonus.completedAt || count < bonus.goal)) return [];
+    return complete(discordId, bonus, Math.min(bonus.goal, count));
+  }
+
+  const missions = {
+    periodKey: periodKeyOf,
+
+    /**
+     * Uma atividade concluída alimenta as missões. `ref` identifica a fonte: a mesma ref nunca conta duas vezes
+     * para o mesmo jogador (reinício do bot, partida reenviada, cena repetida).
+     */
+    applyEvent(discordId: string, ref: string, kind: string, stats: Stats): MissionRow[] {
+      return ctx.tx(() => {
+        if (!ctx.getChar(discordId)) return [];
+        const now = ctx.now();
+        if (!insEvent.run(discordId, ref, kind, JSON.stringify(stats), now).changes) return [];
+        const done: MissionRow[] = [];
+        for (const period of ['daily', 'weekly'] as MissionPeriod[]) {
+          const rows = ensure(discordId, period, now);
+          for (const row of rows) {
+            if (row.def.category === 'bonus' || row.completedAt) continue;
+            const v = stats[row.def.stat] ?? 0;
+            if (v > 0) done.push(...complete(discordId, row, Math.min(row.goal, row.progress + v)));
+          }
+          done.push(...refreshBonus(discordId, rows));
+        }
+        return done;
+      });
+    },
+
+    view(discordId: string, now = ctx.now()): MissionView {
+      return ctx.tx(() => {
+        const split = (rows: MissionRow[]) => {
+          const bonus = rows.find((r) => r.def.category === 'bonus')!;
+          const list = rows.filter((r) => r !== bonus);
+          return { key: rows[0]?.periodKey ?? '', missions: list, bonus, done: list.filter((r) => r.completedAt).length };
+        };
+        return { daily: split(ensure(discordId, 'daily', now)), weekly: split(ensure(discordId, 'weekly', now)) };
+      });
+    },
+
+    /** Missões de um período passado (histórico). */
+    history(discordId: string, periodKey: string): MissionRow[] {
+      return (rowsOf.all(discordId, periodKey) as unknown as (Omit<MissionRow, 'def' | 'materials'> & { materials: string })[]).map(parse).filter((x): x is MissionRow => !!x);
+    },
+
+    /** Acha a linha da missão no período atual (para ajustes da staff). */
+    current(discordId: string, missionId: string): MissionRow | null {
+      const def = getMission(missionId);
+      if (!def) return null;
+      return ensure(discordId, def.period, ctx.now()).find((r) => r.missionId === missionId) ?? null;
+    },
+
+    /** Staff: define o progresso (concluir paga normalmente, uma vez). */
+    adjust(discordId: string, missionId: string, progress: number): { ok: true; row: MissionRow; completed: MissionRow[] } | { ok: false; error: string } {
+      return ctx.tx(() => {
+        const row = missions.current(discordId, missionId);
+        if (!row) return { ok: false as const, error: 'Missão não está ativa para esse jogador neste período' };
+        if (row.def.category === 'bonus') return { ok: false as const, error: 'O bônus segue as outras missões; ajuste uma delas' };
+        const p = Math.max(0, Math.min(row.goal, Math.trunc(progress)));
+        const done = row.completedAt && p >= row.goal ? [] : complete(discordId, row, p);
+        if (p < row.goal && row.completedAt) {
+          setProgress.run(p, null, discordId, row.periodKey, row.missionId);
+          row.completedAt = null;
+        }
+        const rows = ensure(discordId, row.def.period, ctx.now());
+        done.push(...refreshBonus(discordId, rows));
+        return { ok: true as const, row, completed: done };
+      });
+    },
+
+    /** Staff: zera a missão no período atual. O que já foi pago não paga de novo ao concluir outra vez. */
+    reset(discordId: string, missionId: string): { ok: true; row: MissionRow; wasPaid: boolean } | { ok: false; error: string } {
+      return ctx.tx(() => {
+        const row = missions.current(discordId, missionId);
+        if (!row) return { ok: false as const, error: 'Missão não está ativa para esse jogador neste período' };
+        setProgress.run(0, null, discordId, row.periodKey, row.missionId);
+        const wasPaid = !!row.rewardedAt;
+        row.progress = 0;
+        row.completedAt = null;
+        if (row.def.category !== 'bonus') refreshBonus(discordId, ensure(discordId, row.def.period, ctx.now()));
+        return { ok: true as const, row, wasPaid };
+      });
+    },
+  };
+  return missions;
+}
+
+export type MissionService = ReturnType<typeof createMissions>;

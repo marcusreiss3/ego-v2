@@ -209,8 +209,8 @@ function profile(c: Char) {
         <div class="avatar">${icon(rarityIcon(l.rarity), "ico lg")}</div>
         <div><h1>${esc(c.name)}</h1><div class="muted">${l.name} · ${RARITY_LABEL[l.rarity]} · ${c.position === "goleiro" ? "Goleiro" : "Linha"}</div></div>
       </div>
-      <div class="row" style="margin-top:14px"><b>Nível ${c.level}</b><span class="spacer"></span><span class="muted">${c.xp}/${s.xpNeed} XP</span></div>
-      <div class="xpbar"><div style="width:${Math.round((c.xp / s.xpNeed) * 100)}%"></div></div>
+      <div class="row" style="margin-top:14px"><b>Nível ${c.level}</b><span class="spacer"></span><span class="muted">${s.xpNeed ? `${c.xp}/${s.xpNeed} XP` : "nível máximo"}</span></div>
+      <div class="xpbar"><div style="width:${s.xpNeed ? Math.round((c.xp / s.xpNeed) * 100) : 100}%"></div></div>
       <div class="stats">
         <div class="stat">${icon("moeda-jogo", "ico md")}<div><b>${num(c.coins)}</b><small>moedas</small></div></div>
         <div class="stat">${icon("trofeu-regional", "ico md")}<div><b>${AREA_LABEL[c.area]}</b><small>área</small></div></div>

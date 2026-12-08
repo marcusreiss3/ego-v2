@@ -15,7 +15,8 @@ import {
   getLineage,
   matchReward,
   matchXp,
-  xpToNext,
+  levelFromXp,
+  masteryFromXp,
   type BotDifficulty,
   type Drop,
   type DrillId,
@@ -100,18 +101,26 @@ function readJson(req: IncomingMessage): Promise<any> {
 
 // ---------- Salas (uma por instância da Activity): saguão → partida → saguão ----------
 
-type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null };
+/** `drillLineage`/`drillRef`: linhagem principal e chave do treino, gravadas no INÍCIO do treino. */
+type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null; drillLineage?: string; drillRef?: string };
 /** Tipo de partida: treino contra bots (com dificuldade e drops) ou entre jogadores (humanos alternando times). */
 type MatchKind = "bots" | "jogadores";
-type MatchCfg = { mode: ModeId; kind: MatchKind; difficulty: BotDifficulty };
+/** `official`: partida oficial de evento (só o servidor marca; o cliente nunca escolhe). Não conta para missões de Campo. */
+type MatchCfg = { mode: ModeId; kind: MatchKind; difficulty: BotDifficulty; official?: boolean };
 
-/** Recompensas de fim de partida de cada usuário (mostradas na tela final). */
+/** Recompensas de fim de partida de cada usuário (mostradas na tela final). O XP é de maestria da linhagem. */
 type Progress = {
   xp: number;
+  /** XP do motor antes da proteção contra farm. */
+  raw: number;
+  /** Linhagem que recebeu a maestria (a principal no início da partida). */
+  lineage: string;
   level: number;
   levelsUp: number;
   xpInto: number;
   xpNeed: number;
+  /** Missões concluídas por esta partida. */
+  missions: string[];
   coins: number;
   drops: Drop[];
   focus: boolean;
@@ -138,6 +147,10 @@ type Room = {
   progress: Record<string, Progress>;
   /** Cartas sorteadas que o jogador ainda não escolheu. */
   pending: Record<string, Drop[]>;
+  /** Chave única da partida atual (sala + semente): a mesma partida nunca paga duas vezes. */
+  matchRef: string;
+  /** Linhagem principal de cada humano quando entrou em campo nesta partida (recebe a maestria). */
+  startLineage: Record<string, string>;
 };
 const rooms = new Map<string, Room>();
 
@@ -158,15 +171,20 @@ function unlocked(c: Conn) {
 function profile(c: Conn) {
   const ch = c.char;
   const lin = getLineage(ch.lineages[0]);
+  const info = levelFromXp(ch.xpTotal);
+  const m = lin ? masteryFromXp(repo.progress.mastery.xpOf(c.userId, lin.id)) : null;
   return {
     name: c.name,
-    level: ch.level,
-    xp: ch.xp,
-    xpNeed: xpToNext(ch.level),
+    level: info.level,
+    xp: info.into,
+    // no nível 50 a barra mostra o prestígio
+    xpNeed: info.need || info.prestige.need,
     position: ch.position,
     lineage: lin ? { id: lin.id, name: lin.name, rarity: lin.rarity } : null,
+    mastery: m ? { level: m.level, into: m.into, need: m.need } : null,
     coins: ch.coins,
     area: ch.area,
+    team: ch.team,
     streak: ch.streak,
     matchesToday: ch.daily.day === dayKey() ? ch.daily.matches : 0,
     equipped: repo.equippedItems(c.userId),
@@ -275,14 +293,42 @@ function finishMatch(room: Room) {
       ({ coins, drops, cards, focus, streakMult } = r);
     } else coins = friendlyReward(result, p.stats.goals).coins;
     repo.grant(uid, dropsToGrant(drops, coins), `partida ${room.cfg.kind} ${room.cfg.difficulty}`);
-    repo.track(uid, { matches: 1, wins: vsBots && result === "win" ? 1 : 0, hardWins: vsBots && result === "win" && (room.cfg.difficulty === "dificil" || room.cfg.difficulty === "infernal") ? 1 : 0, goals: p.stats.goals, passes: p.stats.passesOk, dribbles: p.stats.dribblesOk, tackles: p.stats.tacklesOk, saves: p.stats.saves });
-    const r = repo.grantXp(uid, xp);
+    // XP da partida vai para a maestria da linhagem principal do INÍCIO da partida; missões contam pelos dados do motor
+    const lineage = room.startLineage[uid] ?? char.lineages[0];
+    const out = repo.progress.recordMatch({
+      matchRef: room.matchRef,
+      discordId: uid,
+      lineage,
+      raw: xp,
+      result,
+      vsBots,
+      difficulty: room.cfg.difficulty,
+      official: !!room.cfg.official,
+      stats: p.stats,
+    });
+    repo.progress.builds.setInMatch(uid, null);
     if (cards.length) room.pending[uid] = cards;
-    if (r) {
-      room.progress[uid] = { xp, level: r.after.level, levelsUp: r.levelsUp, xpInto: r.after.xp, xpNeed: xpToNext(r.after.level), coins, drops, focus, streak: count.streak, streakMult, cards: cards.length, picked: null };
-      for (const c of room.sockets.values()) if (c.userId === uid) c.char = r.after;
-    }
-    record.players.push({ discordId: uid, team: p.team, stats: p.stats, xp });
+    const ms = out.mastery;
+    room.progress[uid] = {
+      xp: ms.gain,
+      raw: xp,
+      lineage: getLineage(lineage)?.name ?? lineage,
+      level: ms.after.level,
+      levelsUp: ms.levelsUp,
+      xpInto: ms.after.into,
+      xpNeed: ms.after.need,
+      missions: out.missions.map((m) => m.def.name),
+      coins,
+      drops,
+      focus,
+      streak: count.streak,
+      streakMult,
+      cards: cards.length,
+      picked: null,
+    };
+    const fresh = repo.getCharacter(uid);
+    if (fresh) for (const c of room.sockets.values()) if (c.userId === uid) c.char = fresh;
+    record.players.push({ discordId: uid, team: p.team, stats: p.stats, xp: ms.gain });
   }
   if (record.players.length) repo.recordMatch(record);
 }
@@ -347,6 +393,9 @@ function assignSlot(room: Room, c: Conn) {
   const free = slots.map((id) => getPlayer(s, id)).find((p) => !p.human);
   if (!free) return; // sala cheia: assiste
   applyCharacter(free, c);
+  // a maestria vai para a linhagem principal de quando entrou em campo (trocar no meio não desvia o XP)
+  room.startLineage[c.userId] ??= c.char.lineages[0];
+  repo.progress.builds.setInMatch(c.userId, room.id);
 }
 
 function releaseSlot(room: Room, userId: string) {
@@ -354,6 +403,7 @@ function releaseSlot(room: Room, userId: string) {
   const p = room.match?.players.find((x) => x.human === userId);
   if (!p) return;
   restoreBot(room, p);
+  repo.progress.builds.setInMatch(userId, null);
   if (room.match!.actor === p.id) schedule(room);
 }
 
@@ -383,6 +433,8 @@ function newMatch(room: Room, cfg: MatchCfg) {
         })
       : quickSetup(cfg.mode, { seed, level: base, rarity: "epica", firstTo });
   room.match = createMatch(setup);
+  room.matchRef = seed;
+  room.startLineage = {};
   const seen = new Set<string>();
   for (const c of conns) {
     if (seen.has(c.userId)) continue;
@@ -398,6 +450,7 @@ function toLobby(room: Room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
   room.phase = "lobby";
+  for (const p of room.match?.players ?? []) if (p.human) repo.progress.builds.setInMatch(p.human, null);
   room.match = null;
   room.pending = {};
   lobbyAll(room);
@@ -425,9 +478,14 @@ function startDrill(c: Conn, raw: any): DrillState | string {
   const def = DRILL_DEFS[id];
   if (def.keeperOnly && c.char.position !== "goleiro") return "Treino só para goleiros";
   if (!unlocked(c).drillLevels[level - 1]) return "Nível de treino trancado";
+  c.char = repo.getCharacter(c.userId) ?? c.char;
   const main = getLineage(c.char.lineages[0]);
   const gear = repo.gearOf(c.userId).gear;
-  return createDrill(id, level, c.char.attrs, gear, main ? DICE_BY_RARITY[main.rarity] : undefined, `${c.userId}-${Date.now()}`);
+  // a maestria do treino vai para a principal de AGORA (início do treino), mesmo se trocar no meio
+  const seed = `${c.userId}-${Date.now()}`;
+  c.drillLineage = c.char.lineages[0];
+  c.drillRef = seed;
+  return createDrill(id, level, c.char.attrs, gear, main ? DICE_BY_RARITY[main.rarity] : undefined, seed);
 }
 
 function finishDrill(c: Conn, st: DrillState) {
@@ -435,12 +493,26 @@ function finishDrill(c: Conn, st: DrillState) {
   const materials: Partial<Record<MaterialId, number>> = { [r.material]: r.qty };
   if (r.essence) materials[r.essence] = 1;
   repo.grant(c.userId, { coins: r.coins, materials }, `treino ${st.drill} ${st.level}`);
-  repo.track(c.userId, { drills: 1 });
-  const x = repo.grantXp(c.userId, r.xp);
-  if (x) c.char = x.after;
+  // sem XP de personagem: maestria (com a regra de treino) + missão de Treinamento + sessão do ciclo especializado
+  const lineage = c.drillLineage ?? c.char.lineages[0];
+  const out = repo.progress.recordDrill({ drillRef: c.drillRef ?? `${c.userId}-${Date.now()}`, discordId: c.userId, lineage, drill: st.drill, level: st.level, raw: r.xp });
+  c.char = repo.getCharacter(c.userId) ?? c.char;
   const rarity: ItemRarity = st.level === 3 ? "epica" : st.level === 2 ? "rara" : "comum";
   const drops: Drop[] = Object.entries(materials).map(([m, q]) => ({ kind: "material", material: m as MaterialId, qty: q!, rarity }));
-  return { xp: r.xp, coins: r.coins, drops, level: c.char.level, levelsUp: x?.levelsUp ?? 0, xpInto: c.char.xp, xpNeed: xpToNext(c.char.level) };
+  const ms = out.mastery;
+  return {
+    xp: ms.gain,
+    raw: r.xp,
+    lineage: getLineage(lineage)?.name ?? lineage,
+    coins: r.coins,
+    drops,
+    level: ms.after.level,
+    levelsUp: ms.levelsUp,
+    xpInto: ms.after.into,
+    xpNeed: ms.after.need,
+    missions: out.missions.map((m) => m.def.name),
+    cycle: !!out.trainingCounted,
+  };
 }
 
 // ---------- HTTP + Vite ----------
@@ -541,7 +613,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         conn = { userId: u.id, name: display, char, dev, drill: null };
         room = rooms.get(msg.instanceId) ?? null;
         if (!room) {
-          room = { id: msg.instanceId, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {} };
+          room = { id: msg.instanceId, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {} };
           rooms.set(room.id, room);
         }
         room.sockets.set(ws, conn);

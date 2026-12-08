@@ -40,8 +40,11 @@ export interface Profile {
   xpNeed: number;
   position: "linha" | "goleiro";
   lineage: { id: string; name: string; rarity: string } | null;
+  /** Maestria da linhagem principal (XP das partidas e treinos). */
+  mastery?: { level: number; into: number; need: number } | null;
   coins: number;
   area: keyof typeof AREA_LABEL;
+  team: string | null;
   streak: number;
   matchesToday: number;
   equipped: Item[];
@@ -85,10 +88,11 @@ export function profileHtml(p: Profile): string {
   return `
     <div class="prof-head">
       ${lin ? icon(rarityIcon(lin.rarity), "ico big") : ""}
-      <div class="prof-name"><b>${esc(p.name)}</b><small>${lin ? `${esc(lin.name)} · ${RARITY_LABEL[lin.rarity]}` : ""} · ${p.position === "goleiro" ? "Goleiro" : "Linha"} · ${AREA_LABEL[p.area]}</small></div>
+      <div class="prof-name"><b>${esc(p.name)}</b><small>${lin ? `${esc(lin.name)} · ${RARITY_LABEL[lin.rarity]}` : ""} · ${p.position === "goleiro" ? "Goleiro" : "Linha"} · ${esc(p.team ?? "Sem time")}</small></div>
       <div class="prof-coins">${icon("moeda-jogo")}<b>${num(p.coins)}</b></div>
     </div>
     <div class="xpline">${icon("xp")}<span>Nível ${p.level}</span><div class="bar xp"><div style="width:${pct}%"></div></div><small>${p.xp}/${p.xpNeed}</small></div>
+    ${p.mastery && lin ? `<div class="xpline" title="Partidas e treinos dão XP de maestria para a linhagem principal">${icon(rarityIcon(lin.rarity))}<span>Maestria ${esc(lin.name)} ${p.mastery.level}</span><div class="bar xp"><div style="width:${p.mastery.need ? Math.round((p.mastery.into / p.mastery.need) * 100) : 100}%"></div></div><small>${p.mastery.need ? `${p.mastery.into}/${p.mastery.need}` : "máx."}</small></div>` : ""}
     <div class="badges">
       <span class="badge${focusLeft ? " on" : ""}" title="As ${FOCUS_MATCHES_PER_DAY} primeiras partidas do dia têm drop em dobro">${icon("bau")}Foco: ${focusLeft}/${FOCUS_MATCHES_PER_DAY}</span>
       ${p.streak > 0 ? `<span class="badge on" title="Vitórias seguidas contra bots multiplicam as moedas (até 3×)">${icon("trofeu-regional")}${p.streak} vitória${p.streak > 1 ? "s" : ""} seguida${p.streak > 1 ? "s" : ""}</span>` : ""}
@@ -172,7 +176,7 @@ export interface DrillView {
   log: { option: string; success: boolean; crit: boolean; points: number }[];
   chances: number[];
 }
-export interface DrillResult { xp: number; coins: number; drops: Drop[]; level: number; levelsUp: number; xpInto: number; xpNeed: number }
+export interface DrillResult { xp: number; raw?: number; lineage?: string; missions?: string[]; cycle?: boolean; coins: number; drops: Drop[]; level: number; levelsUp: number; xpInto: number; xpNeed: number }
 export interface DrillMsg { type: "drill"; view: DrillView; roll: RollView | null; result: DrillResult | null }
 
 let drillBusy = false;
@@ -250,17 +254,26 @@ export function dropCard(d: Drop, flipDelay: number | null, extra = ""): string 
   </div>`;
 }
 
-function rewardHtml(drops: Drop[], coins: number, xp: number, prog: { level: number; levelsUp: number; xpInto: number; xpNeed: number }, extra = ""): string {
-  const pct = Math.round((prog.xpInto / prog.xpNeed) * 100);
+function rewardHtml(drops: Drop[], coins: number, xp: number, prog: { level: number; levelsUp: number; xpInto: number; xpNeed: number; raw?: number; lineage?: string; missions?: string[]; cycle?: boolean }, extra = ""): string {
+  const pct = prog.xpNeed ? Math.round((prog.xpInto / prog.xpNeed) * 100) : 100;
+  // XP de partidas e treinos é de maestria da linhagem (o nível de personagem vem do RP e das missões)
+  const who = prog.lineage ? `maestria ${esc(prog.lineage)}` : "maestria";
+  const cut = prog.raw !== undefined && prog.raw > xp ? ` <small class="muted" title="Proteção contra farm: 10 atividades integrais por dia, depois 50%; treinos do 4º em diante a 25%; teto de 1.500 por dia">(${prog.raw} antes do limite diário)</small>` : "";
+  const missions = prog.missions?.length ? `<div class="coinline">${icon("missao")}<span>Missão concluída: <b>${prog.missions.map(esc).join(", ")}</b></span></div>` : "";
+  const cycle = prog.cycle ? `<div class="coinline">${icon("escada")}<span>Sessão do treinamento especializado registrada</span></div>` : "";
   return `
     <div class="rewards">
-      <div class="xpline">${icon("xp")}<span>+${xp} XP · nível ${prog.level}${prog.levelsUp ? ` <b class="up">subiu ${prog.levelsUp}!</b>` : ""}</span><div class="bar xp"><div class="fill" style="--to:${pct}%"></div></div></div>
+      <div class="xpline">${icon("xp")}<span>+${xp} XP de ${who} · nível ${prog.level}${prog.levelsUp ? ` <b class="up">subiu ${prog.levelsUp}!</b>` : ""}${cut}</span><div class="bar xp"><div class="fill" style="--to:${pct}%"></div></div></div>
+      ${missions}${cycle}
       <div class="coinline">${icon("moeda-jogo")}<b>+${num(coins)}</b>${extra}</div>
       ${drops.length ? `<div class="cards">${drops.map((d, i) => dropCard(d, 350 + i * 380)).join("")}</div>` : ""}
     </div>`;
 }
 
 export interface MatchProgress {
+  raw?: number;
+  lineage?: string;
+  missions?: string[];
   xp: number;
   level: number;
   levelsUp: number;

@@ -2,7 +2,8 @@
 // Não fala com o Discord. Uso: node --import tsx scripts/check-screens.ts
 import { rollItem, SPIN10_COST } from "@ego/content";
 import { openDb } from "@ego/db";
-import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, missions, profile, ranking, spinning } from "../src/screens";
+import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile, ranking, spinning } from "../src/screens";
+import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
 import { card, type Part } from "../src/ui";
 
@@ -10,7 +11,14 @@ const repo = openDb(":memory:");
 const uid = "123456789012345678";
 repo.createCharacter({ discordId: uid, name: "Teste", lineage: "isagi" });
 repo.grant(uid, { coins: SPIN10_COST * 5, materials: { travas: 50, couro: 50, tecido: 50, fragmento: 50 }, items: ["chuteira", "caneleira", "meiao", "munhequeira", "faixa"].flatMap((s) => [rollItem(Math.random, s as "chuteira", "lendaria"), rollItem(Math.random, s as "chuteira", "rara")]) }, "teste");
-repo.grantXp(uid, 40000);
+repo.grantXp(uid, 120000);
+// progressão com dados: missões em andamento, maestria, ciclo de treino, builds e histórico
+repo.progress.recordMatch({ matchRef: "m1", discordId: uid, lineage: "isagi", raw: 123, result: "win", vsBots: true, difficulty: "dificil", stats: { goals: 2, assists: 1, passesOk: 8, dribblesOk: 2, tacklesOk: 1, interceptions: 1, saves: 0 } });
+repo.progress.recordDrill({ drillRef: "d1", discordId: uid, lineage: "isagi", drill: "finalizacao", level: 2, raw: 58 });
+repo.progress.chooseFocus(uid, "passe");
+repo.progress.training.recordSession(uid, { source: "rp", ref: "s1" });
+repo.progress.builds.save(uid, 1);
+repo.progress.adminXp("staff", uid, 50, "teste");
 for (let i = 0; i < 4; i++) repo.spin(uid, 10);
 const c = repo.getCharacter(uid)!;
 const spin = repo.spin(uid, 10);
@@ -70,7 +78,20 @@ const screens: Record<string, Part[]> = {
   lineages: lineages(c, Object.keys(c.owned)[1] ?? null, "msg"),
   backpack: backpack(repo, c, "msg"),
   itemDetail: itemDetail(repo, c, item, "msg", true),
-  missions: missions(c, "msg"),
+  missions: missionsScreen(repo, c, "msg"),
+  missionsWeekly: missionsScreen(repo, c, "msg", "semanal"),
+  training: trainingScreen(repo, c, { msg: "msg" }),
+  trainingConfirm: trainingScreen(repo, c, { confirm: "drible" }),
+  builds: buildsScreen(repo, c, "msg"),
+  adminXp: adminXpScreen(repo, c),
+  adminPayments: adminXpScreen(repo, c, "mastery"),
+  adminMissions: adminMissionsScreen(repo, c),
+  adminMastery: adminMasteryScreen(repo, c),
+  adminTraining: adminTrainingScreen(repo, c),
+  dmMissao: notificationCard("missao", { id: "d_narrativa", name: "Narrativa", desc: "Complete uma cena.", xp: 50, coins: 80 })!,
+  dmNivel: notificationCard("nivel", { level: 12, from: 11 })!,
+  dmMaestria: notificationCard("maestria", { lineage: "isagi", level: 5, rewards: ["m5_moldura"] })!,
+  dmTreino: notificationCard("treino", { attr: "passe", trained: 1 })!,
   ranking: ranking(repo, "nivel", uid),
 };
 

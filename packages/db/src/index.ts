@@ -1,18 +1,16 @@
-// Banco de dados (docs/PLANO.md seção 13, fase 6): ficha do jogador e histórico de partidas.
+// Banco de dados (docs/PLANO.md seção 13, fase 6): ficha do jogador, histórico de partidas, grind e progressão.
 // Usa o SQLite embutido do Node (node:sqlite), sem dependência nativa. A interface `Repo` é o que o resto
 // do projeto usa — trocar por Postgres no lançamento é reimplementar estas funções.
+//
+// Progressão (XP de personagem, RP, missões, treinamento especializado, maestria e builds) fica em
+// `repo.progress` (src/progress/). Toda recompensa de XP passa por lá e fica no xp_ledger.
 
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
-  activeSlotsAt,
-  addXp,
-  attrPointsAt,
-  AWAKENING_LEVEL,
   getLineage,
-  rarityPointsAt,
   rollLineage,
   applyUpgrade,
   dismantleYield,
@@ -28,21 +26,13 @@ import {
   MAX_RESONANCE,
   SPIN_COST,
   SPIN10_COST,
-  dailyMissions,
   rollLineage as rollLineageGiro,
-  autoBuy,
   buyProblem,
-  fillLoadout,
   loadoutProblem,
-  nodesForTechs,
-  talentBonuses,
-  techsFromTree,
   treeResetCost,
   type Area,
   type LineageDef,
-  type MissionStat,
   type Rarity,
-  type Attrs,
   type AttrKey,
   type GearSlot,
   type GearSummary,
@@ -50,58 +40,32 @@ import {
   type MaterialId,
   type PityState,
 } from '@ego/content';
-import { createFichaStore, type FichaStore, type Sex } from './ficha';
+import {
+  autoLoadout,
+  autoSpend,
+  capsOf,
+  lineageSlotsAt,
+  normalize,
+  refreshTree,
+  refundSpent,
+  respecCost,
+  roomOf,
+  spendOrder,
+  syncDerived,
+  totalPoints,
+  zeroAttrs,
+  type CharacterProfile,
+  type CharacterRow,
+} from './character';
+import { createFichaStore, type FichaStore } from './ficha';
+import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './progress/index';
+import type { Ctx } from './progress/ctx';
+import { dayKey } from './time';
 
 export * from './ficha';
-
-/** Dados de roleplay vindos da ficha aprovada. */
-export interface CharacterProfile {
-  age: number;
-  sex: Sex;
-  appearance: { character: string; work: string };
-}
-
-export interface CharacterRow {
-  discordId: string;
-  name: string;
-  position: 'linha' | 'goleiro';
-  level: number;
-  xp: number;
-  attrs: Attrs;
-  /** Pontos de atributo ainda não gastos. */
-  freePoints: number;
-  /** Linhagens, a primeira é a principal. */
-  lineages: string[];
-  techs: Record<string, number>;
-  loadout: string[];
-  variants: Record<string, 'A' | 'B'>;
-  pity: PityState;
-  /** Moeda de jogo (toda mudança passa pelo currency_ledger). */
-  coins: number;
-  /** Maior área alcançada (libera dificuldades e treinos). */
-  area: Area;
-  /** Vitórias seguidas contra bots. */
-  streak: number;
-  /** Partidas do dia (horário de Brasília) para o bônus de foco. */
-  daily: { day: string; matches: number };
-  /** Item equipado por espaço. */
-  equipped: Partial<Record<GearSlot, string>>;
-  materials: Partial<Record<MaterialId, number>>;
-  /** Gasta pontos sozinho ao subir de nível (desliga quando o jogador distribui na mão). */
-  autoAttrs: boolean;
-  /** Nós da árvore comprados (técnicas, evoluções, talentos, Despertar). */
-  tree: string[];
-  /** Compra nós sozinho ao subir de nível (desliga quando o jogador compra na mão). */
-  autoTree: boolean;
-  /** Linhagens que o jogador tem (cópias; acima de 1 vira Ressonância). */
-  owned: Record<string, number>;
-  /** Missões do dia: contadores, missões resgatadas e check-in. */
-  missions: { day: string; stats: Partial<Record<MissionStat, number>>; claimed: string[]; checkin: boolean };
-  /** Idade, sexo e aparência (fichas criadas pelo /ficha guiado). */
-  profile?: CharacterProfile;
-  createdAt: number;
-  updatedAt: number;
-}
+export * from './character';
+export * from './time';
+export * from './progress/index';
 
 export interface MatchRecord {
   mode: string;
@@ -176,61 +140,8 @@ const MIGRATIONS = [
      data TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+  ...PROGRESS_MIGRATIONS,
 ];
-
-/** Dia no horário de Brasília (UTC−3), para o bônus de foco. */
-export function dayKey(now = Date.now()): string {
-  return new Date(now - 3 * 3600_000).toISOString().slice(0, 10);
-}
-
-/** Preenche campos novos em fichas antigas. */
-function normalize(c: CharacterRow): CharacterRow {
-  c.coins ??= 0;
-  c.area ??= 'regional';
-  c.streak ??= 0;
-  c.daily ??= { day: dayKey(), matches: 0 };
-  c.equipped ??= {};
-  c.materials ??= {};
-  c.autoAttrs ??= true;
-  c.autoTree ??= true;
-  // fichas antigas: técnicas vinham sem árvore → vira nós comprados
-  c.tree ??= nodesForTechs(c.techs ?? {});
-  c.owned ??= Object.fromEntries(c.lineages.map((id) => [id, 1]));
-  c.missions ??= { day: dayKey(), stats: {}, claimed: [], checkin: false };
-  if (c.missions.day !== dayKey()) c.missions = { day: dayKey(), stats: {}, claimed: [], checkin: false };
-  return c;
-}
-
-/** Tetos de atributo: da linhagem principal, +1 na especialidade de cada secundária (máximo 20). */
-export function capsOf(c: Pick<CharacterRow, 'lineages'> & { tree?: string[] }): Attrs {
-  const main = getLineage(c.lineages[0]);
-  const caps = { ...(main?.caps ?? { finalizacao: 10, passe: 10, drible: 10, velocidade: 10, defesa: 10, fisico: 10, reflexo: 10 }) };
-  for (const id of c.lineages.slice(1)) {
-    const l = getLineage(id);
-    if (l) caps[l.specialty] = Math.min(20, caps[l.specialty] + 1);
-  }
-  if (c.tree) for (const [k, v] of Object.entries(talentBonuses({ tree: c.tree, lineages: c.lineages }).caps) as [AttrKey, number][]) caps[k] = Math.min(20, caps[k] + v);
-  return caps;
-}
-
-/** Talentos que valem na partida (fôlego por turno e recarga menor). */
-export function talentFx(c: Pick<CharacterRow, 'tree' | 'lineages'>): { folegoRegen: number; cdReduce: number } {
-  const b = talentBonuses(c);
-  return { folegoRegen: b.folegoRegen, cdReduce: b.cdReduce };
-}
-
-/** Recalcula técnicas e montagem a partir da árvore (e compra sozinho se o automático estiver ligado). */
-export function refreshTree(c: CharacterRow): void {
-  if (c.autoTree) autoBuy(c);
-  c.techs = techsFromTree(c.tree);
-  c.loadout = fillLoadout(c, c.loadout ?? []);
-}
-
-/** Espaços de linhagem pelo nível (1ª no 1, 2ª no 10, 3ª no 30). */
-export const lineageSlotsAt = (level: number) => (level >= 30 ? 3 : level >= 10 ? 2 : 1);
-
-/** Custo de redistribuir atributos: grátis até o nível 10. */
-export const respecCost = (level: number) => (level <= 10 ? 0 : 50 * level);
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
 
@@ -250,8 +161,11 @@ export interface Repo {
   getCharacter(discordId: string): CharacterRow | null;
   createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number; pity?: PityState; profile?: CharacterProfile }): CharacterRow;
   saveCharacter(c: CharacterRow): void;
-  /** Soma XP, sobe de nível e gasta os pontos novos (temporário até existir a tela de atributos). */
-  grantXp(discordId: string, gained: number): { before: CharacterRow; after: CharacterRow; levelsUp: number } | null;
+  /**
+   * Soma XP de personagem pelo xp_ledger (sobe de nível, libera pontos e técnicas). `ref` torna o pagamento
+   * idempotente; sem `ref`, cada chamada é um pagamento novo (testes e ferramentas antigas).
+   */
+  grantXp(discordId: string, gained: number, opts?: { ref?: string; reason?: string; source?: 'admin' | 'evento' | 'legado' }): { before: CharacterRow; after: CharacterRow; levelsUp: number } | null;
   recordMatch(m: MatchRecord): number;
   /** Itens do jogador. */
   items(discordId: string): Item[];
@@ -269,18 +183,15 @@ export interface Repo {
   reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
   dismantle(discordId: string, itemId: string): ForgeResult;
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
-  /** Gasta pontos livres num atributo (respeitando o teto). */
+  /** Gasta pontos livres num atributo (respeitando o teto; pontos treinados ocupam espaço do teto). */
   spendPoints(discordId: string, attr: AttrKey, n: number): ForgeResult;
-  /** Devolve todos os pontos (grátis até o nível 10). */
+  /** Devolve os pontos distribuídos (grátis até o nível 10). Pontos treinados ficam. */
   resetAttrs(discordId: string): ForgeResult;
   setAutoAttrs(discordId: string, on: boolean): ForgeResult;
   /** Giro de linhagem (1 ou 10) com garantia. */
   spin(discordId: string, count: 1 | 10, rng?: () => number): { ok: true; results: SpinResult[]; character: CharacterRow } | { ok: false; error: string };
-  /** Põe uma linhagem num espaço (0 = principal). Trocar a principal devolve os pontos de atributo. */
+  /** Põe uma linhagem num espaço (0 = principal). Trocar devolve os pontos distribuídos (os treinados ficam). */
   setLineage(discordId: string, slot: number, lineageId: string | null): ForgeResult;
-  /** Soma contadores das missões do dia. */
-  track(discordId: string, stats: Partial<Record<MissionStat, number>>): void;
-  claimMission(discordId: string, missionId: string): ForgeResult;
   checkin(discordId: string): ForgeResult;
   ranking(kind: RankKind, limit?: number): { discordId: string; name: string; value: number; level: number; lineage: string }[];
   getSetting(key: string): string | null;
@@ -307,60 +218,53 @@ export interface Repo {
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   /** Criação de ficha guiada (rascunho, giros iniciais, análise). */
   fichas: FichaStore;
+  /** XP, RP, missões, treinamento especializado, maestria e builds. */
+  progress: ProgressService;
   close(): void;
 }
 
-/** Ordem de gasto automático dos pontos: dos tetos mais altos da linhagem principal para os mais baixos. */
-function spendOrder(lineageId: string): AttrKey[] {
-  const l = getLineage(lineageId);
-  if (!l) return ['finalizacao', 'passe', 'drible', 'velocidade', 'defesa', 'fisico'];
-  return (Object.entries(l.caps) as [AttrKey, number][]).sort((a, b) => b[1] - a[1]).map(([k]) => k);
+export interface OpenDbOptions {
+  /** Relógio (testes). */
+  now?: () => number;
 }
 
-/** Pontos de atributo disponíveis no nível (nível + raridade da principal). */
-export function totalPoints(c: Pick<CharacterRow, 'level' | 'lineages'>): number {
-  const main = getLineage(c.lineages[0]);
-  return attrPointsAt(c.level) + (main ? rarityPointsAt(main.rarity, c.level) : 0);
-}
-
-/** Gasta pontos livres até os tetos da linhagem (2 rodadas para os dois primeiros, 1 para o resto). */
-export function autoSpend(c: CharacterRow): void {
-  const main = getLineage(c.lineages[0]);
-  if (!main) return;
-  const caps = capsOf(c);
-  const order = spendOrder(main.id).slice(0, 6);
-  while (c.freePoints > 0) {
-    let moved = false;
-    for (let i = 0; i < order.length && c.freePoints > 0; i++) {
-      const k = order[i];
-      const rounds = i < 2 ? 2 : 1;
-      for (let r = 0; r < rounds && c.freePoints > 0; r++) {
-        if (c.attrs[k] >= caps[k]) break;
-        c.attrs[k]++;
-        c.freePoints--;
-        moved = true;
-      }
-    }
-    if (!moved) break; // o que não cabe nos tetos fica guardado
-  }
-}
-
-/** Técnicas e montagem a partir da árvore (nome antigo mantido para quem já chamava). */
-export function autoLoadout(c: CharacterRow): void {
-  c.tree ??= [];
-  c.autoTree ??= true;
-  refreshTree(c);
-}
-void activeSlotsAt;
-void AWAKENING_LEVEL;
-
-export function openDb(file: string): Repo {
+export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
   if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
+  const now = opts.now ?? Date.now;
   db.exec('PRAGMA journal_mode = WAL');
   // a Activity e o bot abrem o mesmo arquivo
   db.exec('PRAGMA busy_timeout = 5000');
   for (const sql of MIGRATIONS) db.exec(sql);
+
+  /**
+   * Transação de escrita. BEGIN IMMEDIATE pega a trava de escrita na hora: a Activity e o bot (processos
+   * diferentes) nunca leem-alteram-gravam a mesma ficha ao mesmo tempo. Aninhada: vira parte da de fora.
+   */
+  let depth = 0;
+  const inTx = () => depth > 0 || (db as unknown as { isTransaction?: boolean }).isTransaction === true;
+  function tx<T>(fn: () => T): T {
+    if (inTx()) {
+      depth++;
+      try {
+        return fn();
+      } finally {
+        depth--;
+      }
+    }
+    db.exec('BEGIN IMMEDIATE');
+    depth = 1;
+    try {
+      const out = fn();
+      db.exec('COMMIT');
+      return out;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    } finally {
+      depth = 0;
+    }
+  }
 
   const getStmt = db.prepare('SELECT data FROM character WHERE discord_id = ?');
   const upsertAccount = db.prepare('INSERT INTO account (discord_id, name, created_at) VALUES (?, ?, ?) ON CONFLICT(discord_id) DO UPDATE SET name = excluded.name');
@@ -382,12 +286,6 @@ export function openDb(file: string): Repo {
   };
   const saveItem = (discordId: string, it: Item) => updItem.run(JSON.stringify(it), it.id, discordId);
 
-  /** Devolve os pontos gastos para "livres". */
-  const refundAttrs = (c: CharacterRow) => {
-    c.attrs = { finalizacao: 3, passe: 3, drible: 3, velocidade: 3, defesa: 3, fisico: 3, reflexo: 3 };
-    c.freePoints = totalPoints(c);
-  };
-
   /** Toda moeda passa pelo ledger (seção 13). */
   const addCoins = (c: CharacterRow, delta: number, reason: string) => {
     c.coins += delta;
@@ -403,6 +301,15 @@ export function openDb(file: string): Repo {
     if (!cur || itemScore(it, main) > itemScore(cur, main)) c.equipped[it.slot] = it.id;
   };
 
+  /** Lê, altera e grava a ficha dentro de uma transação. */
+  function mutate(discordId: string, fn: (c: CharacterRow) => ForgeResult): ForgeResult {
+    return tx(() => {
+      const c = repo.getCharacter(discordId);
+      if (!c) return { ok: false, error: 'Sem ficha' };
+      return fn(c);
+    });
+  }
+
   const repo: Repo = {
     getCharacter(discordId) {
       const row = getStmt.get(discordId) as { data: string } | undefined;
@@ -410,79 +317,81 @@ export function openDb(file: string): Repo {
     },
 
     createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random, pity: pity0, profile }) {
-      const existing = repo.getCharacter(discordId);
-      if (existing) return existing;
-      let lin = lineage ? getLineage(lineage) : undefined;
-      let pity: PityState = pity0 ?? { sinceLegendary: 0, sinceMythic: 0 };
-      if (!lin) {
-        const r = rollLineage(rng, position, pity);
-        lin = r.lineage;
-        pity = r.pity;
-      }
-      const now = Date.now();
-      const c: CharacterRow = {
-        discordId,
-        name,
-        position: lin.position,
-        level: 1,
-        xp: 0,
-        attrs: { finalizacao: 3, passe: 3, drible: 3, velocidade: 3, defesa: 3, fisico: 3, reflexo: 3 },
-        freePoints: 0,
-        lineages: [lin.id],
-        techs: {},
-        loadout: [],
-        variants: {},
-        pity,
-        coins: 0,
-        area: 'regional',
-        streak: 0,
-        daily: { day: dayKey(now), matches: 0 },
-        equipped: {},
-        materials: {},
-        autoAttrs: true,
-        tree: [],
-        autoTree: true,
-        owned: { [lin.id]: 1 },
-        missions: { day: dayKey(now), stats: {}, claimed: [], checkin: false },
-        ...(profile ? { profile } : {}),
-        createdAt: now,
-        updatedAt: now,
-      };
-      c.freePoints = totalPoints(c);
-      autoSpend(c);
-      autoLoadout(c);
-      upsertAccount.run(discordId, name, now);
-      repo.saveCharacter(c);
-      return c;
+      return tx(() => {
+        const existing = repo.getCharacter(discordId);
+        if (existing) return existing;
+        let lin = lineage ? getLineage(lineage) : undefined;
+        let pity: PityState = pity0 ?? { sinceLegendary: 0, sinceMythic: 0 };
+        if (!lin) {
+          const r = rollLineage(rng, position, pity);
+          lin = r.lineage;
+          pity = r.pity;
+        }
+        const t = now();
+        const c: CharacterRow = {
+          discordId,
+          name,
+          position: lin.position,
+          level: 1,
+          xp: 0,
+          xpTotal: 0,
+          attrs: { finalizacao: 3, passe: 3, drible: 3, velocidade: 3, defesa: 3, fisico: 3, reflexo: 3 },
+          spent: zeroAttrs(),
+          trained: zeroAttrs(),
+          freePoints: 0,
+          lineages: [lin.id],
+          techs: {},
+          loadout: [],
+          variants: {},
+          pity,
+          coins: 0,
+          area: 'regional',
+          team: null,
+          streak: 0,
+          daily: { day: dayKey(t), matches: 0 },
+          equipped: {},
+          materials: {},
+          autoAttrs: true,
+          tree: [],
+          autoTree: true,
+          owned: { [lin.id]: 1 },
+          missions: { day: dayKey(t), stats: {}, claimed: [], checkin: false },
+          builds: { active: 0, slots: [null, null], lastSwapDay: null },
+          ...(profile ? { profile } : {}),
+          createdAt: t,
+          updatedAt: t,
+        };
+        syncDerived(c);
+        autoSpend(c);
+        autoLoadout(c);
+        upsertAccount.run(discordId, name, t);
+        repo.saveCharacter(c);
+        return c;
+      });
     },
 
     saveCharacter(c) {
+      syncDerived(c);
       c.updatedAt = Date.now();
       upsertChar.run(c.discordId, JSON.stringify(c), c.level, c.updatedAt);
     },
 
-    grantXp(discordId, gained) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return null;
-      const before = structuredClone(c);
-      const pointsBefore = totalPoints(c);
-      const r = addXp(c.level, c.xp, gained);
-      c.level = r.level;
-      c.xp = r.xp;
-      c.freePoints += totalPoints(c) - pointsBefore;
-      if (c.autoAttrs) autoSpend(c);
-      autoLoadout(c);
-      repo.saveCharacter(c);
-      return { before, after: c, levelsUp: r.levelsUp };
+    grantXp(discordId, gained, opts = {}) {
+      const before = repo.getCharacter(discordId);
+      if (!before) return null;
+      const ref = opts.ref ?? `legado:${randomBytes(9).toString('base64url')}`;
+      const r = repo.progress.xp.award(discordId, gained, opts.source ?? 'legado', ref, opts.reason ?? 'XP');
+      return { before, after: repo.getCharacter(discordId)!, levelsUp: r.levelsUp };
     },
 
     recordMatch(m) {
-      const now = Date.now();
-      const res = db.prepare('INSERT INTO match (mode, score_a, score_b, winner, created_at) VALUES (?, ?, ?, ?, ?)').run(m.mode, m.scoreA, m.scoreB, m.winner, now);
-      const id = Number(res.lastInsertRowid);
-      const ins = db.prepare('INSERT INTO match_player (match_id, discord_id, team, stats, xp) VALUES (?, ?, ?, ?, ?)');
-      for (const p of m.players) ins.run(id, p.discordId, p.team, JSON.stringify(p.stats), p.xp);
-      return id;
+      return tx(() => {
+        const res = db.prepare('INSERT INTO match (mode, score_a, score_b, winner, created_at) VALUES (?, ?, ?, ?, ?)').run(m.mode, m.scoreA, m.scoreB, m.winner, now());
+        const id = Number(res.lastInsertRowid);
+        const ins = db.prepare('INSERT INTO match_player (match_id, discord_id, team, stats, xp) VALUES (?, ?, ?, ?, ?)');
+        for (const p of m.players) ins.run(id, p.discordId, p.team, JSON.stringify(p.stats), p.xp);
+        return id;
+      });
     },
 
     matchesOf(discordId, limit = 20) {
@@ -514,102 +423,103 @@ export function openDb(file: string): Repo {
     },
 
     grant(discordId, g, source) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return null;
-      const now = Date.now();
-      db.exec('BEGIN');
-      try {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return null;
+        const t = Date.now();
         if (g.coins) addCoins(c, g.coins, source);
         for (const [m, q] of Object.entries(g.materials ?? {}) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
         for (const it of g.items ?? []) {
-          insItem.run(it.id, discordId, JSON.stringify(it), now);
+          insItem.run(it.id, discordId, JSON.stringify(it), t);
           autoEquip(c, it);
         }
         repo.saveCharacter(c);
-        dropStmt.run(discordId, source, JSON.stringify(g), now);
-        db.exec('COMMIT');
-      } catch (e) {
-        db.exec('ROLLBACK');
-        throw e;
-      }
-      return c;
+        dropStmt.run(discordId, source, JSON.stringify(g), t);
+        return c;
+      });
     },
 
     countMatch(discordId, result, vsBots) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return null;
-      const today = dayKey();
-      if (c.daily.day !== today) c.daily = { day: today, matches: 0 };
-      const matchesToday = c.daily.matches;
-      c.daily.matches++;
-      if (vsBots) c.streak = result === 'win' ? c.streak + 1 : 0;
-      repo.saveCharacter(c);
-      return { matchesToday, streak: c.streak };
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return null;
+        const today = dayKey(now());
+        if (c.daily.day !== today) c.daily = { day: today, matches: 0 };
+        const matchesToday = c.daily.matches;
+        c.daily.matches++;
+        if (vsBots) c.streak = result === 'win' ? c.streak + 1 : 0;
+        repo.saveCharacter(c);
+        return { matchesToday, streak: c.streak };
+      });
     },
 
     equip(discordId, itemId) {
-      const c = repo.getCharacter(discordId);
-      const it = getItem(discordId, itemId);
-      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
-      if (SLOTS[it.slot].keeperOnly && c.position !== 'goleiro') return { ok: false, error: 'Só goleiro usa luvas' };
-      c.equipped[it.slot] = it.id;
-      repo.saveCharacter(c);
-      return { ok: true, item: it, character: c };
+      return mutate(discordId, (c) => {
+        const it = getItem(discordId, itemId);
+        if (!it) return { ok: false, error: 'Item não encontrado' };
+        if (SLOTS[it.slot].keeperOnly && c.position !== 'goleiro') return { ok: false, error: 'Só goleiro usa luvas' };
+        c.equipped[it.slot] = it.id;
+        repo.saveCharacter(c);
+        return { ok: true, item: it, character: c };
+      });
     },
 
     unequip(discordId, slot) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      delete c.equipped[slot];
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        delete c.equipped[slot];
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     upgrade(discordId, itemId, rng = Math.random) {
-      const c = repo.getCharacter(discordId);
-      const it = getItem(discordId, itemId);
-      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
-      if (it.plus >= MAX_PLUS) return { ok: false, error: 'Já está no máximo' };
-      const cost = upgradeCost(it);
-      if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
-      if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
-      const chance = upgradeChance(it);
-      const success = rng() < chance;
-      // falha gasta só o material; as moedas são cobradas apenas no sucesso
-      c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
-      if (success) addCoins(c, -cost.coins, `aprimorar ${it.id} +${it.plus + 1}`);
-      const next = applyUpgrade(it, success);
-      saveItem(discordId, next);
-      repo.saveCharacter(c);
-      return { ok: true, item: next, success, chance, character: c };
+      return mutate(discordId, (c) => {
+        const it = getItem(discordId, itemId);
+        if (!it) return { ok: false, error: 'Item não encontrado' };
+        if (it.plus >= MAX_PLUS) return { ok: false, error: 'Já está no máximo' };
+        const cost = upgradeCost(it);
+        if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
+        if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
+        const chance = upgradeChance(it);
+        const success = rng() < chance;
+        // falha gasta só o material; as moedas são cobradas apenas no sucesso
+        c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
+        if (success) addCoins(c, -cost.coins, `aprimorar ${it.id} +${it.plus + 1}`);
+        const next = applyUpgrade(it, success);
+        saveItem(discordId, next);
+        repo.saveCharacter(c);
+        return { ok: true, item: next, success, chance, character: c };
+      });
     },
 
     reforge(discordId, itemId, index, rng = Math.random) {
-      const c = repo.getCharacter(discordId);
-      const it = getItem(discordId, itemId);
-      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
-      if (!it.secondaries[index]) return { ok: false, error: 'Esse efeito não existe' };
-      const cost = reforgeCost(it);
-      if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
-      if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
-      c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
-      addCoins(c, -cost.coins, `reforjar ${it.id}`);
-      const next = reforge(it, index, rng);
-      saveItem(discordId, next);
-      repo.saveCharacter(c);
-      return { ok: true, item: next, character: c };
+      return mutate(discordId, (c) => {
+        const it = getItem(discordId, itemId);
+        if (!it) return { ok: false, error: 'Item não encontrado' };
+        if (!it.secondaries[index]) return { ok: false, error: 'Esse efeito não existe' };
+        const cost = reforgeCost(it);
+        if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
+        if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
+        c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
+        addCoins(c, -cost.coins, `reforjar ${it.id}`);
+        const next = reforge(it, index, rng);
+        saveItem(discordId, next);
+        repo.saveCharacter(c);
+        return { ok: true, item: next, character: c };
+      });
     },
 
     dismantle(discordId, itemId) {
-      const c = repo.getCharacter(discordId);
-      const it = getItem(discordId, itemId);
-      if (!c || !it) return { ok: false, error: 'Item não encontrado' };
-      const gained = dismantleYield(it);
-      for (const [m, q] of Object.entries(gained) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
-      if (c.equipped[it.slot] === it.id) delete c.equipped[it.slot];
-      delItem.run(it.id, discordId);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c, gained };
+      return mutate(discordId, (c) => {
+        const it = getItem(discordId, itemId);
+        if (!it) return { ok: false, error: 'Item não encontrado' };
+        const gained = dismantleYield(it);
+        for (const [m, q] of Object.entries(gained) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
+        if (c.equipped[it.slot] === it.id) delete c.equipped[it.slot];
+        delItem.run(it.id, discordId);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c, gained };
+      });
     },
 
     ledger(discordId, limit = 20) {
@@ -619,115 +529,104 @@ export function openDb(file: string): Repo {
     },
 
     spendPoints(discordId, attr, n) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const caps = capsOf(c);
-      const room = caps[attr] - c.attrs[attr];
-      const k = Math.min(n, c.freePoints, room);
-      if (k <= 0) return { ok: false, error: c.freePoints <= 0 ? 'Sem pontos livres' : 'Atributo no teto' };
-      c.attrs[attr] += k;
-      c.freePoints -= k;
-      c.autoAttrs = false;
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        const room = roomOf(c, capsOf(c), attr);
+        const k = Math.min(Math.trunc(n), c.freePoints, room);
+        if (!(k > 0)) return { ok: false, error: c.freePoints <= 0 ? 'Sem pontos livres' : 'Atributo no teto' };
+        c.spent[attr] += k;
+        c.autoAttrs = false;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     resetAttrs(discordId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const cost = respecCost(c.level);
-      if (c.coins < cost) return { ok: false, error: `Redistribuir custa ${cost} moedas` };
-      if (cost) addCoins(c, -cost, 'redistribuir atributos');
-      refundAttrs(c);
-      c.autoAttrs = false;
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        const cost = respecCost(c.level);
+        if (c.coins < cost) return { ok: false, error: `Redistribuir custa ${cost} moedas` };
+        if (cost) addCoins(c, -cost, 'redistribuir atributos');
+        refundSpent(c);
+        c.autoAttrs = false;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     setAutoAttrs(discordId, on) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      c.autoAttrs = on;
-      if (on) autoSpend(c);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        c.autoAttrs = on;
+        if (on) autoSpend(c);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     spin(discordId, count, rng = Math.random) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const cost = count === 10 ? SPIN10_COST : SPIN_COST;
-      if (c.coins < cost) return { ok: false, error: `Faltam ${cost - c.coins} moedas` };
-      addCoins(c, -cost, `giro x${count}`);
-      const results: SpinResult[] = [];
-      for (let i = 0; i < count; i++) {
-        const r = rollLineageGiro(rng, c.position, c.pity);
-        c.pity = r.pity;
-        const had = c.owned[r.lineage.id] ?? 0;
-        c.owned[r.lineage.id] = Math.min(1 + MAX_RESONANCE, had + 1);
-        results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id] });
-      }
-      repo.saveCharacter(c);
-      dropStmt.run(discordId, `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
-      return { ok: true, results, character: c };
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        const cost = count === 10 ? SPIN10_COST : SPIN_COST;
+        if (c.coins < cost) return { ok: false as const, error: `Faltam ${cost - c.coins} moedas` };
+        addCoins(c, -cost, `giro x${count}`);
+        const results: SpinResult[] = [];
+        for (let i = 0; i < count; i++) {
+          const r = rollLineageGiro(rng, c.position, c.pity);
+          c.pity = r.pity;
+          const had = c.owned[r.lineage.id] ?? 0;
+          c.owned[r.lineage.id] = Math.min(1 + MAX_RESONANCE, had + 1);
+          results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id] });
+        }
+        repo.saveCharacter(c);
+        dropStmt.run(discordId, `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
+        return { ok: true as const, results, character: c };
+      });
     },
 
     setLineage(discordId, slot, lineageId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      if (slot < 0 || slot >= lineageSlotsAt(c.level)) return { ok: false, error: slot === 1 ? 'A 2ª linhagem libera no nível 10' : 'A 3ª linhagem libera no nível 30' };
-      if (lineageId === null) {
-        if (slot === 0) return { ok: false, error: 'A principal não pode ficar vazia' };
-        c.lineages = c.lineages.filter((_, i) => i !== slot);
-      } else {
-        const l = getLineage(lineageId);
-        if (!l || !c.owned[lineageId]) return { ok: false, error: 'Você não tem essa linhagem' };
-        if (slot === 0 && l.position !== c.position) return { ok: false, error: c.position === 'goleiro' ? 'A principal de goleiro precisa ser de goleiro' : 'A principal precisa ser de linha' };
-        const next = c.lineages.filter((id) => id !== lineageId);
-        next.splice(Math.min(slot, next.length), slot < next.length ? 1 : 0, lineageId);
-        c.lineages = next.slice(0, lineageSlotsAt(c.level));
+      const r = mutate(discordId, (c) => {
+        if (slot < 0 || slot >= lineageSlotsAt(c.level)) return { ok: false, error: slot === 1 ? 'A 2ª linhagem libera no nível 10' : 'A 3ª linhagem libera no nível 30' };
+        if (lineageId === null) {
+          if (slot === 0) return { ok: false, error: 'A principal não pode ficar vazia' };
+          c.lineages = c.lineages.filter((_, i) => i !== slot);
+        } else {
+          const l = getLineage(lineageId);
+          if (!l || !c.owned[lineageId]) return { ok: false, error: 'Você não tem essa linhagem' };
+          if (slot === 0 && l.position !== c.position) return { ok: false, error: c.position === 'goleiro' ? 'A principal de goleiro precisa ser de goleiro' : 'A principal precisa ser de linha' };
+          const next = c.lineages.filter((id) => id !== lineageId);
+          next.splice(Math.min(slot, next.length), slot < next.length ? 1 : 0, lineageId);
+          c.lineages = next.slice(0, lineageSlotsAt(c.level));
+        }
+        // tetos mudaram: devolve os pontos distribuídos (de graça) e redistribui se estiver no automático.
+        // Pontos treinados e a maestria (guardada pelo id da linhagem) não mudam.
+        refundSpent(c);
+        if (c.autoAttrs) autoSpend(c);
+        c.loadout = [];
+        autoLoadout(c);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
+      // teto maior pode liberar um ponto de treino pendente
+      if (r.ok) {
+        repo.progress.training.settle(discordId);
+        return { ...r, character: repo.getCharacter(discordId)! };
       }
-      // tetos mudaram: devolve os pontos (de graça) e redistribui se estiver no automático
-      refundAttrs(c);
-      if (c.autoAttrs) autoSpend(c);
-      c.loadout = [];
-      autoLoadout(c);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
-    },
-
-    track(discordId, stats) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return;
-      for (const [k, v] of Object.entries(stats) as [MissionStat, number][]) if (v) c.missions.stats[k] = (c.missions.stats[k] ?? 0) + v;
-      repo.saveCharacter(c);
-    },
-
-    claimMission(discordId, missionId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const m = dailyMissions(c.missions.day, discordId, c.position).find((x) => x.id === missionId);
-      if (!m) return { ok: false, error: 'Missão não é de hoje' };
-      if (c.missions.claimed.includes(m.id)) return { ok: false, error: 'Já resgatada' };
-      if ((c.missions.stats[m.stat] ?? 0) < m.goal) return { ok: false, error: 'Ainda não completou' };
-      c.missions.claimed.push(m.id);
-      repo.saveCharacter(c);
-      repo.grant(discordId, { coins: m.coins, materials: m.materials }, `missão ${m.id}`);
-      return { ok: true, item: null, character: repo.getCharacter(discordId)! };
+      return r;
     },
 
     checkin(discordId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      if (c.missions.checkin) return { ok: false, error: 'Check-in de hoje já feito' };
-      c.missions.checkin = true;
-      repo.saveCharacter(c);
-      repo.grant(discordId, { coins: CHECKIN_REWARD.coins, materials: CHECKIN_REWARD.materials }, 'check-in');
-      return { ok: true, item: null, character: repo.getCharacter(discordId)! };
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (c.missions.checkin) return { ok: false as const, error: 'Check-in de hoje já feito' };
+        c.missions.checkin = true;
+        repo.saveCharacter(c);
+        repo.grant(discordId, { coins: CHECKIN_REWARD.coins, materials: CHECKIN_REWARD.materials }, 'check-in');
+        return { ok: true as const, item: null, character: repo.getCharacter(discordId)! };
+      });
     },
 
     ranking(kind, limit = 10) {
-      const chars = (db.prepare('SELECT data FROM character').all() as { data: string }[]).map((r) => JSON.parse(r.data) as CharacterRow);
+      const chars = (db.prepare('SELECT data FROM character').all() as { data: string }[]).map((r) => normalize(JSON.parse(r.data) as CharacterRow));
       const extra = new Map<string, number>();
       if (kind !== 'nivel') {
         const rows = db.prepare('SELECT mp.discord_id AS id, mp.team, mp.stats, m.winner FROM match_player mp JOIN match m ON m.id = mp.match_id').all() as { id: string; team: string; stats: string; winner: string }[];
@@ -737,7 +636,7 @@ export function openDb(file: string): Repo {
         }
       }
       return chars
-        .map((c) => ({ discordId: c.discordId, name: c.name, level: c.level, lineage: c.lineages[0], value: kind === 'nivel' ? c.level : extra.get(c.discordId) ?? 0, xp: c.xp }))
+        .map((c) => ({ discordId: c.discordId, name: c.name, level: c.level, lineage: c.lineages[0], value: kind === 'nivel' ? c.level : extra.get(c.discordId) ?? 0, xp: c.xpTotal }))
         .sort((a, b) => b.value - a.value || b.level - a.level || b.xp - a.xp)
         .slice(0, limit)
         .map(({ xp: _x, ...rest }) => rest);
@@ -762,61 +661,67 @@ export function openDb(file: string): Repo {
     },
 
     deleteCharacter(discordId) {
-      db.prepare('DELETE FROM item WHERE discord_id = ?').run(discordId);
-      db.prepare('DELETE FROM character WHERE discord_id = ?').run(discordId);
+      // a ficha recomeça do zero: itens, ficha e progressão (o xp_ledger e o admin_audit ficam como histórico)
+      tx(() => {
+        db.prepare('DELETE FROM item WHERE discord_id = ?').run(discordId);
+        db.prepare('DELETE FROM character WHERE discord_id = ?').run(discordId);
+        for (const t of ['lineage_mastery', 'mastery_daily', 'mastery_reward', 'mission_progress', 'progress_event', 'training_session', 'rp_daily', 'active_match'])
+          db.prepare(`DELETE FROM ${t} WHERE discord_id = ?`).run(discordId);
+        db.prepare("UPDATE training_cycle SET status = 'abandoned', ended_at = ?, end_reason = 'ficha resetada' WHERE discord_id = ? AND status IN ('active', 'pending')").run(now(), discordId);
+      });
     },
 
     setArea(discordId, area) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      c.area = area;
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        c.area = area;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     buyNode(discordId, nodeId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const prob = buyProblem(c, nodeId);
-      if (prob) return { ok: false, error: prob };
-      c.tree.push(nodeId);
-      c.autoTree = false;
-      refreshTree(c);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        const prob = buyProblem(c, nodeId);
+        if (prob) return { ok: false, error: prob };
+        c.tree.push(nodeId);
+        c.autoTree = false;
+        refreshTree(c);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     resetTree(discordId) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const cost = treeResetCost(c.level);
-      if (c.coins < cost) return { ok: false, error: `Refazer a árvore custa ${cost} moedas` };
-      if (cost) addCoins(c, -cost, 'refazer árvore');
-      c.tree = [];
-      c.loadout = [];
-      c.autoTree = false;
-      refreshTree(c);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        const cost = treeResetCost(c.level);
+        if (c.coins < cost) return { ok: false, error: `Refazer a árvore custa ${cost} moedas` };
+        if (cost) addCoins(c, -cost, 'refazer árvore');
+        c.tree = [];
+        c.loadout = [];
+        c.autoTree = false;
+        refreshTree(c);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     setAutoTree(discordId, on) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      c.autoTree = on;
-      refreshTree(c);
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        c.autoTree = on;
+        refreshTree(c);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     setLoadout(discordId, ids) {
-      const c = repo.getCharacter(discordId);
-      if (!c) return { ok: false, error: 'Sem ficha' };
-      const prob = loadoutProblem(c, ids);
-      if (prob) return { ok: false, error: prob };
-      c.loadout = [...ids];
-      repo.saveCharacter(c);
-      return { ok: true, item: null, character: c };
+      return mutate(discordId, (c) => {
+        const prob = loadoutProblem(c, ids);
+        if (prob) return { ok: false, error: prob };
+        c.loadout = [...ids];
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     createLoginToken(discordId) {
@@ -850,11 +755,25 @@ export function openDb(file: string): Repo {
     },
 
     fichas: null as unknown as FichaStore,
+    progress: null as unknown as ProgressService,
 
     close() {
       db.close();
     },
   };
+
+  const ctx: Ctx = {
+    db,
+    tx,
+    now,
+    getChar: (id) => repo.getCharacter(id),
+    saveChar: (c) => repo.saveCharacter(c),
+    grantGoods: (id, g, reason) => void repo.grant(id, { coins: g.coins, materials: g.materials }, reason),
+    notify: (id, kind, data) => void db.prepare('INSERT INTO notification (discord_id, kind, data, created_at) VALUES (?, ?, ?, ?)').run(id, kind, JSON.stringify(data), now()),
+    setting: (key) => repo.getSetting(key),
+  };
+  repo.progress = createProgress(ctx);
+
   repo.fichas = createFichaStore(db, {
     onApprove(discordId, data, pity) {
       const profile: CharacterProfile = { age: data.age, sex: data.sex, appearance: data.appearance };

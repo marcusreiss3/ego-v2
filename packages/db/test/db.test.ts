@@ -69,10 +69,11 @@ describe('ficha no banco', () => {
 
 describe('progressão e giro', () => {
   it('curva de XP e subida de nível', () => {
-    expect(xpToNext(1)).toBe(100);
-    const r = addXp(1, 0, 250);
+    expect(xpToNext(1)).toBe(400);
+    expect(xpToNext(2)).toBe(480);
+    const r = addXp(1, 0, 900);
     expect(r.level).toBe(3);
-    expect(r.xp).toBe(250 - 100 - 140);
+    expect(r.xp).toBe(900 - 400 - 480);
   });
 
   it('XP da partida premia resultado e jogadas', () => {

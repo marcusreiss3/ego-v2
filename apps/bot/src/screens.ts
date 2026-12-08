@@ -1,9 +1,7 @@
 // Telas do bot (Components V2). Cada função devolve o container pronto e os botões usam ids "cmd|dono|ação|args".
 
 import {
-  AREA_LABEL,
   ATTR_LABEL,
-  CHECKIN_REWARD,
   FOCUS_MATCHES_PER_DAY,
   GACHA_ODDS,
   MATERIAL_LABEL,
@@ -15,7 +13,6 @@ import {
   SPIN_COST,
   UNIQUE_INFO,
   allLineages,
-  dailyMissions,
   dismantleYield,
   getLineage,
   getTechnique,
@@ -25,7 +22,8 @@ import {
   statLabel,
   upgradeChance,
   upgradeCost,
-  xpToNext,
+  TRAINING_CYCLE,
+  levelFromXp,
   type AttrKey,
   type GearSlot,
   type Item,
@@ -92,31 +90,44 @@ export function lineageBlock(lineageId: string): string {
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {
   const c = repo.getCharacter(who.id)!;
   const l = getLineage(c.lineages[0]);
-  const caps = capsOf(c);
+  const s = repo.progress.snapshot(c.discordId)!;
   const focus = Math.max(0, FOCUS_MATCHES_PER_DAY - (c.daily.day === dayKey() ? c.daily.matches : 0));
+  const lv = levelFromXp(c.xpTotal);
+  const xpLine =
+    lv.need > 0
+      ? `${e("xp")} **Nível ${lv.level}** \`${bar(lv.into, lv.need)}\` ${num(lv.into)}/${num(lv.need)} · faltam ${num(lv.need - lv.into)}`
+      : `${e("xp")} **Nível ${lv.level} (máximo)** · ${e("trofeu-copa")} Prestígio **${lv.prestige.level}** \`${bar(lv.prestige.into, lv.prestige.need)}\` ${num(lv.prestige.into)}/${num(lv.prestige.need)}`;
   const head = [
     `## ${c.name}`,
     ...(c.profile ? [`${c.profile.age} anos · ${c.profile.sex === "feminino" ? "Feminino" : "Masculino"} · 🖼️ ${c.profile.appearance.character} (*${c.profile.appearance.work}*)`] : []),
-    `${l ? rar(l.rarity) : ""} · **${l?.name ?? "?"}** · ${c.position === "goleiro" ? "Goleiro" : "Linha"} · ${AREA_LABEL[c.area]}`,
-    `${e("xp")} **Nível ${c.level}** \`${bar(c.xp, xpToNext(c.level))}\` ${c.xp}/${xpToNext(c.level)}`,
+    `${l ? rar(l.rarity) : ""} · **${l?.name ?? "?"}** · ${c.position === "goleiro" ? "Goleiro" : "Linha"} · ${c.team ?? "Sem time"}`,
+    xpLine,
+    `-# XP acumulado: ${num(lv.xpTotal)}${lv.prestige.xp && lv.need > 0 ? ` · prestígio ${lv.prestige.level}` : ""}`,
     `${e("moeda-jogo")} **${num(c.coins)}**  ·  ${e("bau")} Foco ${focus}/${FOCUS_MATCHES_PER_DAY}${c.streak ? `  ·  ${e("trofeu-regional")} ${c.streak} seguidas` : ""}`,
   ].join("\n");
+  const br = s.attrs.byAttr;
   const attrs = attrsOf(c)
-    .map((k) => `${e(ATTR_ICON[k])} ${ATTR_LABEL[k]} **${c.attrs[k]}**/${caps[k]}`)
+    .map((k) => `${e(ATTR_ICON[k])} ${ATTR_LABEL[k]} **${br[k].effective}**/${br[k].cap}${br[k].trained ? ` · +${br[k].trained} treino` : ""}${br[k].stored ? ` · ${br[k].stored} guardado` : ""}`)
     .join("\n");
-  const lins = c.lineages
-    .map((lid, i) => {
+  const pts = `-# ${s.attrs.free} livre(s) · ${s.attrs.spent} distribuído(s) · ${s.attrs.trained} treinado(s)${s.attrs.stored ? ` · ${s.attrs.stored} guardado(s) acima do teto` : ""}`;
+  const lins = s.lineages
+    .map(({ id: lid, slot, mastery: m }) => {
       const x = getLineage(lid);
-      return x ? `${e(`raridade-${x.rarity}`)} **${x.name}**${i === 0 ? " · principal" : ` · +1 ${ATTR_LABEL[x.specialty]}`}` : "";
+      const mtxt = m.need ? `maestria **${m.level}** \`${bar(m.into, m.need, 8)}\` ${num(m.into)}/${num(m.need)}` : `maestria **${m.level}** (máx.)`;
+      return x ? `${e(`raridade-${x.rarity}`)} **${x.name}**${slot === 0 ? " · principal" : ` · +1 ${ATTR_LABEL[x.specialty]}`}\n-# ${mtxt}` : "";
     })
     .join("\n");
-  const techs = c.loadout.map((t) => `${getTechnique(t)?.kind === "despertar" ? e("despertar") : "▸"} ${getTechnique(t)?.name ?? t}`).join("\n") || "—";
+  const t = s.training;
+  const trainTxt = t?.cycle
+    ? `${e(ATTR_ICON[t.cycle.attr])} Foco **${ATTR_LABEL[t.cycle.attr]}** · \`${bar(t.sessionDays.length, TRAINING_CYCLE.sessions, 6)}\` ${t.sessionDays.length}/${TRAINING_CYCLE.sessions} sessões${t.cycle.status === "pending" ? " · **ponto pendente**" : t.daysLeft ? ` · ciclo libera em ${t.daysLeft} dia(s)` : ""}\n-# Pontos de treino: ${t.trainedTotal}/${t.limit}`
+    : `-# Sem foco de treino (use **/treino**) · pontos de treino ${t?.trainedTotal ?? 0}/${t?.limit ?? 0}`;
+  const techs = c.loadout.map((tid) => `${getTechnique(tid)?.kind === "despertar" ? e("despertar") : "▸"} ${getTechnique(tid)?.name ?? tid}`).join("\n") || "—";
   const gear = repo.equippedItems(c.discordId);
   const gearTxt = (Object.keys(SLOTS) as GearSlot[])
-    .filter((s) => !SLOTS[s].keeperOnly || c.position === "goleiro")
-    .map((s) => {
-      const it = gear.find((i) => i.slot === s);
-      return it ? `${e(slotIcon(s))} ${itemName(it)}${it.unique ? ` ${e("despertar")}` : ""}` : `${e(slotIcon(s))} -# vazio`;
+    .filter((sl) => !SLOTS[sl].keeperOnly || c.position === "goleiro")
+    .map((sl) => {
+      const it = gear.find((i) => i.slot === sl);
+      return it ? `${e(slotIcon(sl))} ${itemName(it)}${it.unique ? ` ${e("despertar")}` : ""}` : `${e(slotIcon(sl))} -# vazio`;
     })
     .join("\n");
   const last = repo
@@ -126,9 +137,9 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
   const parts: Part[] = [
     section(head, who.avatar ?? emojiUrl(`raridade-${l?.rarity ?? "comum"}`)),
     sep(),
-    text(`### Atributos${c.freePoints ? ` · ${c.freePoints} livre(s)` : ""}\n${attrs}`),
+    text(`### Atributos\n${attrs}\n${pts}`),
     sep(),
-    text(`### Linhagens\n${lins}\n### Técnicas montadas\n${techs}`),
+    text(`### Linhagens\n${lins}\n### Treinamento\n${trainTxt}\n### Técnicas montadas\n${techs}`),
     sep(),
     text(`### Equipamento\n${gearTxt}${Object.keys(c.materials).length ? `\n-# ${mats(c.materials)}` : ""}`),
   ];
@@ -140,6 +151,7 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
         btn(id("mochila", c.discordId, "ver"), "Mochila", { icon: "bau" }),
         btn(id("lin", c.discordId, "ver"), "Linhagens", { icon: `raridade-${l?.rarity ?? "comum"}` }),
         btn(id("missoes", c.discordId, "ver"), "Missões", { icon: "missao" }),
+        btn(id("treino", c.discordId, "ver"), "Treino", { icon: "treino" }),
       ),
     );
   return parts;
@@ -150,11 +162,11 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
 export function attributes(c: CharacterRow, amount: number, msg = ""): Part[] {
   const caps = capsOf(c);
   const keys = attrsOf(c);
-  const lines = keys.map((k) => `${e(ATTR_ICON[k])} **${ATTR_LABEL[k]}** ${c.attrs[k]}/${caps[k]} \`${bar(c.attrs[k], 20, 10)}\``).join("\n");
+  const lines = keys.map((k) => `${e(ATTR_ICON[k])} **${ATTR_LABEL[k]}** ${c.attrs[k]}/${caps[k]} \`${bar(c.attrs[k], 20, 10)}\`${c.trained[k] ? ` · +${c.trained[k]} treino` : ""}`).join("\n");
   const cost = respecCost(c.level);
   const btns = keys.map((k) => btn(id("attr", c.discordId, "add", k, amount), `+${amount} ${ATTR_LABEL[k].slice(0, 3)}`, { icon: ATTR_ICON[k], disabled: !c.freePoints || c.attrs[k] >= caps[k], style: ButtonStyle.Primary }));
   return [
-    section(`## ${e("treino")} Atributos\n**${c.freePoints}** ponto(s) livre(s) · tetos pela linhagem principal\n${c.autoAttrs ? `${e("check-in")} Distribuição automática **ligada**` : "Distribuição **na mão**"}`, emojiUrl("treino")),
+    section(`## ${e("treino")} Atributos\n**${c.freePoints}** ponto(s) livre(s) · tetos pela linhagem principal\n-# Redistribuir e trocar de linhagem não mexem nos pontos de treino.\n${c.autoAttrs ? `${e("check-in")} Distribuição automática **ligada**` : "Distribuição **na mão**"}`, emojiUrl("treino")),
     sep(),
     text(lines),
     ...(msg ? [text(`-# ${msg}`)] : []),
@@ -310,30 +322,6 @@ export function itemDetail(repo: Repo, c: CharacterRow, it: Item, msg = "", conf
       btn(id("mochila", c.discordId, "ver"), "Voltar", {}),
     ),
   );
-  return parts;
-}
-
-// ---------- missões ----------
-
-export function missions(c: CharacterRow, msg = ""): Part[] {
-  const list = dailyMissions(c.missions.day, c.discordId, c.position);
-  const parts: Part[] = [
-    section(`## ${e("missao")} Missões de hoje\nRenovam à meia-noite (horário de Brasília).`, emojiUrl("missao")),
-    sep(),
-    c.missions.checkin
-      ? text(`${e("check-in")} **Check-in** feito hoje.`)
-      : sectionBtn(`${e("check-in")} **Check-in diário** · ${e("moeda-jogo")} ${CHECKIN_REWARD.coins} ${mats(CHECKIN_REWARD.materials)}`, btn(id("missoes", c.discordId, "checkin"), "Fazer check-in", { style: ButtonStyle.Success })),
-    sep(),
-  ];
-  for (const m of list) {
-    const have = Math.min(m.goal, c.missions.stats[m.stat] ?? 0);
-    const done = have >= m.goal;
-    const claimed = c.missions.claimed.includes(m.id);
-    const reward = `${e("moeda-jogo")} ${m.coins}${m.materials ? `  ${mats(m.materials)}` : ""}`;
-    const md = `**${m.label}**\n\`${bar(have, m.goal, 10)}\` ${have}/${m.goal} · ${reward}`;
-    parts.push(sectionBtn(md, btn(id("missoes", c.discordId, "resgatar", m.id), claimed ? "Resgatada" : done ? "Resgatar" : "Em andamento", { style: claimed ? ButtonStyle.Secondary : done ? ButtonStyle.Success : ButtonStyle.Secondary, disabled: claimed || !done })));
-  }
-  if (msg) parts.push(text(`-# ${msg}`));
   return parts;
 }
 

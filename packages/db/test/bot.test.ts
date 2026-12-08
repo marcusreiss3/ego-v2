@@ -1,4 +1,4 @@
-import { dailyMissions, getLineage, SPIN_COST, SPIN10_COST } from '@ego/content';
+import { dailyMissions, getLineage, SPIN_COST, SPIN10_COST, xpForLevel } from '@ego/content';
 import { describe, expect, it } from 'vitest';
 import { capsOf, dayKey, openDb, respecCost } from '../src/index';
 
@@ -62,7 +62,7 @@ describe('giro e linhagens', () => {
     for (let i = 0; i < 3; i++) db.spin('u', 10);
     const other = Object.keys(db.getCharacter('u')!.owned).find((id) => id !== 'isagi')!;
     expect(db.setLineage('u', 1, other).ok).toBe(false);
-    db.grantXp('u', 6000);
+    db.grantXp('u', xpForLevel(10));
     expect(db.getCharacter('u')!.level).toBeGreaterThanOrEqual(10);
     const r = db.setLineage('u', 1, other);
     expect(r.ok).toBe(true);
@@ -81,18 +81,11 @@ describe('giro e linhagens', () => {
 });
 
 describe('missões e check-in', () => {
-  it('missões do dia são fixas, contam progresso e pagam uma vez', () => {
-    const db = setup();
+  it('missões do dia são fixas (narrativa, treinamento e campo)', () => {
     const ms = dailyMissions(dayKey(), 'u', 'linha');
     expect(ms.length).toBe(3);
+    expect(ms.map((m) => m.category)).toEqual(['narrativa', 'treinamento', 'campo']);
     expect(dailyMissions(dayKey(), 'u', 'linha')).toEqual(ms);
-    const m = ms[0];
-    expect(db.claimMission('u', m.id).ok).toBe(false);
-    db.track('u', { [m.stat]: m.goal });
-    expect(db.claimMission('u', m.id).ok).toBe(true);
-    expect(db.claimMission('u', m.id).ok).toBe(false);
-    expect(db.getCharacter('u')!.coins).toBe(m.coins);
-    db.close();
   });
 
   it('check-in uma vez por dia', () => {

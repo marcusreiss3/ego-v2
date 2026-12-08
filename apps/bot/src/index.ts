@@ -10,7 +10,11 @@ import {
   ITEM_RARITIES,
   MATERIAL_LABEL,
   SLOTS,
+  ATTR_LABEL,
   getLineage,
+  getMission,
+  FIELD_DAILY_POOL,
+  FIELD_WEEKLY_POOL,
   itemName,
   rollItem,
   type AttrKey,
@@ -19,13 +23,16 @@ import {
   type MaterialId,
 } from "@ego/content";
 import { openDb, type Repo } from "@ego/db";
+import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsRows, missionsScreen, notificationCard, trainingScreen } from "./progress-screens";
 import {
   ApplicationCommandOptionType,
   ButtonBuilder,
   Client,
   Events,
   GatewayIntentBits,
+
   MessageFlags,
+  type Message,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type RESTPostAPIChatInputApplicationCommandsJSONBody,
@@ -40,7 +47,6 @@ import {
   id,
   itemDetail,
   lineages,
-  missions,
   profile,
   ranking,
   spinning,
@@ -67,7 +73,9 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "giro", description: "Gira uma linhagem nova" },
   { name: "linhagens", description: "Sua coleção de linhagens e os espaços" },
   { name: "mochila", description: "Equipamento: equipar, aprimorar, reforjar e desmontar" },
-  { name: "missoes", description: "Missões do dia e check-in" },
+  { name: "missoes", description: "Missões diárias, semanais e check-in" },
+  { name: "treino", description: "Treinamento especializado: foco de atributo e ciclo" },
+  { name: "build", description: "Espaços de build (o 2º libera no nível 40)" },
   {
     name: "ranking",
     description: "Ranking do servidor",
@@ -116,13 +124,103 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         type: ApplicationCommandOptionType.Subcommand,
         options: [userOpt(true), { name: "giros", description: "Também zera os giros iniciais de linhagem da ficha", type: ApplicationCommandOptionType.Boolean }],
       },
+      {
+        name: "canal",
+        description: "Canais de RP (XP automático), de treino e sem XP — vale canal, thread ou categoria",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          {
+            name: "acao",
+            description: "O que fazer",
+            type: ApplicationCommandOptionType.String,
+            required: true,
+            choices: [
+              { name: "Listar", value: "listar" },
+              { name: "Marcar como RP (XP automático)", value: "rp" },
+              { name: "Marcar como treino", value: "treino" },
+              { name: "Marcar como sem XP", value: "bloqueado" },
+              { name: "Remover configuração", value: "remover" },
+            ],
+          },
+          { name: "canal", description: "Canal, thread ou categoria", type: ApplicationCommandOptionType.Channel },
+        ],
+      },
+      {
+        name: "xp",
+        description: "Adiciona ou remove XP de personagem (com motivo, fica no histórico e na auditoria)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          userOpt(true),
+          { name: "quantidade", description: "XP (negativo remove)", type: ApplicationCommandOptionType.Integer, required: true },
+          { name: "motivo", description: "Motivo (obrigatório)", type: ApplicationCommandOptionType.String, required: true, max_length: 200 },
+        ],
+      },
+      {
+        name: "consultar",
+        description: "XP e histórico, missões, maestria, treinamento ou pagamentos (xp_ledger) de um jogador",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          userOpt(true),
+          {
+            name: "o_que",
+            description: "O que ver",
+            type: ApplicationCommandOptionType.String,
+            required: true,
+            choices: [
+              { name: "XP e histórico", value: "xp" },
+              { name: "Pagamentos de XP de personagem (xp_ledger)", value: "pagamentos" },
+              { name: "Pagamentos de maestria (xp_ledger)", value: "pagamentos_maestria" },
+              { name: "Missões", value: "missoes" },
+              { name: "Maestria por linhagem", value: "maestria" },
+              { name: "Treinamento especializado", value: "treino" },
+              { name: "Auditoria da staff", value: "auditoria" },
+            ],
+          },
+        ],
+      },
+      {
+        name: "missao",
+        description: "Ajusta o progresso ou reinicia uma missão do período atual (com auditoria)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          userOpt(true),
+          { name: "missao", description: "Id da missão (veja em /admin consultar o_que:Missões)", type: ApplicationCommandOptionType.String, required: true },
+          { name: "acao", description: "Ajustar ou reiniciar", type: ApplicationCommandOptionType.String, required: true, choices: [{ name: "Ajustar progresso", value: "ajustar" }, { name: "Reiniciar", value: "reiniciar" }] },
+          { name: "progresso", description: "Novo progresso (para ajustar)", type: ApplicationCommandOptionType.Integer },
+        ],
+      },
+      {
+        name: "missao-campo",
+        description: "Fixa o objetivo da missão de Campo (diária ou semanal) para os próximos períodos",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          { name: "periodo", description: "Diária ou semanal", type: ApplicationCommandOptionType.String, required: true, choices: [{ name: "Diária", value: "diaria" }, { name: "Semanal", value: "semanal" }] },
+          { name: "missao", description: "Id da missão (vazio = sorteio)", type: ApplicationCommandOptionType.String },
+        ],
+      },
+      {
+        name: "evento",
+        description: "Registra participação num evento oficial (conta para a missão Competitiva semanal)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [userOpt(true), { name: "evento", description: "Identificador do evento", type: ApplicationCommandOptionType.String, required: true, max_length: 60 }],
+      },
+      {
+        name: "trava-competitiva",
+        description: "Liga/desliga a trava de troca de build durante evento competitivo",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [{ name: "ligada", description: "Trava ligada?", type: ApplicationCommandOptionType.Boolean, required: true }],
+      },
     ],
   },
 ];
 
 // ---------- cliente ----------
 
-const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+// GuildMessages + MessageContent: RP automático lê as mensagens dos canais configurados (MessageContent precisa
+// estar ligado no Developer Portal → Bot → Privileged Gateway Intents)
+/** EGO_RP=0 desliga o RP automático (o bot conecta só com o intent Guilds). */
+const RP_ON = process.env.EGO_RP !== "0";
+const client = new Client({ intents: RP_ON ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [GatewayIntentBits.Guilds] });
 const ficha = setupFicha(repo, client);
 
 client.once(Events.ClientReady, async (c) => {
@@ -134,6 +232,7 @@ client.once(Events.ClientReady, async (c) => {
   }
   console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${DB_FILE} · fichas em #${FICHA_CFG.channel}`);
   startAnnouncements();
+  startNotifications();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
 });
 
@@ -204,7 +303,17 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "missoes": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(OK, missions(c)), { ephemeral: true }));
+      return i.reply(view(card(OK, missionsScreen(repo, c)), { ephemeral: true, rows: missionsRows(repo, c) }));
+    }
+    case "treino": {
+      const c = needChar(i);
+      if (!c) return;
+      return i.reply(view(card(BRAND, trainingScreen(repo, c)), { ephemeral: true }));
+    }
+    case "build": {
+      const c = needChar(i);
+      if (!c) return;
+      return i.reply(view(card(BRAND, buildsScreen(repo, c)), { ephemeral: true }));
     }
     case "ranking": {
       const kind = (i.options.getString("tipo") ?? "nivel") as RankKind;
@@ -226,6 +335,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "resetar": {
       if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
       const u = i.options.getUser("usuario") ?? i.user;
+      repo.progress.audit(i.user.id, "resetar", u.id, { manterGiros: !!i.options.getBoolean("manter_giros") });
       return doReset(i, u, !i.options.getBoolean("manter_giros"));
     }
     case "admin":
@@ -246,19 +356,53 @@ async function doReset(i: ChatInputCommandInteraction, u: { id: string; username
 
 async function onAdmin(i: ChatInputCommandInteraction) {
   const sub = i.options.getSubcommand();
+  const staff = i.user.id;
+  const audit = (action: string, target: string | null, data: unknown) => repo.progress.audit(staff, action, target, data);
   if (sub === "anuncios") {
     const ch = i.options.getChannel("canal", true);
     repo.setSetting("announce_channel", ch.id);
     repo.setSetting("announce_last", String(repo.lastDropId()));
+    audit("anuncios", ch.id, {});
     return i.reply(notice(`${e("check-in")} Drops raros (épico e lendário) e giros lendários/míticos serão anunciados em <#${ch.id}>.`, OK));
   }
+  if (sub === "canal") {
+    const acao = i.options.getString("acao", true);
+    const ch = i.options.getChannel("canal");
+    if (acao !== "listar") {
+      if (!ch) return i.reply(notice("Escolha o canal (ou categoria)."));
+      repo.progress.adminChannel(staff, ch.id, acao === "remover" ? null : (acao as "rp" | "treino" | "bloqueado"));
+    }
+    const list = repo.progress.rp.channels();
+    const by = (k: string) => list.filter((x) => x.kind === k).map((x) => `<#${x.channelId}>`).join(" ") || "—";
+    const head = acao === "listar" ? "" : `${e("check-in")} <#${ch!.id}> ${acao === "remover" ? "sem configuração" : `marcado como **${acao === "rp" ? "RP" : acao === "treino" ? "treino" : "sem XP"}**`}.\n`;
+    return i.reply(notice(`${head}**RP (XP automático):** ${by("rp")}\n**Treino:** ${by("treino")}\n**Sem XP:** ${by("bloqueado")}\n-# Categoria vale para os canais e threads dentro dela. Prioridade: sem XP > treino > RP. Canais de treino nunca dão XP de RP.`, OK));
+  }
+  if (sub === "missao-campo") {
+    const periodo = i.options.getString("periodo", true);
+    const mid = i.options.getString("missao")?.trim() || "";
+    const pool = periodo === "diaria" ? FIELD_DAILY_POOL : FIELD_WEEKLY_POOL;
+    if (mid && !pool.some((m) => m.id === mid)) return i.reply(notice(`Missão de campo inválida. Opções: ${pool.map((m) => `\`${m.id}\``).join(", ")}`));
+    repo.setSetting(periodo === "diaria" ? "missoes.campo_diaria" : "missoes.campo_semanal", mid);
+    audit("missao-campo", null, { periodo, missao: mid || null });
+    return i.reply(notice(`${e("missao")} Campo ${periodo === "diaria" ? "diária" : "semanal"}: ${mid ? `**${getMission(mid)!.desc}**` : "sorteio por jogador"} (vale a partir do próximo período de cada jogador).`, OK));
+  }
+  if (sub === "trava-competitiva") {
+    const on = i.options.getBoolean("ligada", true);
+    repo.setSetting("competitive_lock", on ? "1" : "0");
+    audit("trava-competitiva", null, { on });
+    return i.reply(notice(`${e("trofeu-copa")} Troca de build ${on ? "**bloqueada** (evento competitivo)" : "liberada"}.`, OK));
+  }
   const u = i.options.getUser("usuario", true);
-  if (sub === "resetar") return doReset(i, u, i.options.getBoolean("giros") ?? false);
+  if (sub === "resetar") {
+    audit("resetar", u.id, { giros: i.options.getBoolean("giros") ?? false });
+    return doReset(i, u, i.options.getBoolean("giros") ?? false);
+  }
   const c = repo.getCharacter(u.id);
   if (!c) return i.reply(notice("Esse jogador não tem ficha."));
   if (sub === "area") {
     const area = i.options.getString("area", true) as (typeof AREAS)[number];
     repo.setArea(u.id, area);
+    audit("area", u.id, { area });
     return i.reply(notice(`${e("trofeu-regional")} **${u.username}** agora está em **${AREA_LABEL[area]}**.`, OK));
   }
   if (sub === "dar") {
@@ -270,9 +414,64 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     const rarity = (i.options.getString("raridade") ?? "comum") as ItemRarity;
     const item = slot ? rollItem(Math.random, slot, rarity) : null;
     repo.grant(u.id, { coins, materials: mat ? { [mat]: qty } : {}, items: item ? [item] : [] }, `admin ${i.user.username}`);
-    if (xp) repo.grantXp(u.id, xp);
+    if (xp) repo.progress.adminXp(staff, u.id, xp, "/admin dar");
+    audit("dar", u.id, { coins, xp, material: mat, qty, item: item ? { slot: item.slot, rarity: item.rarity } : null });
     const got = [coins ? `${e("moeda-jogo")} ${coins}` : "", xp ? `${e("xp")} ${xp} XP` : "", mat ? `${qty}× ${MATERIAL_LABEL[mat]}` : "", item ? itemName(item) : ""].filter(Boolean).join(" · ");
     return i.reply(notice(`Dado para **${u.username}**: ${got || "nada"}`, OK));
+  }
+  if (sub === "xp") {
+    const qty = i.options.getInteger("quantidade", true);
+    const motivo = i.options.getString("motivo", true).trim();
+    if (!motivo) return i.reply(notice("Informe o motivo."));
+    const r = repo.progress.adminXp(staff, u.id, qty, motivo);
+    return i.reply(notice(`${e("xp")} **${u.username}**: ${r.delta >= 0 ? "+" : ""}${r.delta} XP (${motivo}) · nível ${r.before.level} → **${r.after.level}** · total ${r.after.xpTotal}`, OK));
+  }
+  if (sub === "consultar") {
+    const what = i.options.getString("o_que", true);
+    const screen =
+      what === "xp"
+        ? adminXpScreen(repo, c)
+        : what === "pagamentos"
+          ? adminXpScreen(repo, c, "char")
+          : what === "pagamentos_maestria"
+            ? adminXpScreen(repo, c, "mastery")
+            : what === "missoes"
+              ? adminMissionsScreen(repo, c)
+              : what === "maestria"
+                ? adminMasteryScreen(repo, c)
+                : what === "treino"
+                  ? adminTrainingScreen(repo, c)
+                  : [
+                      text(
+                        `## Auditoria · ${c.name}\n${
+                          repo.progress
+                            .auditLog(15, u.id)
+                            .map((a) => `\`${new Date(a.createdAt).toISOString().slice(5, 16).replace("T", " ")}\` <@${a.staffId}> **${a.action}** ${a.data}`)
+                            .join("\n")
+                            .slice(0, 3800) || "nada"
+                        }`,
+                      ),
+                    ];
+    return i.reply({ ...view(card(BRAND, screen), { ephemeral: true }), allowedMentions: { parse: [] } });
+  }
+  if (sub === "missao") {
+    const mid = i.options.getString("missao", true).trim();
+    const acao = i.options.getString("acao", true);
+    if (acao === "ajustar") {
+      const p = i.options.getInteger("progresso");
+      if (p === null) return i.reply(notice("Informe o progresso."));
+      const r = repo.progress.adminMissionAdjust(staff, u.id, mid, p);
+      if (!r.ok) return i.reply(notice(r.error));
+      return i.reply(notice(`${e("missao")} \`${mid}\` de **${u.username}**: ${r.row.progress}/${r.row.goal}${r.completed.length ? ` · concluída(s): ${r.completed.map((m) => m.missionId).join(", ")}` : ""}`, OK));
+    }
+    const r = repo.progress.adminMissionReset(staff, u.id, mid);
+    if (!r.ok) return i.reply(notice(r.error));
+    return i.reply(notice(`${e("missao")} \`${mid}\` de **${u.username}** reiniciada.${r.wasPaid ? " A recompensa já tinha sido paga e não será paga de novo." : ""}`, OK));
+  }
+  if (sub === "evento") {
+    const ev = i.options.getString("evento", true).trim();
+    const done = repo.progress.recordOfficialEvent(u.id, ev, staff);
+    return i.reply(notice(`${e("trofeu-copa")} Participação de **${u.username}** no evento \`${ev}\` registrada.${done.length ? ` Concluiu: ${done.map((m) => m.def.name).join(", ")}.` : ""}`, OK));
   }
 }
 
@@ -380,11 +579,39 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       if (action === "checkin") {
         const r = repo.checkin(uid);
         msg = r.ok ? "Check-in feito!" : r.error;
-      } else if (action === "resgatar") {
-        const r = repo.claimMission(uid, args[0]);
-        msg = r.ok ? "Recompensa resgatada!" : r.error;
       }
-      return reply(i, card(OK, missions(repo.getCharacter(uid)!, msg)));
+      // missões concluem e pagam sozinhas (sem botão de resgate): aqui só mostra o estado do banco
+      const tab = args[0] === "semanal" ? "semanal" : "diaria";
+      const fresh = repo.getCharacter(uid)!;
+      return reply(i, card(OK, missionsScreen(repo, fresh, msg, tab)), missionsRows(repo, fresh, tab));
+    }
+
+    case "treino": {
+      let msg = "";
+      let confirm: AttrKey | undefined;
+      const attr = (action === "escolher" && i.isStringSelectMenu() ? i.values[0] : args[0]) as AttrKey;
+      if (action === "escolher" || action === "foco") {
+        const cur = repo.progress.training.view(uid)?.cycle;
+        // trocar um foco em andamento pede confirmação (descarta as sessões)
+        if (cur && cur.status === "active" && cur.attr !== attr && cur.sessions > 0 && args[1] !== "1") confirm = attr;
+        else {
+          const r = repo.progress.chooseFocus(uid, attr);
+          msg = r.ok ? `Foco em ${ATTR_LABEL[attr]}: ciclo iniciado${r.abandoned ? ` (ciclo de ${ATTR_LABEL[r.abandoned.attr]} encerrado sem ponto)` : ""}` : r.error;
+        }
+      }
+      return reply(i, card(BRAND, trainingScreen(repo, repo.getCharacter(uid)!, { msg, confirm })));
+    }
+
+    case "build": {
+      let msg = "";
+      if (action === "salvar") {
+        const r = repo.progress.builds.save(uid, Number(args[0]));
+        msg = r.ok ? `Configuração atual salva na Build ${Number(args[0]) + 1}` : r.error;
+      } else if (action === "trocar") {
+        const r = repo.progress.builds.swap(uid, Number(args[0]));
+        msg = r.ok ? `Agora usando a Build ${Number(args[0]) + 1}` : r.error;
+      }
+      return reply(i, card(BRAND, buildsScreen(repo, repo.getCharacter(uid)!, msg)));
     }
 
     case "ranking":
@@ -393,8 +620,61 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
 }
 
 /** Painel privado: atualiza no lugar; vindo de mensagem pública, abre um painel só para quem clicou. */
-function reply(i: ButtonInteraction | StringSelectMenuInteraction, panel: ReturnType<typeof card>) {
-  return i.message.flags.has(MessageFlags.Ephemeral) ? i.update(edit(panel)) : i.reply(view(panel, { ephemeral: true }));
+function reply(i: ButtonInteraction | StringSelectMenuInteraction, panel: ReturnType<typeof card>, rows: ReturnType<typeof row>[] = []) {
+  return i.message.flags.has(MessageFlags.Ephemeral) ? i.update(edit(panel, rows)) : i.reply(view(panel, { ephemeral: true, rows }));
+}
+
+// ---------- RP automático ----------
+
+/** Canal pai (thread → canal) e categoria, do mais próximo ao mais distante. */
+function parentsOf(m: Message): string[] {
+  const out: string[] = [];
+  const ch = m.channel;
+  if (!("parentId" in ch) || !ch.parentId) return out;
+  out.push(ch.parentId);
+  if (ch.isThread() && ch.parent?.parentId) out.push(ch.parent.parentId);
+  return out;
+}
+
+client.on(Events.MessageCreate, (m) => {
+  if (!RP_ON) return;
+  // bots, webhooks, mensagens de sistema e DMs não contam
+  if (m.author.bot || m.webhookId || m.system || !m.inGuild()) return;
+  try {
+    repo.progress.rp.onMessage({
+      messageId: m.id,
+      authorId: m.author.id,
+      channelId: m.channelId,
+      parents: parentsOf(m),
+      content: m.content,
+      createdAt: m.createdTimestamp,
+    });
+  } catch (err) {
+    console.error("RP:", err);
+  }
+});
+
+// ---------- avisos (missão concluída, nível, maestria, treino) ----------
+
+function startNotifications() {
+  let busy = false;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      for (const n of repo.progress.pendingNotifications(20)) {
+        // marca antes de enviar: DM fechada não fica tentando para sempre (o histórico fica no banco)
+        repo.progress.markDelivered(n.id);
+        const parts = notificationCard(n.kind, JSON.parse(n.data));
+        if (!parts) continue;
+        const user = await client.users.fetch(n.discordId).catch(() => null);
+        if (user) await user.send(edit(card(OK, parts))).catch(() => {});
+      }
+    } finally {
+      busy = false;
+    }
+  };
+  setInterval(() => void tick().catch((err) => console.error("avisos:", err)), 10_000);
 }
 
 // ---------- anúncios de drop raro ----------
@@ -427,4 +707,10 @@ function startAnnouncements() {
 }
 
 void BAD;
-await client.login(TOKEN);
+await client.login(TOKEN).catch((err) => {
+  if (RP_ON && /disallowed intents/i.test(String(err?.message ?? err))) {
+    console.error("O Discord recusou o intent MESSAGE CONTENT. Ligue em Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent, ou rode com EGO_RP=0 para desligar o RP automático.");
+    process.exit(1);
+  }
+  throw err;
+});

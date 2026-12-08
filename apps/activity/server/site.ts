@@ -2,7 +2,7 @@
 // atributos, árvore, montagem, linhagens e mochila. A página fica em client/site/ (servida pelo Vite).
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { activeSlotsAt, AWAKENING_LEVEL, techPointsAt, techPointsFree, treeResetCost, xpToNext, type AttrKey, type GearSlot } from "@ego/content";
+import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type GearSlot } from "@ego/content";
 import { capsOf, lineageSlotsAt, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
 
 const COOKIE = "ego_session";
@@ -61,7 +61,10 @@ function state(repo: Repo, uid: string) {
     caps: capsOf(c),
     attrPoints: totalPoints(c),
     respecCost: respecCost(c.level),
-    xpNeed: xpToNext(c.level),
+    xpNeed: levelFromXp(c.xpTotal).need,
+    // progressão completa (nível/prestígio, atributos distribuídos/treinados/guardados, maestria, treino, missões,
+    // builds, histórico). Só leitura: o servidor calcula tudo, o site nunca muda XP/maestria/pontos sozinho.
+    progression: repo.progress.snapshot(uid),
     techPoints: { total: techPointsAt(c.level), free: techPointsFree(c) },
     treeResetCost: treeResetCost(c.level),
     slots: { lineages: lineageSlotsAt(c.level), actives: activeSlotsAt(c.level), awakening: c.level >= AWAKENING_LEVEL },
@@ -101,6 +104,13 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true } | { ok
       return repo.upgrade(uid, s(a.item));
     case "reforge":
       return repo.reforge(uid, s(a.item), Number(a.index));
+    case "trainingFocus":
+      if (!ATTRS.includes(a.attr)) return { ok: false, error: "Atributo inválido" };
+      return repo.progress.chooseFocus(uid, a.attr);
+    case "buildSave":
+      return repo.progress.builds.save(uid, Number(a.slot));
+    case "buildSwap":
+      return repo.progress.builds.swap(uid, Number(a.slot));
     case "dismantle":
       return repo.dismantle(uid, s(a.item));
     default:
@@ -156,6 +166,12 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
   }
   if (path === "/api/site/state" && req.method === "GET") {
     json(res, 200, { user: uid, ...state(repo, uid) });
+    return true;
+  }
+  // progressão (só leitura): nível, XP, prestígio, maestria, treino, missões, builds e histórico do xp_ledger
+  if (path === "/api/site/progressao" && req.method === "GET") {
+    const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limite")) || 30));
+    json(res, 200, { user: uid, progression: repo.progress.snapshot(uid), history: repo.progress.xp.history(uid, { limit }) });
     return true;
   }
   if (path === "/api/site/action" && req.method === "POST") {
