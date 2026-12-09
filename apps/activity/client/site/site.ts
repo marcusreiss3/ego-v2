@@ -1,4 +1,4 @@
-// Portal do EGO (fase 10): perfil e atributos, árvore de habilidades, montagem, linhagens e mochila.
+// Portal do EGO (fase 10): perfil (visão geral e missões), árvore de habilidades, montagem, linhagens, mochila e Shards.
 // Toda mudança vai para /api/site/action e o servidor valida de novo; aqui só mostra.
 
 import {
@@ -6,6 +6,7 @@ import {
   ATTR_LABEL,
   MATERIAL_LABEL,
   MAX_PLUS,
+  RP_CONFIG,
   SLOTS,
   UNIQUE_INFO,
   buyProblem,
@@ -25,6 +26,7 @@ import {
   type Item,
   type LineageDef,
   type MaterialId,
+  type MissionDef,
   type TechDef,
   type TechLevel,
   type TreeNode,
@@ -63,7 +65,17 @@ type State = {
   treeResetCost: number;
   slots: { lineages: number; actives: number; awakening: boolean };
   items: Item[];
-  matches: { id: number; mode: string; team: string; winner: string }[];
+  matches: { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
+  shards: { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
+  ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean } | null;
+  progression: Progression | null;
+};
+type MissionRow = { missionId: string; goal: number; progress: number; xp: number; coins: number; materials: Partial<Record<MaterialId, number>>; completedAt: number | null; def: MissionDef };
+type MissionPeriodView = { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
+type Progression = {
+  attrs: { spent: number; byAttr: Record<AttrKey, { spent: number; trained: number; stored: number; effective: number; cap: number }> };
+  missions: { daily: MissionPeriodView; weekly: MissionPeriodView };
+  rpGoal: { day: string; xp: number; blocks: number; goal: number; completed: boolean; maxXp: number };
 };
 
 const $ = (s: string) => document.querySelector(s) as HTMLElement;
@@ -73,7 +85,12 @@ const ATTR_ICON: Record<AttrKey, string> = { finalizacao: "acao-chute", passe: "
 const RVAR = (r: string) => `--rar: var(--${r})`;
 
 let S: State | null = null;
-let tab = (location.hash.slice(1) || "perfil") as "perfil" | "arvore" | "montagem" | "linhagens" | "mochila";
+type Tab = "perfil" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards";
+const initialHash = location.hash.slice(1) || "perfil";
+let tab: Tab = (initialHash === "missoes" ? "perfil" : initialHash) as Tab;
+let profSub: "geral" | "missoes" = initialHash === "missoes" ? "missoes" : "geral";
+let flowOpen = false;
+let photoFailed = false;
 let treeLin: string | null = null;
 let selNode: string | null = null;
 let selItem: string | null = null;
@@ -83,18 +100,38 @@ let attrStep = 1;
 
 // ---------- servidor ----------
 
+/** Campos novos podem faltar se o servidor ainda roda uma versão antiga: completa com o padrão. */
+function normalize(st: State): State {
+  st.shards ??= { balance: 0, history: [] };
+  st.ficha ??= null;
+  st.progression ??= null;
+  st.matches ??= [];
+  st.items ??= [];
+  return st;
+}
+
+function fatal(msg: string) {
+  $("#app").innerHTML = `<div class="login card">${icon("area-trancada", "ico xl")}<h2 style="justify-content:center">Não deu para abrir o portal</h2><p class="muted">${esc(msg)}</p><button class="btn primary" style="justify-self:center" onclick="location.reload()">Tentar de novo</button></div>`;
+}
+
 async function load() {
-  const r = await fetch("/api/site/state", { cache: "no-store" });
-  if (r.status === 401) return loginScreen();
-  S = (await r.json()) as State;
-  render();
+  try {
+    const r = await fetch("/api/site/state", { cache: "no-store" });
+    if (r.status === 401) return loginScreen();
+    if (!r.ok) return fatal(`O servidor respondeu com erro (${r.status}).`);
+    S = normalize((await r.json()) as State);
+    render();
+  } catch (e) {
+    console.error(e);
+    fatal("Erro ao carregar seus dados. Recarregue a página; se continuar, reinicie o servidor da Activity.");
+  }
 }
 
 async function act(body: Record<string, unknown>, okMsg?: string) {
   const r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify(body) });
   if (r.status === 401) return loginScreen();
   const j = await r.json();
-  if (j.state) S = j.state;
+  if (j.state) S = normalize(j.state);
   if (!j.ok) toast(j.error ?? "Não deu", "bad");
   else if (body.type === "upgrade") toast(j.success ? "Aprimorado!" : `Falhou (${Math.round((j.chance ?? 0) * 100)}%) — a garantia subiu`, j.success ? "good" : "bad");
   else if (okMsg) toast(okMsg, "good");
@@ -170,18 +207,29 @@ function techRules(t: TechDef, lvl?: TechLevel): string[] {
 
 // ---------- cabeçalho ----------
 
-const TABS: [typeof tab, string, string][] = [
+const TABS: [Tab, string, string][] = [
   ["perfil", "Perfil", "xp"],
   ["arvore", "Árvore", "despertar"],
   ["montagem", "Montagem", "check-in"],
   ["linhagens", "Linhagens", "carta-virada"],
   ["mochila", "Mochila", "bau"],
+  ["shards", "Shards", "moeda-premium"],
 ];
 
+const photoUrl = () => (S?.ficha?.hasImage && !photoFailed ? `/api/site/foto?v=${S.ficha.id}` : null);
+
 function header(c: Char) {
-  $("#nav").innerHTML = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""}">${icon(ic, "ico sm")}${l}</button>`).join("");
+  $("#nav").innerHTML = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""} ${k === "shards" ? "prem" : ""}">${icon(ic, "ico sm")}${l}</button>`).join("");
   const l = getLineage(c.lineages[0]);
-  $("#me").innerHTML = `${l ? icon(rarityIcon(l.rarity), "ico sm") : ""}<b>${esc(c.name)}</b><span class="chip hide-sm">${icon("xp", "ico xs")}Nv ${c.level}</span><span class="chip">${icon("moeda-jogo", "ico xs")}${num(c.coins)}</span><button class="ghost" data-act="sair">Sair</button>`;
+  const ph = photoUrl();
+  $("#me").innerHTML = `
+    <div class="me-id" style="${l ? RVAR(l.rarity) : ""}">
+      <span class="me-av">${ph ? `<img src="${ph}" alt="" data-photo>` : l ? icon(rarityIcon(l.rarity), "ico sm") : ""}</span>
+      <div><b>${esc(c.name)}</b><small>Nível ${c.level}${l ? ` · ${l.name}` : ""}</small></div>
+    </div>
+    <span class="chip hide-sm" title="Moedas">${icon("moeda-jogo", "ico xs")}${num(c.coins)}</span>
+    <button class="chip prem" data-tab="shards" title="Shards">${icon("moeda-premium", "ico xs")}${num(S!.shards.balance)}</button>
+    <button class="ghost" data-act="sair">Sair</button>`;
 }
 
 // ---------- telas ----------
@@ -193,53 +241,292 @@ function render() {
   }
   header(S.char);
   const c = S.char;
-  const html = tab === "perfil" ? profile(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : bag(c);
-  $("#app").innerHTML = html;
+  const html = tab === "perfil" ? profile(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
+  $("#app").innerHTML = html + (flowOpen && tab === "perfil" ? flowModal() : "");
+  // foto quebrada (ficha sem imagem válida): cai para o desenho e não tenta de novo
+  document.querySelectorAll<HTMLImageElement>("img[data-photo]").forEach((img) =>
+    img.addEventListener("error", () => { if (!photoFailed) { photoFailed = true; render(); } }, { once: true }),
+  );
 }
 
+const MODE_LABEL = (m: string) => (/^\dv\d$/.test(m) ? m.replace("v", " × ") : m);
+const pct = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, Math.round((a / b) * 100))) : 0);
+
+function ago(ms: number): string {
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  if (s < 60) return "agora";
+  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
+  if (s < 86400) return `há ${Math.floor(s / 3600)} h`;
+  const d = Math.floor(s / 86400);
+  return d === 1 ? "ontem" : d < 30 ? `há ${d} dias` : new Date(ms).toLocaleDateString("pt-BR");
+}
+
+/** Silhueta para quando a ficha não tem imagem. */
+const SILHOUETTE = `<svg viewBox="0 0 100 120" fill="currentColor" aria-hidden="true"><circle cx="50" cy="34" r="20"/><path d="M12 118c0-24 17-42 38-42s38 18 38 42z"/></svg>`;
+
 function profile(c: Char) {
+  const p = S!.progression;
+  const daily = p?.missions.daily;
+  const weekly = p?.missions.weekly;
+  const misDone = (daily?.done ?? 0) + (weekly?.done ?? 0);
+  const misTotal = (daily?.missions.length ?? 0) + (weekly?.missions.length ?? 0);
+  return `
+  <div class="subtabs" role="tablist">
+    <button class="${profSub === "geral" ? "on" : ""}" data-sub="geral">${icon("xp", "ico xs")}Visão geral</button>
+    <button class="${profSub === "missoes" ? "on" : ""}" data-sub="missoes">${icon("missao", "ico xs")}Missões
+      ${misTotal ? `<span class="badge ${misDone >= misTotal ? "ok" : misDone ? "hot" : ""}">${misDone}/${misTotal}</span>` : ""}</button>
+  </div>
+  ${profSub === "missoes" ? missionsView(c) : overview(c)}`;
+}
+
+function overview(c: Char) {
   const s = S!;
   const l = getLineage(c.lineages[0])!;
-  const keys: AttrKey[] = c.position === "goleiro" ? ["reflexo", "passe", "drible", "velocidade", "defesa", "fisico"] : ["finalizacao", "passe", "drible", "velocidade", "defesa", "fisico"];
-  const res = s.matches.map((m) => (m.winner === "draw" ? `<span class="m d">E</span>` : m.winner === m.team ? `<span class="m w">V</span>` : `<span class="m l">D</span>`)).join("");
-  return `
-  <div class="grid2">
-    <div class="card" style="${RVAR(l.rarity)}">
-      <div class="hero">
-        <div class="avatar">${icon(rarityIcon(l.rarity), "ico lg")}</div>
-        <div><h1>${esc(c.name)}</h1><div class="muted">${l.name} · ${RARITY_LABEL[l.rarity]} · ${c.position === "goleiro" ? "Goleiro" : "Linha"}</div></div>
+  const p = s.progression;
+  const pos = c.position === "goleiro" ? "Goleiro" : "Linha";
+  const xpP = s.xpNeed ? pct(c.xp, s.xpNeed) : 100;
+  const f = s.ficha;
+  const ph = photoUrl();
+  const daily = p?.missions.daily;
+  const rp = p?.rpGoal;
+
+  const ident = `
+    <div class="card p-id ident" style="${RVAR(l.rarity)}">
+      <h1>${esc(c.name)}</h1>
+      <div class="sub">
+        <span class="tag rar">${icon(rarityIcon(l.rarity), "ico xs")}${l.name} · ${RARITY_LABEL[l.rarity]}</span>
+        <span class="tag">${pos}</span>
+        ${f ? `<span class="tag">${f.age} anos</span>` : ""}
       </div>
-      <div class="row" style="margin-top:14px"><b>Nível ${c.level}</b><span class="spacer"></span><span class="muted">${s.xpNeed ? `${c.xp}/${s.xpNeed} XP` : "nível máximo"}</span></div>
-      <div class="xpbar"><div style="width:${s.xpNeed ? Math.round((c.xp / s.xpNeed) * 100) : 100}%"></div></div>
+      ${f ? `<div class="look">Aparência: <b>${esc(f.appearance.character)}</b> · ${esc(f.appearance.work)}</div>` : ""}
+
+      <div class="lvl">
+        <div class="lvl-top">
+          <div class="lvl-badge"><div><small>NÍVEL</small><b>${c.level}</b></div></div>
+          <div class="lvl-txt">
+            <div class="row"><b>${s.xpNeed ? `Rumo ao nível ${c.level + 1}` : "Nível máximo"}</b><span class="spacer"></span><span class="xpnum">${s.xpNeed ? `${num(c.xp)}/${num(s.xpNeed)} XP` : ""}</span></div>
+            <div class="xpbar ${s.xpNeed ? "" : "max"}" title="${xpP}%"><div style="width:${xpP}%"></div></div>
+          </div>
+        </div>
+        <div class="lvl-foot"><span>${s.xpNeed ? `${xpP}% concluído` : "Você chegou ao topo"}</span><span>${s.xpNeed ? `faltam ${num(Math.max(0, s.xpNeed - c.xp))} XP` : ""}</span></div>
+      </div>
+
       <div class="stats">
-        <div class="stat">${icon("moeda-jogo", "ico md")}<div><b>${num(c.coins)}</b><small>moedas</small></div></div>
-        <div class="stat">${icon("trofeu-regional", "ico md")}<div><b>${AREA_LABEL[c.area]}</b><small>área</small></div></div>
-        <div class="stat">${icon("despertar", "ico md")}<div><b>${s.techPoints.free}/${s.techPoints.total}</b><small>pontos de técnica</small></div></div>
-        <div class="stat">${icon("estado-embalado", "ico md")}<div><b>${c.streak}</b><small>vitórias seguidas</small></div></div>
+        <div class="stat" style="--c:var(--gold)"><span class="si">${icon("moeda-jogo", "ico")}</span><div><b>${num(c.coins)}</b><small>Moedas</small></div></div>
+        <div class="stat" style="--c:var(--cyan)"><span class="si">${icon("trofeu-regional", "ico")}</span><div><b>${AREA_LABEL[c.area]}</b><small>Área</small></div></div>
+        <div class="stat" style="--c:#a855f7"><span class="si">${icon("despertar", "ico")}</span><div><b>${s.techPoints.free}<span class="muted" style="font-size:12px">/${s.techPoints.total}</span></b><small>Pontos de técnica</small></div></div>
+        <div class="stat" style="--c:var(--ok)"><span class="si">${icon("estado-embalado", "ico")}</span><div><b>${c.streak}</b><small>Vitórias seguidas</small></div></div>
       </div>
-      <div class="sec-title">Últimas partidas</div>
-      <div class="matches" style="margin-top:6px">${res || `<span class="muted">nenhuma ainda</span>`}</div>
-    </div>
-    <div class="card">
-      <h2>${icon("treino", "ico md")}Atributos <small>${c.freePoints} ponto(s) livre(s) de ${s.attrPoints}</small></h2>
-      <div class="row" style="margin-bottom:6px">
-        <span class="toggle ${c.autoAttrs ? "on" : ""}" data-act="autoAttrs"><i></i>Distribuir sozinho ao subir de nível</span>
+
+      ${daily && rp ? `
+      <div class="today" data-sub="missoes" title="Ver missões">
+        <div class="row">${icon("missao", "ico xs")}<b>Missões de hoje</b><span class="spacer"></span><span class="muted">${daily.done}/${daily.missions.length}</span></div>
+        <div class="mini ${daily.done >= daily.missions.length ? "ok" : ""}"><div style="width:${pct(daily.done, daily.missions.length)}%"></div></div>
+        <div class="row" style="margin-top:2px">${icon("faixa", "ico xs")}<b>Meta de RP</b><span class="spacer"></span><span class="muted">${num(rp.xp)}/${num(rp.goal)} XP</span></div>
+        <div class="mini ${rp.completed ? "ok" : ""}"><div style="width:${pct(rp.xp, rp.goal)}%"></div></div>
+      </div>` : ""}
+    </div>`;
+
+  const portrait = `
+    <div class="p-port">
+      <div class="card portrait" style="${RVAR(l.rarity)}">
+        <div class="frame ${ph ? "" : "noimg"}">
+          ${ph ? `<img class="ph" src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo>` : `<div class="empty-ph">${SILHOUETTE}<span>${f ? "Ficha sem imagem" : "Sem foto de personagem"}<br><small>A imagem vem da aparência da sua ficha (/ficha).</small></span></div>`}
+        </div>
+        <span class="tag rar rtag">${icon(rarityIcon(l.rarity), "ico xs")}${RARITY_LABEL[l.rarity]}</span>
+        <div class="plate"><div><b>${esc(c.name)}</b><small>${l.name} · ${pos}</small></div><span class="lv">Nv ${c.level}</span></div>
+      </div>
+      <div class="card flow">
+        <h2>${icon("fluxo", "ico md")}Flow <small>em breve</small></h2>
+        <button class="flow-slot" data-flow="open">
+          <span class="fi">${icon("estado-em-fluxo", "ico md")}</span>
+          <span><b>Nenhum Flow equipado</b><small>Clique para escolher um Flow</small></span>
+          <span class="plus">+</span>
+        </button>
+      </div>
+    </div>`;
+
+  return `<div class="prof">${ident}${portrait}${attributes(c)}${history(c)}</div>`;
+}
+
+function attributes(c: Char) {
+  const s = S!;
+  const keys: AttrKey[] = c.position === "goleiro" ? ["reflexo", "passe", "drible", "velocidade", "defesa", "fisico"] : ["finalizacao", "passe", "drible", "velocidade", "defesa", "fisico"];
+  const by = s.progression?.attrs.byAttr;
+  const spentTotal = s.progression?.attrs.spent ?? keys.reduce((n, k) => n + (by?.[k]?.spent ?? 0), 0);
+  const scale = Math.max(20, ...keys.map((k) => Math.max(s.caps[k], c.attrs[k])));
+  const free = c.freePoints;
+  const freeRespec = !s.respecCost;
+  const cantPay = !freeRespec && c.coins < s.respecCost;
+  const respecWhy = !spentTotal ? "Nenhum ponto distribuído para devolver" : cantPay ? `Faltam ${num(s.respecCost - c.coins)} moedas` : freeRespec ? "Devolve todos os pontos distribuídos, de graça" : `Devolve todos os pontos distribuídos por ${num(s.respecCost)} moedas`;
+
+  const rows = keys
+    .map((k) => {
+      const v = c.attrs[k], cap = s.caps[k];
+      const b = by?.[k];
+      const full = v >= cap;
+      const why = !free ? "Sem pontos livres" : full ? "Já está no teto da linhagem" : `Gastar ${Math.min(attrStep, free, cap - v)} ponto(s) em ${ATTR_LABEL[k]}`;
+      const meta = b ? [b.spent ? `+${b.spent} distribuído${b.spent > 1 ? "s" : ""}` : "", b.trained ? `+${b.trained} treino` : "", b.stored ? `${b.stored} guardado${b.stored > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") : "";
+      return `<div class="attr ${full ? "full" : ""}">
+        <span class="ai">${icon(ATTR_ICON[k], "ico md")}</span>
+        <div>
+          <div class="attr-top"><b>${ATTR_LABEL[k]}</b><span class="meta">${meta}</span>
+            <span class="val" title="Valor atual / teto"><b>${v}</b><span>/<i>${cap}</i></span></span></div>
+          <div class="abar" style="--u:${100 / scale}%" title="${ATTR_LABEL[k]}: ${v} de ${cap} (teto da linhagem principal)">
+            <div class="room" style="width:${(cap / scale) * 100}%"></div>
+            <div class="fill" style="width:${(v / scale) * 100}%"></div>
+            <div class="ticks"></div>
+            <div class="cap" style="left:${(cap / scale) * 100}%"></div>
+          </div>
+        </div>
+        <button class="spend ${full ? "capped" : ""}" data-spend="${k}" title="${why}" ${!free || full ? "disabled" : ""}>${full ? `${icon("area-trancada", "ico xs")}Teto` : `+${Math.min(attrStep, Math.max(1, free))}`}</button>
+      </div>`;
+    })
+    .join("");
+
+  return `
+    <div class="card p-attr">
+      <h2>${icon("treino", "ico md")}Atributos <small>${s.attrPoints} pontos no total</small></h2>
+      <div class="attr-head">
+        <div class="pts ${free ? "has" : ""}"><b>${free}</b><small>ponto${free === 1 ? "" : "s"} livre${free === 1 ? "" : "s"}<br>de ${s.attrPoints}</small></div>
+        <div class="seg" title="${free ? "Quantos pontos cada clique gasta" : "Sem pontos livres"}">${[1, 5].map((n) => `<button class="${attrStep === n ? "on" : ""}" data-step="${n}" ${free ? "" : "disabled"}>+${n}</button>`).join("")}</div>
         <span class="spacer"></span>
-        ${[1, 5].map((n) => `<button class="btn sm ${attrStep === n ? "primary" : ""}" data-step="${n}">+${n}</button>`).join("")}
-        <button class="btn sm danger" data-act="resetAttrs">${s.respecCost ? `Redistribuir (${num(s.respecCost)})` : "Redistribuir (grátis)"}</button>
+        <button class="respec ${freeRespec ? "free" : ""}" data-act="resetAttrs" title="${respecWhy}" ${!spentTotal || cantPay ? "disabled" : ""}>Redistribuir
+          <span class="cost">${freeRespec ? "Grátis" : `${icon("moeda-jogo", "ico xs")}${num(s.respecCost)}`}</span></button>
       </div>
-      ${keys
-        .map((k) => {
-          const v = c.attrs[k], cap = s.caps[k];
-          return `<div class="attr">${icon(ATTR_ICON[k], "ico md")}<b>${ATTR_LABEL[k]}</b>
-            <div class="capbar"><div class="fill" style="width:${(v / 20) * 100}%"></div><div class="cap" style="left:${(cap / 20) * 100}%"></div></div>
-            <div class="val">${v}<small>/${cap}</small></div>
-            <button class="btn sm primary" data-spend="${k}" ${!c.freePoints || v >= cap ? "disabled" : ""}>+${attrStep}</button></div>`;
-        })
-        .join("")}
-      <p class="muted" style="font-size:12px;margin:10px 0 0">A linha dourada é o teto da linhagem principal (+1 da especialidade de cada secundária e dos talentos de teto).</p>
+      <div class="row" style="margin-top:10px"><span class="toggle ${c.autoAttrs ? "on" : ""}" data-act="autoAttrs"><i></i>Distribuir sozinho ao subir de nível</span></div>
+      ${free ? `<div class="hint info">${icon("xp", "ico xs")}Você tem <b>${free}</b> ponto${free === 1 ? "" : "s"} para gastar. Escolha +1 ou +5 e clique no atributo.</div>` : `<div class="hint">${icon("area-trancada", "ico xs")}Sem pontos livres: os botões voltam a acender quando você subir de nível${freeRespec && spentTotal ? " — ou redistribua de graça" : ""}.</div>`}
+      <div class="attrs">${rows}</div>
+      <div class="gold-note"><span class="mk"></span><div>A <b>linha dourada</b> é o teto da sua linhagem principal. Cada linhagem secundária dá <b>+1</b> no teto da especialidade dela, e os <b>talentos de teto</b> da árvore somam mais +1 cada. Pontos acima do teto ficam guardados.</div></div>
+    </div>`;
+}
+
+function history(c: Char) {
+  const ms = S!.matches;
+  const res = (m: (typeof ms)[number]) => (m.winner === "draw" ? "d" : m.winner === m.team ? "w" : "l");
+  const n = { w: 0, d: 0, l: 0 };
+  for (const m of ms) n[res(m)]++;
+  const rate = ms.length ? Math.round((n.w / ms.length) * 100) : 0;
+  const LBL = { w: "Vitória", d: "Empate", l: "Derrota" };
+  return `
+    <div class="card p-hist">
+      <div class="hist-head">
+        <h2>${icon("apito", "ico md")}Histórico de partidas</h2>
+        ${ms.length ? `<div class="wdl"><span class="w">${n.w} V</span><span class="d">${n.d} E</span><span class="l">${n.l} D</span><span>${rate}% de vitórias</span><span>${icon("estado-embalado", "ico xs")}${c.streak} seguidas</span></div>` : ""}
+      </div>
+      ${ms.length
+        ? `<div class="mlist">${ms
+            .map((m) => {
+              const r = res(m);
+              return `<div class="match ${r}"><span class="r">${LBL[r]}</span><span class="mm">${icon("bola", "ico xs")}${esc(MODE_LABEL(m.mode))}${m.xp ? ` · +${num(m.xp)} XP` : ""}</span><small>${ago(m.createdAt)}</small></div>`;
+            })
+            .join("")}</div>`
+        : `<div class="empty">${icon("apito", "ico lg")}<b>Nenhuma partida registrada ainda</b><p>Abra a Activity do EGO no canal de voz do Discord e jogue contra bots ou outros jogadores. Cada partida aparece aqui com o resultado e o XP ganho.</p></div>`}
+    </div>`;
+}
+
+// ---------- missões ----------
+
+const REWARD = (m: MissionRow) =>
+  `<div class="rew">${m.xp ? `<span>${icon("xp", "ico xs")}${num(m.xp)} XP</span>` : ""}${m.coins ? `<span>${icon("moeda-jogo", "ico xs")}${num(m.coins)}</span>` : ""}${(Object.entries(m.materials) as [MaterialId, number][])
+    .filter(([, q]) => q > 0)
+    .map(([k, q]) => `<span title="${MATERIAL_LABEL[k]}">${icon(MATERIAL_ICON[k], "ico xs")}${q} ${MATERIAL_LABEL[k]}</span>`)
+    .join("")}</div>`;
+
+function missionCard(m: MissionRow, bonus = false) {
+  const done = !!m.completedAt;
+  const left = Math.max(0, m.goal - m.progress);
+  const unit = left === 1 ? m.def.unit[0] : m.def.unit[1];
+  const cat: Record<string, string> = { narrativa: "Narrativa", treinamento: "Treinamento", campo: "Campo", competitiva: "Competitiva", bonus: "Bônus" };
+  return `<div class="mis ${done ? "done" : ""} ${bonus ? "bonus" : ""}">
+    <span class="mi">${icon(done ? "check-in" : m.def.icon, "ico md")}</span>
+    <div>
+      <div class="mis-top"><b>${esc(m.def.name)}</b>${m.def.name !== cat[m.def.category] ? `<span class="tag">${cat[m.def.category]}</span>` : ""}
+        <span class="st ${done ? "ok" : "go"}">${done ? "✓ Concluída" : `Falta ${left} ${unit}`}</span></div>
+      <p>${esc(m.def.desc)}</p>
+      <div class="prog"><div class="mini ${done ? "ok" : bonus ? "gold" : ""}"><div style="width:${pct(m.progress, m.goal)}%"></div></div><span>${m.progress}/${m.goal}</span></div>
+      ${REWARD(m)}
     </div>
   </div>`;
+}
+
+function periodCard(title: string, iconName: string, v: MissionPeriodView, when: string) {
+  return `<div class="card">
+    <h2>${icon(iconName, "ico md")}${title} <small>${v.done}/${v.missions.length} concluídas · ${when}</small></h2>
+    <div class="mis-list">${v.missions.map((m) => missionCard(m)).join("")}${v.bonus ? missionCard(v.bonus, true) : ""}</div>
+  </div>`;
+}
+
+function missionsView(_c: Char) {
+  const p = S!.progression;
+  if (!p) return `<div class="card"><div class="empty">${icon("missao", "ico lg")}<b>Missões indisponíveis</b><p>Não deu para carregar a sua progressão agora. Recarregue a página.</p></div></div>`;
+  const rp = p.rpGoal;
+  const rpP = pct(rp.xp, rp.goal);
+  const maxBlocks = RP_CONFIG.maxBlocksPerDay;
+  return `
+    <div class="card rp">
+      <div class="ring ${rp.completed ? "ok" : ""}" style="--p:${rpP}"><div><b>${rpP}%</b><small>${num(rp.xp)}/${num(rp.goal)} XP</small></div></div>
+      <div>
+        <h2>${icon("faixa", "ico md")}Meta diária de RP ${rp.completed ? `<span class="tag" style="color:#86efac;border-color:#16653488">✓ Concluída</span>` : ""}</h2>
+        <div class="muted" style="font-size:13px;line-height:1.5">Cada <b style="color:var(--text)">bloco de ${Math.round(RP_CONFIG.blockMs / 60000)} min</b> de RP válido rende <b style="color:var(--text)">${RP_CONFIG.blockXp} XP</b>, até ${maxBlocks} blocos por dia (${num(rp.maxXp)} XP).</div>
+        <div class="blocks" title="${rp.blocks} de ${maxBlocks} blocos hoje">${Array.from({ length: maxBlocks }, (_, i) => `<i class="${i < rp.blocks ? "on" : ""}"></i>`).join("")}</div>
+        <div class="muted" style="font-size:12px">${rp.blocks}/${maxBlocks} blocos hoje${rp.completed ? "" : ` · faltam ${num(Math.max(0, rp.goal - rp.xp))} XP para a meta`}</div>
+      </div>
+      <div class="rules-box">
+        <div class="sec-title" style="margin:0 0 8px">O que conta como RP válido</div>
+        <ul class="rules">
+          <li>Mensagens com pelo menos ${RP_CONFIG.minChars} caracteres de texto (sem contar menções, links e emojis)</li>
+          <li>Pelo menos ${RP_CONFIG.blockMinMessages} mensagens e ${RP_CONFIG.blockMinChars} caracteres dentro do bloco</li>
+          <li>Intervalo de ${Math.round(RP_CONFIG.minIntervalMs / 1000)} s entre mensagens; texto repetido não conta</li>
+          <li>Só nos canais de RP liberados pela staff</li>
+        </ul>
+      </div>
+    </div>
+    <div class="mis-grid">
+      ${periodCard("Diárias", "calendario-evento", p.missions.daily, "renovam todo dia")}
+      ${periodCard("Semanais", "trofeu-copa", p.missions.weekly, "renovam toda semana")}
+    </div>`;
+}
+
+// ---------- flow ----------
+
+function flowModal() {
+  return `<div class="modal" data-flow="close">
+    <div class="card" role="dialog" aria-label="Escolher Flow">
+      <h2>${icon("fluxo", "ico md")}Escolher Flow <small><button class="ghost" data-flow="close">Fechar</button></small></h2>
+      <div class="empty" style="margin-top:4px">${icon("estado-em-fluxo", "ico lg")}<b>Você ainda não tem nenhum Flow</b><p>Os Flows ainda estão chegando ao EGO. Quando você conseguir um, ele aparece aqui para equipar.</p></div>
+      <div class="flows">${[1, 2, 3].map(() => `<div class="flow-card">?<small>bloqueado</small></div>`).join("")}</div>
+    </div>
+  </div>`;
+}
+
+// ---------- shards ----------
+
+function shardsTab() {
+  const sh = S!.shards;
+  const OFFERS: [string, string, string][] = [
+    ["moeda-premium", "Pacotes de Shards", "Compre Shards para usar na loja do EGO."],
+    ["giro", "Giros de linhagem", "Gire novas linhagens sem esperar."],
+    ["passe-temporada", "Passe de temporada", "Recompensas extras ao longo da temporada."],
+    ["loja", "Visuais", "Itens cosméticos para o seu jogador."],
+  ];
+  return `
+    <div class="card shard-hero" style="margin-bottom:16px">
+      <div class="big">${icon("moeda-premium", "ico xl")}<div><small>Seu saldo</small><b>${num(sh.balance)}</b></div></div>
+      <p><b>Shards</b> são a moeda paga do EGO, separada das moedas que você ganha jogando. Elas não mudam atributos nem tetos: servem para conveniência e visual.</p>
+    </div>
+    <div class="grid2" style="grid-template-columns:1fr 360px">
+      <div class="card">
+        <h2>${icon("loja", "ico md")}Loja de Shards <small>em breve</small></h2>
+        <div class="shop">${OFFERS.map(([ic, t, d]) => `<div class="offer"><span class="soon">Em breve</span>${icon(ic, "ico lg")}<b>${t}</b><p>${d}</p></div>`).join("")}</div>
+      </div>
+      <div class="card">
+        <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
+        ${sh.history.length
+          ? `<div class="ledger">${sh.history.map((h) => `<div><span class="${h.delta >= 0 ? "pos" : "neg"}">${h.delta >= 0 ? "+" : ""}${num(h.delta)}</span><span style="flex:1">${esc(h.reason)}</span><small class="muted">${ago(h.createdAt)}</small></div>`).join("")}</div>`
+          : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Nenhuma movimentação</b><p>Quando você receber ou gastar Shards, aparece aqui.</p></div>`}
+      </div>
+    </div>`;
 }
 
 function nodeState(c: Char, n: TreeNode): "owned" | "avail" | "locked" {
@@ -492,11 +779,19 @@ function itemDrawer(c: Char) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
-  if (d.tab) { tab = d.tab as typeof tab; location.hash = tab; draft = null; render(); return; }
+  if (d.flow) {
+    if (d.flow === "open") flowOpen = true;
+    else if (d.flow === "close" && (ev.target === el || el.tagName === "BUTTON")) flowOpen = false;
+    else return;
+    render();
+    return;
+  }
+  if (d.sub) { profSub = d.sub as typeof profSub; tab = "perfil"; location.hash = profSub === "missoes" ? "missoes" : "perfil"; render(); return; }
+  if (d.tab) { tab = d.tab as Tab; if (tab === "perfil") profSub = "geral"; location.hash = tab; draft = null; flowOpen = false; render(); return; }
   if (d.act === "sair") { void fetch("/api/site/sair", { method: "POST" }).then(() => loginScreen()); return; }
   if (d.act === "autoAttrs") return void act({ type: "autoAttrs", on: !c.autoAttrs });
   if (d.act === "resetAttrs") return void act({ type: "resetAttrs" }, "Pontos devolvidos");
@@ -528,7 +823,12 @@ document.addEventListener("click", (ev) => {
 
 addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
-  if (TABS.some(([k]) => k === h) && h !== tab) { tab = h as typeof tab; render(); }
+  if (h === "missoes") { if (tab !== "perfil" || profSub !== "missoes") { tab = "perfil"; profSub = "missoes"; render(); } return; }
+  if (TABS.some(([k]) => k === h) && (h !== tab || (h === "perfil" && profSub !== "geral"))) { tab = h as Tab; profSub = "geral"; render(); }
+});
+
+addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && flowOpen) { flowOpen = false; render(); }
 });
 
 void load();

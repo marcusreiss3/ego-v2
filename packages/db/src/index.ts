@@ -183,6 +183,8 @@ export interface Repo {
   reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
   dismantle(discordId: string, itemId: string): ForgeResult;
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
+  /** Shards (moeda paga): saldo e últimas movimentações do currency_ledger (currency = 'shards'). Só leitura por enquanto. */
+  shards(discordId: string, limit?: number): { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
   /** Gasta pontos livres num atributo (respeitando o teto; pontos treinados ocupam espaço do teto). */
   spendPoints(discordId: string, attr: AttrKey, n: number): ForgeResult;
   /** Devolve os pontos distribuídos (grátis até o nível 10). Pontos treinados ficam. */
@@ -520,6 +522,13 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         repo.saveCharacter(c);
         return { ok: true, item: null, character: c, gained };
       });
+    },
+
+    shards(discordId, limit = 10) {
+      const history = db
+        .prepare("SELECT delta, balance, reason, created_at AS createdAt FROM currency_ledger WHERE discord_id = ? AND currency = 'shards' ORDER BY id DESC LIMIT ?")
+        .all(discordId, limit) as { delta: number; balance: number; reason: string; createdAt: number }[];
+      return { balance: history[0]?.balance ?? 0, history };
     },
 
     ledger(discordId, limit = 20) {

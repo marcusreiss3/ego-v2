@@ -51,6 +51,15 @@ function readBody(req: IncomingMessage): Promise<any> {
   });
 }
 
+/** Ficha aprovada: o que o perfil mostra (a imagem vem por /api/site/foto, com o id para trocar o cache). */
+function fichaInfo(repo: Repo, uid: string) {
+  const f = repo.fichas.approvedOf(uid);
+  if (!f) return null;
+  return { id: f.id, age: f.data.age, sex: f.data.sex, appearance: f.data.appearance, hasImage: !!repo.fichas.image(f.id) };
+}
+
+const IMAGE_TYPE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
 /** Tudo que a página precisa (o resto ela calcula com @ego/content). */
 function state(repo: Repo, uid: string) {
   const c = repo.getCharacter(uid);
@@ -69,7 +78,9 @@ function state(repo: Repo, uid: string) {
     treeResetCost: treeResetCost(c.level),
     slots: { lineages: lineageSlotsAt(c.level), actives: activeSlotsAt(c.level), awakening: c.level >= AWAKENING_LEVEL },
     items: repo.items(uid),
-    matches: repo.matchesOf(uid, 10),
+    matches: repo.matchesOf(uid, 12),
+    shards: repo.shards(uid),
+    ficha: fichaInfo(repo, uid),
   };
 }
 
@@ -146,7 +157,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     if (!repo.getCharacter(id)) repo.createCharacter({ discordId: id, name });
     setSession(req, res, repo.createSession(id), 7 * 86400);
     const tab = url.searchParams.get("aba") ?? "";
-    redirect(res, ["perfil", "arvore", "montagem", "linhagens", "mochila"].includes(tab) ? `/site/#${tab}` : "/site/");
+    redirect(res, ["perfil", "missoes", "arvore", "montagem", "linhagens", "mochila", "shards"].includes(tab) ? `/site/#${tab}` : "/site/");
     return true;
   }
 
@@ -172,6 +183,19 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
   if (path === "/api/site/progressao" && req.method === "GET") {
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get("limite")) || 30));
     json(res, 200, { user: uid, progression: repo.progress.snapshot(uid), history: repo.progress.xp.history(uid, { limit }) });
+    return true;
+  }
+  // foto do personagem (imagem da ficha aprovada)
+  if (path === "/api/site/foto" && req.method === "GET") {
+    const f = repo.fichas.approvedOf(uid);
+    const img = f ? repo.fichas.image(f.id) : null;
+    if (!img) {
+      json(res, 404, { error: "sem imagem" });
+      return true;
+    }
+    const ext = img.name.split(".").pop()?.toLowerCase() ?? "";
+    res.writeHead(200, { "Content-Type": IMAGE_TYPE[ext] ?? "application/octet-stream", "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" });
+    res.end(Buffer.from(img.data));
     return true;
   }
   if (path === "/api/site/action" && req.method === "POST") {
