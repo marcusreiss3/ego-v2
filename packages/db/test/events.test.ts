@@ -231,4 +231,66 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.toggleInterest('bluelock', 'a')).toBe(false);
     expect(repo.events.interestCount('bluelock')).toBe(0);
   });
+
+  it('bots da escola: completam a escalação, o capitão escolhe quem joga onde, regras do gol valem', () => {
+    const { repo, char } = setup();
+    char('cap');
+    const ev = repo.events.create({ channelId: null, registrationMin: 10 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.join(id, 'cap', 'akudo');
+    repo.events.close(id);
+    const l = repo.events.lineupOf(id, 'akudo');
+    // capitão no lugar 1; as outras 5 vagas com os bots da Akudo (goleiro no gol)
+    expect(l['1']).toBe('cap');
+    expect(l.G).toBe('bot:akudo-6');
+    expect(l['5']).toBe('bot:akudo-5');
+    expect(new Set(Object.values(l)).size).toBe(6);
+    // escola sem ninguém: 6 bots próprios
+    const empty = repo.events.lineupOf(id, 'kanau');
+    expect(Object.values(empty).every((v) => v?.startsWith('bot:kanau-'))).toBe(true);
+    // o capitão põe o centroavante da escola na ponta: ele troca de lugar com quem estava lá
+    expect(repo.events.setLineup(id, 'akudo', '2', 'bot:akudo-1', 'cap').ok).toBe(true);
+    const l2 = repo.events.lineupOf(id, 'akudo');
+    expect(l2['2']).toBe('bot:akudo-1');
+    expect(new Set(Object.values(l2)).size).toBe(6);
+    // bot de outra escola, goleiro na linha e linha no gol: recusados
+    expect(repo.events.setLineup(id, 'akudo', '3', 'bot:kanau-1', 'cap').ok).toBe(false);
+    expect(repo.events.setLineup(id, 'akudo', '3', 'bot:akudo-6', 'cap').ok).toBe(false);
+    expect(repo.events.setLineup(id, 'akudo', 'G', 'bot:akudo-2', 'cap').ok).toBe(false);
+    // bots não contam como humanos (vestiário, estatísticas)
+    const m = repo.events.matches(id).find((x) => x.home === 'akudo' || x.away === 'akudo')!;
+    const own = repo.events.slotOwners(m);
+    const mine = m.home === 'akudo' ? own.A : own.B;
+    expect(Object.values(mine).filter(Boolean)).toEqual(['cap']);
+    // o motor recebe a ficha do bot com nome e retrato
+    const sides = repo.events.sides(m);
+    const side = m.home === 'akudo' ? sides.home : sides.away;
+    expect(side.slots['2']?.name).toBe('Hiroki - ATA (BOT)');
+    expect(side.slots['2']?.portrait).toBe('/bots/akudo-1.webp');
+    expect(side.slots.G?.lineages).toEqual(['fukaku']);
+  });
+
+  it('agenda: semifinais e final aparecem desde o sorteio e viram partidas reais', () => {
+    const { repo, clock } = setup();
+    const ev = repo.events.create({ channelId: null, registrationMin: 10, firstMatchMin: 30, roundGapMin: 30 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.close(id);
+    const ko = repo.events.plannedKnockout(id);
+    expect(ko.map((k) => k.stage)).toEqual(['semi', 'semi', 'final']);
+    const groupsLast = Math.max(...repo.events.matches(id).map((m) => m.scheduledAt));
+    expect(ko[0].at).toBe(groupsLast + 30 * 60_000);
+    expect(ko[2].at).toBe(groupsLast + 60 * 60_000);
+    expect(ko[0].home).toEqual({ team: null, label: '1º do Grupo A' });
+    // termina os grupos: as semis viram reais com as equipes
+    clock.advance(EVENT_RULES.roomOpensMs);
+    for (const m of repo.events.dueForSim(id, 'todas')) {
+      repo.events.claim(m.id);
+      repo.events.finish(m.id, { scoreHome: 1, scoreAway: 0, lines: [], simulated: true });
+    }
+    expect(repo.events.advance(id).step).toBe('semis');
+    const ko2 = repo.events.plannedKnockout(id);
+    expect(ko2[0].real).not.toBeNull();
+    expect(ko2[0].home.team).toBe(ko2[0].real!.home);
+    expect(ko2[2].real).toBeNull();
+  });
 });

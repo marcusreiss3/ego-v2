@@ -236,6 +236,8 @@ export class Token {
   down = false;
   /** Gira o retrato pra ficar de pé pra câmera. */
   spin = new THREE.Group();
+  faceMat: THREE.MeshPhysicalMaterial;
+  portraitKey = "";
 
   constructor(public p: PlayerState) {
     const color = new THREE.Color(p.keeper ? KEEPER_COLOR[p.team] : TEAM_COLOR[p.team]);
@@ -254,14 +256,9 @@ export class Token {
     cap.position.y = 0.08 + Hh + 0.005;
     for (const m of [foot, body, rim]) m.castShadow = m.receiveShadow = true;
 
-    const canvas = makePortrait(p, TEAM_COLOR[p.team], () => (tex.needsUpdate = true));
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 8;
-    const face = new THREE.Mesh(
-      new THREE.CircleGeometry(R - 0.12, 56),
-      new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 }),
-    );
+    this.faceMat = new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08 });
+    this.setPortrait(p);
+    const face = new THREE.Mesh(new THREE.CircleGeometry(R - 0.12, 56), this.faceMat);
     face.rotation.x = -Math.PI / 2;
     this.spin.position.y = 0.08 + Hh + 0.012;
     this.spin.add(face);
@@ -273,6 +270,20 @@ export class Token {
     this.hit.position.y = 0.6;
     this.hit.userData.playerId = p.id;
     this.group.add(this.hit);
+  }
+
+  /** Refaz o retrato quando muda quem ocupa o lugar (humano entra/sai, foto da ficha, bot da escola). */
+  setPortrait(p: PlayerState) {
+    const key = `${p.human ?? ""}|${p.portrait ?? ""}|${p.number}`;
+    if (key === this.portraitKey) return;
+    this.portraitKey = key;
+    const old = this.faceMat.map;
+    const tex = new THREE.CanvasTexture(makePortrait(p, TEAM_COLOR[p.team], () => (tex.needsUpdate = true)));
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    this.faceMat.map = tex;
+    this.faceMat.needsUpdate = true;
+    old?.dispose();
   }
 
   setLabel(text: string, you: boolean) {
@@ -530,7 +541,8 @@ export class Stage {
         t.face(new THREE.Vector3(p.team === "A" ? 1 : -1, 0, 0));
       }
       t.p = p;
-      t.setLabel(p.human ? p.name : `${p.name} · bot`, p.id === you);
+      t.setPortrait(p);
+      t.setLabel(p.human || /\(BOT\)$/.test(p.name) ? p.name : `${p.name} · bot`, p.id === you);
       t.setDown(p.statuses.some((x) => x.id === "caido"));
       const ids: (StatusId | "cansado")[] = p.statuses.map((x) => x.id).filter((id) => id !== "caido" && id !== "tabela" && id !== "reposicao" && id !== "comandado");
       if (p.folego < (p.folegoMax || STAMINA.max) * STAMINA.tiredRatio) ids.push("cansado");

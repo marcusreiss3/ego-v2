@@ -90,7 +90,7 @@ describe('equipamento na partida', () => {
 
   it('corrida mais barata e nunca abaixo de 5', () => {
     const s = withGear({ sprintCusto: -2 });
-    expect(sprintCost(s.players[0])).toBe(13);
+    expect(sprintCost(s.players[0])).toBe(16);
     s.players[0].gearFx = { sprintCusto: -50 };
     expect(sprintCost(s.players[0])).toBe(5);
   });

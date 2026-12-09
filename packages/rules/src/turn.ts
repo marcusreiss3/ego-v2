@@ -48,7 +48,14 @@ export function canSprint(p: PlayerState): boolean {
 /** Fôlego recuperado no começo do turno (sem o descanso). */
 export function folegoRegenOf(p: PlayerState): number {
   const tired = isTired(p);
-  return staminaRegen(p.attrs.fisico) + (p.gearFx?.folegoRegen ?? 0) + traitStamina(p.traits).regen + (tired && p.gearFx?.uniques?.includes('segundo_folego') ? 6 : 0);
+  // equipamento + talentos + traços somam no máximo STAMINA.regenExtraCap ("Segundo Fôlego" lendário fica fora do teto)
+  const extra = Math.min(STAMINA.regenExtraCap, (p.gearFx?.folegoRegen ?? 0) + traitStamina(p.traits).regen);
+  return staminaRegen(p.attrs.fisico) + extra + (tired && p.gearFx?.uniques?.includes('segundo_folego') ? 6 : 0);
+}
+
+/** Fôlego gasto ao andar N casas (a primeira é de graça; a corrida é cobrada à parte). */
+export function moveStamina(cells: number): number {
+  return Math.max(0, cells - STAMINA.freeCells);
 }
 
 /** Fôlego que uma ação básica gasta. */
@@ -563,10 +570,11 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (input.flow?.use === 'despertar') runTech(ctx, p, input.flow.tech, 'despertar', input.flow);
   if (input.support) runTech(ctx, p, input.support.tech, 'apoio', input.support);
   const summary = ctx.goal ? `GOL de ${p.name}` : resolveAction(ctx, p, input.action);
-  // fôlego da ação; parado e sem fazer nada = descanso
+  // fôlego da ação: andar custa por casa; parado e sem fazer nada = descanso; marcar/pedir/ler recuperam um pouco
   const resting = !input.move && input.action.kind === 'nada' && !input.support && !input.arm && !input.flow;
+  const walked = input.move && p.flags.movedTurn === s.turn ? p.flags.moved ?? 0 : 0;
   if (resting) p.folego = clampFolego(p, p.folego + STAMINA.restBonus);
-  else p.folego = clampFolego(p, p.folego - actionStamina(input.action));
+  else p.folego = clampFolego(p, p.folego - actionStamina(input.action) - moveStamina(walked));
   if (input.arm && !ctx.goal) {
     const def = getTechnique(input.arm)!;
     if (p.folego >= def.cost) {

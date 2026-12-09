@@ -99,6 +99,9 @@ importers:
       '@ego/content':
         specifier: workspace:*
         version: link:../content
+      '@ego/rules':
+        specifier: workspace:*
+        version: link:../rules
 
   packages/rules:
     dependencies:

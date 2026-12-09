@@ -30,6 +30,11 @@ export async function loadEmojis(client: Client<true>) {
   return ids.size;
 }
 
+/** Só para scripts de teste: finge que os emojis existem (ids de 19 dígitos), para medir o texto real das telas. */
+export function fakeEmojis(names: string[]) {
+  for (const n of names) ids.set(n.replace(/-/g, "_"), "1234567890123456789");
+}
+
 const key = (icon: string) => icon.replace(/-/g, "_");
 
 /** Emoji no texto: `e("acao-chute")` → <:acao_chute:123>. Sem o emoji, vazio. */

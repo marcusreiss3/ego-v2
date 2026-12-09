@@ -76,7 +76,8 @@ export interface EventInfo {
     captain: boolean;
     captainName: string | null;
     members: { id: string; name: string; position: "linha" | "goleiro"; level: number }[];
-    lineup: { slot: string; label: string; tag: string; id: string | null }[];
+    bots: { id: string; name: string; tag: string; keeper: boolean; lineage: string; portrait: string; bio: string }[];
+    lineup: { slot: string; label: string; tag: string; id: string | null; name: string | null; bot: boolean }[];
     editable: boolean;
     next: MatchCard | null;
     results: MatchCard[];
@@ -87,7 +88,7 @@ export interface EvRoomMsg {
   type: "evroom";
   match: { id: number; label: string; home: TeamInfo; away: TeamInfo };
   kickoffAt: number;
-  lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; here: boolean }[]>;
+  lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; bot: boolean; portrait: string | null; here: boolean }[]>;
   you: "A" | "B" | null;
   spectators: string[];
   gone: string | null;
@@ -109,7 +110,8 @@ function countdown(at: number): string {
 // contagens regressivas vivas (qualquer elemento com data-at)
 setInterval(() => document.querySelectorAll<HTMLElement>("[data-at]").forEach((el) => (el.textContent = countdown(Number(el.dataset.at)))), 1000);
 
-const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${esc(t.tag)}</span>`;
+/** Brasão da escola (ícone próprio) com a sigla; sem o ícone, só a sigla na cor da escola. */
+const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${icon(`escola-${t.id}`, "crest-img")}${esc(t.tag)}</span>`;
 const ROOM_OPENS_MS = 10 * 60_000;
 
 function eventHtml(ev: EventInfo): string {
@@ -140,16 +142,31 @@ function eventHtml(ev: EventInfo): string {
     : ev.status === "inscricoes"
       ? `<div class="note">Inscrições fecham <b data-at="${ev.closesAt}">${countdown(ev.closesAt)}</b>. Depois disso saem os grupos e os horários.</div>`
       : `<div class="note">Sem partida marcada agora${ev.status === "encerrado" ? " — campanha encerrada" : ": aguarde a próxima fase"}.</div>`;
-  const nameOf = (id: string | null) => (id ? t.members.find((m) => m.id === id)?.name ?? "?" : null);
+  const botOf = (id: string | null) => (id ? t.bots.find((b) => b.id === id) : undefined);
+  const face = (id: string | null) => {
+    const b = botOf(id);
+    return b ? `<img class="ev-face" src="${b.portrait}" alt="">` : `<span class="ev-face human">${icon("chefe", "ico xs")}</span>`;
+  };
+  const roster = `<div class="ev-bots">${t.bots
+    .map((b) => `<div class="ev-bot" title="${esc(b.bio)}"><img class="ev-face" src="${b.portrait}" alt=""><div><b>${esc(b.name)}</b><small>${b.tag} · ${esc(b.lineage)}</small></div></div>`)
+    .join("")}</div>`;
   const lineup = ev.status === "inscricoes"
-    ? `<div class="ev-members">${t.members.map((m, i) => `<span class="badge${i === 0 ? " on" : ""}">${i === 0 ? icon("chefe", "ico sm") : ""}${esc(m.name)}${m.position === "goleiro" ? " · GOL" : ""}</span>`).join("")}<small class="note">${5 - t.members.length} vaga(s) viram bots</small></div>`
+    ? `<div class="ev-members">${t.members.map((m, i) => `<span class="badge${i === 0 ? " on" : ""}">${i === 0 ? icon("chefe", "ico sm") : ""}${esc(m.name)}${m.position === "goleiro" ? " · GOL" : ""}</span>`).join("")}<small class="note">${5 - t.members.length} vaga(s) viram bots da escola</small></div>${roster}`
     : `<div class="ev-lineup">${t.lineup
         .map((s) => {
-          if (!t.editable) return `<div class="ev-slot"><b>${s.tag}</b><span>${s.id ? esc(nameOf(s.id) ?? "?") : `<i class="muted">bot</i>`}</span></div>`;
-          const pool = t.members.filter((m) => (s.slot === "G") === (m.position === "goleiro"));
-          return `<label class="ev-slot"><b>${s.tag}</b><select data-slot="${s.slot}"><option value="">Bot</option>${pool.map((m) => `<option value="${m.id}" ${m.id === s.id ? "selected" : ""} title="Nível ${m.level}">${esc(m.name)}</option>`).join("")}</select></label>`;
+          const label = s.bot ? `${esc(botOf(s.id)?.name ?? s.name ?? "Bot")} <i class="muted">bot</i>` : esc(s.name ?? "?");
+          if (!t.editable) return `<div class="ev-slot">${face(s.id)}<b>${s.tag}</b><span>${label}</span></div>`;
+          const keeper = s.slot === "G";
+          const people = t.members.filter((m) => keeper === (m.position === "goleiro"));
+          const bots = t.bots.filter((b) => b.keeper === keeper);
+          const opt = (v: string, text: string, title = "") => `<option value="${v}" ${v === s.id ? "selected" : ""}${title ? ` title="${esc(title)}"` : ""}>${esc(text)}</option>`;
+          return `<label class="ev-slot">${face(s.id)}<b>${s.tag}</b><select data-slot="${s.slot}">
+            <option value="">Automático (bot da posição)</option>
+            ${people.length ? `<optgroup label="Inscritos">${people.map((m) => opt(m.id, m.name, `Nível ${m.level}`)).join("")}</optgroup>` : ""}
+            <optgroup label="Bots da escola">${bots.map((b) => opt(b.id, `${b.name} · ${b.tag}${b.tag === s.tag ? "" : " (fora da posição)"}`, `${b.lineage} · ${b.bio}`)).join("")}</optgroup>
+          </select></label>`;
         })
-        .join("")}</div>${t.editable ? `<small class="note">${icon("chefe", "ico sm")}Você é o capitão: a escalação vale até o apito. Ausentes jogam com a IA.</small>` : `<small class="note">Escalação do capitão ${esc(t.captainName ?? "")}.</small>`}`;
+        .join("")}</div>${t.editable ? `<small class="note">${icon("chefe", "ico sm")}Você é o capitão: escolha quem joga em cada posição (inscritos ou bots da escola). Vale até o apito; ausentes jogam com a IA. Bot fora da posição dele rende menos.</small>` : `<small class="note">Escalação do capitão ${esc(t.captainName ?? "")}.</small>`}`;
   const results = t.results.length ? `<div class="ev-results">${t.results.map((m) => `<span class="badge">${esc(m.home.tag)} ${m.score![0]}×${m.score![1]} ${esc(m.away.tag)}</span>`).join("")}</div>` : "";
   return `<div class="sec ev" style="--team:${t.color}">${head}${champ}
     <div class="ev-team">${crest(t, true)}<div><b>${esc(t.name)}</b><small>${t.captain ? `${icon("chefe", "ico xs")}Você é o capitão` : `Capitão: ${esc(t.captainName ?? "—")}`}</small></div></div>
@@ -162,7 +179,7 @@ export function renderEvRoom(msg: EvRoomMsg, send: Send) {
   const root = $("lobby");
   const row = (team: "A" | "B") =>
     msg.lineups[team]
-      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}"><b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.here ? "chegou" : "IA joga com a ficha") : ""}</small></div>`)
+      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}">${s.portrait ? `<img class="ev-face" src="${s.portrait}" alt="">` : ""}<b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.here ? "chegou" : "IA joga com a ficha") : s.bot ? "bot da escola" : ""}</small></div>`)
       .join("");
   const you = msg.you ? `Você joga pela <b>${esc(msg.you === "A" ? msg.match.home.name : msg.match.away.name)}</b>` : "Você está assistindo";
   root.innerHTML = `

@@ -106,6 +106,8 @@ export interface RosterData {
   traits: string[];
   flow: string | null;
   rarity: Rarity | null;
+  /** Retrato na Activity: a foto da ficha aprovada (servida por /api/portrait/<id>) ou null. */
+  portrait?: string | null;
 }
 
 export interface MatchRecord {
@@ -306,6 +308,12 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
   // a Activity e o bot abrem o mesmo arquivo
   db.exec('PRAGMA busy_timeout = 5000');
   for (const sql of MIGRATIONS) db.exec(sql);
+
+  /** Retrato da ficha aprovada na Activity (o número da ficha troca o cache quando a foto muda). */
+  const portraitOf = (discordId: string): string | null => {
+    const r = db.prepare("SELECT id FROM ficha WHERE discord_id = ? AND status = 'aprovada' AND image IS NOT NULL ORDER BY id DESC LIMIT 1").get(discordId) as { id: number } | undefined;
+    return r ? `/api/portrait/${encodeURIComponent(discordId)}?v=${r.id}` : null;
+  };
 
   /**
    * Transação de escrita. BEGIN IMMEDIATE pega a trava de escrita na hora: a Activity e o bot (processos
@@ -1068,6 +1076,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         traits: [...(c.traits ?? [])],
         flow: c.flows?.equipped ?? null,
         rarity: getLineage(c.lineages[0])?.rarity ?? null,
+        portrait: portraitOf(discordId),
       };
     },
 

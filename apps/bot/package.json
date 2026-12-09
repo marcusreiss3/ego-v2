@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=../../.env --import tsx src/index.ts",
     "emojis": "node --env-file-if-exists=../../.env --import tsx scripts/emojis.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "escudos": "node --import tsx scripts/escudos.ts"
   },
   "dependencies": {
     "@ego/content": "workspace:*",

@@ -14,3 +14,4 @@ export * from './progress';
 export * from './traits';
 export * from './flows';
 export * from './events';
+export * from './school-bots';

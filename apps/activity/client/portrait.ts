@@ -1,7 +1,7 @@
 // Retrato redondo que vai no topo do botão.
-// Padrão: personagem original gerado por código (varia por jogador).
-// Personalizado: coloque imagens em client/public/portraits/ e liste em portraits.json:
-//   { "A1": "camisa9.png", "B1": "rival.png" }   (chave = id do slot: A1..A4, AG, B1..B4, BG)
+// Ordem: 1) `p.portrait` (foto da ficha do jogador, servida em /api/portrait/<id>, ou retrato do bot da escola em
+// /bots/<id>.webp); 2) jogador humano sem foto: personagem original gerado por código; 3) bots dos treinos rápidos:
+// imagens de client/public/portraits/ listadas em portraits.json por slot ({ "A1": "camisa9.png" }); 4) original.
 
 import type { PlayerState as Player } from "@ego/rules";
 
@@ -45,7 +45,7 @@ const EYES = ["#2b6cff", "#3aa86b", "#a8642b", "#7b3fc4", "#c43f5a", "#1f9bb0"];
 
 /** Personagem original estilo anime, desenhado com formas simples. */
 function drawOriginal(ctx: CanvasRenderingContext2D, p: Player, bg: string) {
-  const r = rng(hash(p.id + String(p.number)));
+  const r = rng(hash((p.human ?? p.id) + String(p.number)));
   const pick = <T,>(a: T[]) => a[Math.floor(r() * a.length)];
   const hair = pick(HAIR), skin = pick(SKIN), eye = pick(EYES);
   const style = Math.floor(r() * 4);
@@ -166,15 +166,21 @@ export function makePortrait(p: Player, teamColor: string, onUpdate: () => void)
   drawOriginal(ctx, p, teamColor);
   finish();
 
-  void loadManifest().then(async (m) => {
-    const file = m[p.id];
-    if (!file) return;
-    const img = await loadImage(`/portraits/${file}`);
-    if (!img) return;
+  const show = async (src: string | null) => {
+    const img = src ? await loadImage(src) : null;
+    if (!img) return false;
     ctx.clearRect(0, 0, SIZE, SIZE);
     drawImageCover(ctx, img);
     finish();
     onUpdate();
-  });
+    return true;
+  };
+  void (async () => {
+    if (p.portrait && (await show(p.portrait))) return;
+    // humano sem foto fica com o personagem original (nunca com o rosto de um bot de treino)
+    if (p.human || p.portrait) return;
+    const file = (await loadManifest())[p.id];
+    if (file) await show(`/portraits/${file}`);
+  })();
   return canvas;
 }

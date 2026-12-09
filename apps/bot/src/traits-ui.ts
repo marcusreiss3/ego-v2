@@ -54,7 +54,7 @@ export function flowBlock(id: string | null | undefined): string {
 export function staminaOf(c: { attrs: { fisico: number }; traits?: string[] }, gearRegen = 0) {
   const t = traitStamina(c.traits);
   const max = staminaMax(c.attrs.fisico, t.max);
-  const regen = staminaRegen(c.attrs.fisico) + t.regen + gearRegen;
+  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen + gearRegen);
   const sprint = Math.max(5, STAMINA.sprintCost + t.sprint);
   return { max, regen, rest: regen + STAMINA.restBonus, sprint, tired: Math.ceil(max * STAMINA.tiredRatio), exhausted: Math.ceil(max * STAMINA.exhaustedRatio), tierLabel: STAMINA_TIER_LABEL };
 }

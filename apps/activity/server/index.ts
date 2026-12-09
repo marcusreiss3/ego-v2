@@ -15,9 +15,15 @@ import {
   LINEUP_ORDER,
   LINEUP_TAG,
   OFFICIAL_MATCH_COINS,
+  SLOT_TAG,
   STAGE_LABEL,
   getMode,
   getRegionalTeam,
+  getSchoolBot,
+  botRefId,
+  isBotRef,
+  schoolBots,
+  schoolBotPortrait,
   areaReached,
   friendlyReward,
   getLineage,
@@ -267,7 +273,9 @@ function eventInfo(uid: string) {
       captain: tv.captain?.discordId === uid,
       captainName: tv.captain?.name ?? null,
       members: tv.members.map((m) => ({ id: m.discordId, name: m.name, position: m.position, level: m.level })),
-      lineup: LINEUP_ORDER.map((slot) => ({ slot, label: LINEUP_LABEL[slot], tag: LINEUP_TAG[slot], id: l[slot] ?? null })),
+      // bots da escola: o capitão escala cada um onde quiser (o preferido aparece no rótulo)
+      bots: schoolBots(entry.team).map((b) => ({ id: `bot:${b.id}`, name: b.name, tag: SLOT_TAG[b.slot], keeper: b.slot === "G", lineage: getLineage(b.lineage)?.name ?? b.lineage, portrait: schoolBotPortrait(b), bio: b.bio })),
+      lineup: LINEUP_ORDER.map((slot) => ({ slot, label: LINEUP_LABEL[slot], tag: LINEUP_TAG[slot], id: l[slot] ?? null, name: repo.events.ownerName(l[slot] ?? null), bot: isBotRef(l[slot]) })),
       editable: tv.captain?.discordId === uid && (ev.status === "grupos" || ev.status === "mata") && !playing,
       next: next ? matchCard(next) : null,
       results: ms.filter((m) => m.status === "encerrada" && (m.home === entry.team || m.away === entry.team)).map(matchCard),
@@ -298,11 +306,16 @@ function lobbyAll(room: Room) {
 function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
   const ev = room.event!;
   const present = new Set([...room.sockets.values()].map((x) => x.userId));
+  // nomes de quem joga (inscritos e bots da escola); "chegou" só vale para humanos
+  const full = repo.events.matchLineups(repo.events.match(ev.matchId)!);
   const side = (team: "A" | "B") => {
     const l = ev.owners[team];
+    const names = team === "A" ? full.home : full.away;
     return LINEUP_ORDER.map((slot) => {
       const id = l[slot] ?? null;
-      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : null, here: !!id && present.has(id) };
+      const ref = names[slot] ?? null;
+      const bot = isBotRef(ref) ? getSchoolBot(botRefId(ref)) : null;
+      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : bot ? bot.name : null, bot: !!bot, portrait: bot ? schoolBotPortrait(bot) : id ? repo.rosterOf(id)?.portrait ?? null : null, here: !!id && present.has(id) };
     });
   };
   const mine = ev.owners.A && Object.values(ev.owners.A).includes(c.userId) ? "A" : Object.values(ev.owners.B).includes(c.userId) ? "B" : null;
@@ -514,6 +527,7 @@ function restoreBot(room: Room, p: PlayerState) {
   p.techs = { ...(o.techs ?? {}) };
   p.traits = [...(o.traits ?? [])];
   p.flow = o.flow ?? null;
+  p.portrait = o.portrait ?? null;
   p.folegoMax = maxFolegoOf(p);
   p.folego = Math.min(p.folego, p.folegoMax);
   p.rarity = o.rarity;
@@ -820,8 +834,25 @@ const vite = await createVite({
 
 const publicUrl = { url: "" };
 
+const IMAGE_TYPE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+
 httpServer.on("request", async (req, res) => {
   rememberPublicUrl(req, repo, publicUrl);
+  // retrato do jogador na partida: a foto da ficha aprovada (a mesma que o Discord já mostra no canal de fichas)
+  const pm = req.method === "GET" ? /^\/api\/portrait\/([^/?]+)/.exec(req.url ?? "") : null;
+  if (pm) {
+    const f = repo.fichas.approvedOf(decodeURIComponent(pm[1]));
+    const img = f ? repo.fichas.image(f.id) : null;
+    if (!img) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("sem foto");
+      return;
+    }
+    const ext = img.name.split(".").pop()?.toLowerCase() ?? "";
+    res.writeHead(200, { "Content-Type": IMAGE_TYPE[ext] ?? "application/octet-stream", "Cache-Control": "public, max-age=86400", "X-Content-Type-Options": "nosniff" });
+    res.end(Buffer.from(img.data));
+    return;
+  }
   if (await handleSite(req, res, repo, devLoginAllowed)) return;
   if (req.method === "POST" && req.url === "/api/token") {
     try {

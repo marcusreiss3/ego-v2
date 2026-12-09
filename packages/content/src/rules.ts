@@ -59,9 +59,11 @@ export const STATUS = {
 /**
  * Fôlego (sistema único para motor, Activity, bot e site):
  * - Máximo = 80 + 2 × Físico (+ traços). Físico 3 → 86 · 10 → 100 · 17 → 114.
- * - Recupera no começo de cada turno do jogador: 6 + 1 a cada 5 de Físico (+ equipamento, talentos, traços).
- *   Ficar parado e sem ação ("descansar") recupera +8 a mais.
- * - Toda ação gasta (ACTION_STAMINA); a corrida custa 15; técnicas custam o que dizem.
+ * - Recupera no começo de cada turno do jogador: 3 + 1 a cada 5 de Físico, mais o extra de equipamento, talentos e
+ *   traços SOMADO e limitado a +5 (sem teto, uma build alta recuperava mais do que qualquer ação gastava).
+ * - Toda ação gasta (ACTION_STAMINA), andar também (1 por casa depois da primeira); a corrida custa 18; técnicas
+ *   custam o que dizem.
+ * - Ações simples recuperam: parado e sem fazer nada +10; marcar, pedir a bola e ler o chute +4.
  * - Faixas: Descansado (≥ 70%) · Normal · Cansado (< 30%: −2 nas rolagens) · Exausto (< 10%: −4 nas rolagens,
  *   −1 casa de movimento, sem corrida).
  * - Intervalo devolve metade do que falta; depois de gol, todos recuperam 10.
@@ -71,11 +73,16 @@ export const STAMINA = {
   max: 100,
   baseMax: 80,
   perFisico: 2,
-  regenPerTurn: 6,
+  regenPerTurn: 3,
   /** +1 de recuperação a cada N de Físico. */
   regenFisicoStep: 5,
-  restBonus: 8,
-  sprintCost: 15,
+  /** Teto do extra de recuperação por turno (equipamento + talentos + traços). */
+  regenExtraCap: 5,
+  /** Parado e sem ação. */
+  restBonus: 10,
+  /** Casas andadas de graça por turno; cada casa a mais custa 1. */
+  freeCells: 1,
+  sprintCost: 18,
   sprintCells: 2,
   /** Cansado abaixo desta fração do máximo. */
   tiredRatio: 0.3,
@@ -87,23 +94,23 @@ export const STAMINA = {
   goalRecover: 10,
 } as const;
 
-/** Fôlego gasto por ação básica. */
+/** Fôlego gasto por ação básica (negativo = recupera). "nada" parado vira descanso (restBonus). */
 export const ACTION_STAMINA: Record<string, number> = {
   nada: 0,
-  pedir: 0,
-  ler: 0,
-  comandar: 0,
-  repor: 2,
-  marcar: 3,
-  proteger: 4,
-  passe_rasteiro: 3,
-  passe_alto: 5,
-  passe_espaco: 5,
-  cruzamento: 5,
-  chute: 8,
-  drible: 6,
-  drible_forte: 8, // chapéu e arrancada
-  desarme: 7,
+  pedir: -4,
+  ler: -4,
+  marcar: -4,
+  comandar: 3,
+  repor: 4,
+  proteger: 6,
+  passe_rasteiro: 6,
+  passe_alto: 9,
+  passe_espaco: 9,
+  cruzamento: 10,
+  chute: 14,
+  drible: 11,
+  drible_forte: 14, // chapéu e arrancada
+  desarme: 12,
   tecnica: 0, // a técnica já tem o próprio custo
 };
 

@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@ego/content": "workspace:*"
+    "@ego/content": "workspace:*",
+    "@ego/rules": "workspace:*"
   }
 }

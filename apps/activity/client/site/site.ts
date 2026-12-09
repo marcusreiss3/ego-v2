@@ -569,7 +569,7 @@ const tracosPending = (c: Char) => !!c.traitPending || c.traits.length < c.trait
 function staminaOf(c: Char) {
   const t = traitStamina(c.traits);
   const max = staminaMax(c.attrs.fisico, t.max);
-  const regen = staminaRegen(c.attrs.fisico) + t.regen;
+  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen);
   return { max, regen, rest: regen + STAMINA.restBonus, sprint: Math.max(5, STAMINA.sprintCost + t.sprint), tired: Math.ceil(max * STAMINA.tiredRatio), exhausted: Math.ceil(max * STAMINA.exhaustedRatio) };
 }
 

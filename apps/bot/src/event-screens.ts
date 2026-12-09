@@ -17,8 +17,19 @@ import {
   performanceScore,
   type EventReward,
 } from "@ego/content";
-import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, Repo, TeamView } from "@ego/db";
+import { botRefId, getLineage, getSchoolBot, isBotRef, schoolBots, SLOT_TAG } from "@ego/content";
+import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, PlannedMatch, Repo, TeamView } from "@ego/db";
+import type { ArtMatch } from "./event-art";
 import { ButtonStyle, bar, btn, e, gallery, num, row, section, select, sep, emojiUrl, text, type Part } from "./ui";
+
+/** Arte gerada na hora (o bot desenha e anexa com este nome). */
+export interface ArtSpec {
+  file: string;
+  title: string;
+  subtitle: string;
+  matches: ArtMatch[];
+  accent?: string;
+}
 
 export const EVENT_COLOR = 0xf5c542;
 export const LIVE_COLOR = 0x3b6cff;
@@ -39,6 +50,43 @@ export const ts = (ms: number, style: "F" | "f" | "t" | "R" | "d" = "f") => `<t:
 export const teamName = (id: string) => getRegionalTeam(id)?.name ?? id;
 const tag = (id: string) => getRegionalTeam(id)?.tag ?? id.slice(0, 3).toUpperCase();
 const mention = (id: string) => (/^\d+$/.test(id) ? `<@${id}>` : id);
+/** Brasão da escola (emoji do app). */
+export const crestE = (id: string | null | undefined) => (id ? e(`escola-${id}`) : "") || e("trofeu-regional");
+const vsE = () => e("confronto-vs") || "**×**";
+/** "🛡 **Akudo**". */
+const teamMd = (id: string) => `${crestE(id)} **${teamName(id)}**`;
+const ordinal = (n: number) => `${n}ª`;
+const stageTag = (m: { stage: string }) => (m.stage === "A" || m.stage === "B" ? `Grupo ${m.stage}` : m.stage === "semi" ? "Semifinal" : "Final");
+
+/** Uma linha do cronograma: ⚽ 20:00 — 🛡 Akudo VS 🛡 Aomori · Grupo A. */
+function cronoLine(o: { home: string | null; away: string | null; homeLabel?: string; awayLabel?: string; at: number; tag?: string; m?: EventMatch | null }): string {
+  const side = (id: string | null, label?: string) => (id ? teamMd(id) : `${e("calendario-evento")} *${label ?? "a definir"}*`);
+  const m = o.m;
+  const mid = m?.status === "encerrada" ? `**${m.scoreHome} × ${m.scoreAway}**${m.pensHome != null ? ` *(${m.pensHome}×${m.pensAway} pên.)*` : ""}` : vsE();
+  const live = m?.status === "jogando" ? ` · ${e("apito")} **ao vivo**` : "";
+  return `${e("bola")} **${ts(o.at, "t")}** — ${side(o.home, o.homeLabel)} ${mid} ${side(o.away, o.awayLabel)}${o.tag ? ` · \`${o.tag}\`` : ""}${live}`;
+}
+
+const artOf = (m: EventMatch, withTag = true): ArtMatch => ({ home: m.home, away: m.away, at: m.scheduledAt, tag: withTag ? stageTag(m) : undefined, score: m.status === "encerrada" ? [m.scoreHome ?? 0, m.scoreAway ?? 0] : null, live: m.status === "jogando" });
+const artOfPlanned = (k: PlannedMatch, i: number): ArtMatch => ({
+  home: k.home.team,
+  away: k.away.team,
+  homeLabel: k.home.label,
+  awayLabel: k.away.label,
+  at: k.at,
+  tag: k.stage === "final" ? "Final" : `Semifinal ${i + 1}`,
+  score: k.real?.status === "encerrada" ? [k.real.scoreHome ?? 0, k.real.scoreAway ?? 0] : null,
+});
+
+/** Nome de quem ocupa o lugar: inscrito ou "Hiroki (BOT)". */
+function ownerText(repo: Repo, v: string | null): string {
+  if (!v) return "*bot*";
+  if (isBotRef(v)) {
+    const b = getSchoolBot(botRefId(v));
+    return b ? `${b.name} *· bot ${SLOT_TAG[b.slot]}*` : "*bot*";
+  }
+  return repo.getCharacter(v)?.name ?? "?";
+}
 
 function rewardText(r: EventReward): string {
   return [r.coins ? `${e("moeda-jogo")} ${num(r.coins)} moedas` : "", r.xp ? `${e("xp")} ${num(r.xp)} XP` : "", r.shards ? `${e("moeda-premium")} ${r.shards} Ego Shards` : "", r.item ? `item ${r.item === "lendaria" ? "Lendário" : r.item === "epica" ? "Épico" : "Raro"}` : ""]
@@ -66,7 +114,7 @@ function teamRow(t: TeamView): string {
   const n = t.members.length;
   const state = t.full ? ` · ${e("area-trancada")} cheia` : t.locked ? ` · ${e("area-trancada")} travada` : "";
   const cap = t.captain ? ` · ${e("chefe")} ${t.captain.name}` : n === 0 ? " · *vaga de capitão*" : "";
-  return `**${t.team.name}** \`${t.team.tag}\` ${bar(n, EVENT_RULES.teamMax, EVENT_RULES.teamMax)} ${n}/${EVENT_RULES.teamMax}${cap}${state}`;
+  return `${crestE(t.team.id)} **${t.team.name}** \`${t.team.tag}\` ${bar(n, EVENT_RULES.teamMax, EVENT_RULES.teamMax)} ${n}/${EVENT_RULES.teamMax}${cap}${state}`;
 }
 
 /** Mensagem pública do evento: muda sozinha a cada inscrição e quando as inscrições fecham. */
@@ -91,7 +139,7 @@ export function announceScreen(repo: Repo, ev: EventRow): Part[] {
       `**${e("calendario-evento")} Como funciona**\n` +
         `${e("check-in")} Ficha aprovada · uma inscrição por evento · até **${EVENT_RULES.teamMax}** por escola\n` +
         `${e("chefe")} O primeiro a entrar vira **capitão** e monta a escalação\n` +
-        `${e("bola")} Vaga sobrando? Um bot completa o time — ninguém fica sem jogo\n` +
+        `${e("bola")} Vaga sobrando? Um dos **6 bots da escola** (nome, posição e linhagem próprios) completa o time — o capitão escolhe onde cada um joga\n` +
         `${e("apito")} Partidas de **20 min** (2 × 10, intervalo de 2) pela Activity, aba **Eventos**\n` +
         `-# Grupos de 4 → semifinais → final. Todo inscrito avança para a próxima etapa; a colocação muda as recompensas.`,
     ),
@@ -106,7 +154,7 @@ export function announceScreen(repo: Repo, ev: EventRow): Part[] {
             label: `${t.team.name} · ${t.members.length}/${EVENT_RULES.teamMax}${t.full ? " · cheia" : t.locked ? " · travada" : ""}`,
             value: t.team.id,
             description: t.captain ? `Capitão: ${t.captain.name} · ${t.team.motto}` : `Vazia: quem entrar vira capitão · ${t.team.motto}`,
-            icon: t.full || t.locked ? "area-trancada" : "trofeu-regional",
+            icon: t.full || t.locked ? "area-trancada" : `escola-${t.team.id}`,
           })),
         ),
       ),
@@ -147,7 +195,7 @@ export function joinConfirm(uid: string, t: TeamView, current: EntryRow | null, 
   const role = t.members.length === 0 ? `Você vai ser o **capitão** da ${t.team.name}: monta a escalação antes das partidas.` : `O capitão é **${t.captain!.name}**.`;
   const swap = current ? `\n${e("area-trancada")} Você sai da **${teamName(current.team)}**${wasCaptain ? " e perde a capitania" : ""}.` : "";
   return [
-    section(`## ${e("trofeu-regional")} Entrar na ${t.team.name}?\n-# ${t.team.motto}\n${role}${swap}`, emojiUrl("trofeu-regional")),
+    section(`## ${crestE(t.team.id)} Entrar na ${t.team.name}?\n-# ${t.team.motto}\n${role}${swap}`, emojiUrl(`escola-${t.team.id}`) ?? emojiUrl("trofeu-regional")),
     sep(),
     text(`**${e("check-in")} Elenco atual** · ${t.members.length}/${EVENT_RULES.teamMax}\n${members}`),
     row(btn(`ev|${uid}|ok|${t.team.id}`, current ? "Confirmar troca" : "Confirmar inscrição", { style: ButtonStyle.Success, icon: "check-in" }), btn(`ev|${uid}|x`, "Cancelar")),
@@ -159,11 +207,10 @@ export function noticeCard(title: string, body: string, icon = "check-in"): Part
 
 // ---------- minha inscrição / minha partida ----------
 
-function lineupText(lineup: Lineup, members: EntryRow[]): string {
-  const name = (id: string | null) => (id ? members.find((m) => m.discordId === id)?.name ?? "?" : "*bot*");
+function lineupText(repo: Repo, lineup: Lineup, members: EntryRow[]): string {
   const bench = members.filter((m) => !Object.values(lineup).includes(m.discordId));
   return (
-    LINEUP_ORDER.map((s) => `\`${LINEUP_TAG[s].padEnd(3)}\` ${name(lineup[s] ?? null)}`).join("\n") +
+    LINEUP_ORDER.map((s) => `\`${LINEUP_TAG[s].padEnd(3)}\` ${ownerText(repo, lineup[s] ?? null)}`).join("\n") +
     (bench.length ? `\n-# Reserva: ${bench.map((b) => b.name).join(", ")}` : "")
   );
 }
@@ -179,11 +226,12 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   }
   const t = repo.events.teams(ev.id).find((x) => x.team.id === entry.team)!;
   const captain = t.captain?.discordId === uid;
-  const parts: Part[] = [text(`## ${e("trofeu-regional")} ${t.team.name} \`${t.team.tag}\`\n-# ${t.team.motto} · ${captain ? `${e("chefe")} você é o capitão` : `capitão ${t.captain?.name ?? "—"}`}${msg ? `\n${msg}` : ""}`)];
+  const parts: Part[] = [section(`## ${crestE(t.team.id)} ${t.team.name} \`${t.team.tag}\`\n-# ${t.team.motto} · ${captain ? `${e("chefe")} você é o capitão` : `capitão ${t.captain?.name ?? "—"}`}${msg ? `\n${msg}` : ""}`, emojiUrl(`escola-${t.team.id}`))];
   if (ev.status === "inscricoes") {
     parts.push(
       sep(),
-      text(`**${e("check-in")} Elenco** · ${t.members.length}/${EVENT_RULES.teamMax}\n${t.members.map((m, i) => `${i === 0 ? e("chefe") : "·"} ${m.name}${m.position === "goleiro" ? " · goleiro" : ""}`).join("\n")}\n-# Vagas restantes viram bots. Inscrições fecham ${ts(ev.closesAt, "R")}.`),
+      text(`**${e("check-in")} Elenco** · ${t.members.length}/${EVENT_RULES.teamMax}\n${t.members.map((m, i) => `${i === 0 ? e("chefe") : "·"} ${m.name}${m.position === "goleiro" ? " · goleiro" : ""}`).join("\n")}\n-# Vagas restantes ficam com os bots da escola. Inscrições fecham ${ts(ev.closesAt, "R")}.`),
+      text(`**${e("bola")} Bots da ${t.team.name}**\n${botRoster(t.team.id)}`),
       row(btn(`ev|${uid}|sair`, "Cancelar inscrição", { style: ButtonStyle.Danger })),
     );
     return { parts, color: t.team.color };
@@ -192,7 +240,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   const next = repo.events.nextMatchOf(ev.id, entry.team);
   const mine = repo.events.matches(ev.id).filter((m) => m.home === entry.team || m.away === entry.team);
   const nextTxt = next
-    ? `${STAGE_LABEL[next.stage]}${next.stage === "A" || next.stage === "B" ? ` · rodada ${next.round}` : ""}\n**${teamName(next.home)}** × **${teamName(next.away)}**\n${next.status === "jogando" ? `${e("apito")} **Rolando agora** — entre pela Activity → Eventos` : `${e("calendario-evento")} Apito ${ts(next.scheduledAt, "f")} · ${ts(next.scheduledAt, "R")}\n-# A sala abre ${ts(next.scheduledAt - EVENT_RULES.roomOpensMs, "R")}`}`
+    ? `${STAGE_LABEL[next.stage]}${next.stage === "A" || next.stage === "B" ? ` · rodada ${next.round}` : ""}\n${teamMd(next.home)} ${vsE()} ${teamMd(next.away)}\n${next.status === "jogando" ? `${e("apito")} **Rolando agora** — entre pela Activity → Eventos` : `${e("calendario-evento")} Apito ${ts(next.scheduledAt, "f")} · ${ts(next.scheduledAt, "R")}\n-# A sala abre ${ts(next.scheduledAt - EVENT_RULES.roomOpensMs, "R")}`}`
     : ev.status === "encerrado"
       ? `Campanha encerrada · **${PLACEMENT_LABEL[repo.events.placementsOf(ev.id)[entry.team] ?? "grupos"]}**`
       : "Sem partida marcada agora. Aguarde a próxima fase.";
@@ -200,7 +248,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
     sep(),
     text(`**${e("apito")} Próxima partida**${!next && group ? ` · Grupo ${group}` : ""}\n${nextTxt}`),
     sep(),
-    text(`**${e("chefe")} Escalação**\n${lineupText(repo.events.lineupOf(ev.id, entry.team), t.members)}`),
+    text(`**${e("chefe")} Escalação**\n${lineupText(repo, repo.events.lineupOf(ev.id, entry.team), t.members)}`),
   );
   const done = mine.filter((m) => m.status === "encerrada");
   if (done.length) parts.push(text(`**${e("ranking")} Campanha**\n${done.map((m) => matchLine(m, entry.team)).join("\n")}`));
@@ -211,21 +259,44 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   return { parts, color: t.team.color };
 }
 
-/** Escalação: um menu por posição (o capitão escolhe; o gol só aceita goleiro). */
+/** Elenco de bots da escola: nome, posição preferida, linhagem. */
+function botRoster(team: string): string {
+  return schoolBots(team)
+    .map((b) => `\`${SLOT_TAG[b.slot].padEnd(3)}\` **${b.name}** · ${getLineage(b.lineage)?.name ?? b.lineage} · *${b.bio}*`)
+    .join("\n");
+}
+
+/** Escalação: um menu por posição com inscritos e bots da escola (o gol só aceita goleiro). */
 export function lineupScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): { parts: Part[]; color: number } | null {
   const entry = repo.events.entryOf(ev.id, uid);
   if (!entry) return null;
   const t = repo.events.teams(ev.id).find((x) => x.team.id === entry.team)!;
   const l = repo.events.lineupOf(ev.id, entry.team);
+  const where = (v: string, s: string) => {
+    const at = Object.entries(l).find(([k, x]) => x === v && k !== s)?.[0];
+    return at ? ` · hoje em ${LINEUP_TAG[at]}` : "";
+  };
   const parts: Part[] = [
-    text(`## ${e("chefe")} Escalação · ${t.team.name}\n-# Vale para a próxima partida. Quem faltar é jogado pela IA com a própria ficha; vaga vazia vira bot.${msg ? `\n${msg}` : ""}`),
+    section(
+      `## ${e("chefe")} Escalação · ${t.team.name}\n-# Vale para a próxima partida. Escolha inscritos ou bots da escola para cada posição; quem faltar é jogado pela IA com a própria ficha. Bot fora da posição dele rende menos.${msg ? `\n${msg}` : ""}`,
+      emojiUrl(`escola-${t.team.id}`),
+    ),
     sep(),
   ];
   for (const s of LINEUP_ORDER) {
-    const pool = t.members.filter((m) => (s === "G") === (m.position === "goleiro"));
+    const keeper = s === "G";
+    const pool = t.members.filter((m) => keeper === (m.position === "goleiro"));
+    const bots = schoolBots(entry.team).filter((b) => keeper === (b.slot === "G"));
     const opts = [
-      { label: "Bot", value: "-", description: "Um bot ocupa a posição", default: !l[s] },
-      ...pool.map((m) => ({ label: m.name, value: m.discordId, description: `Nível ${m.level}${Object.entries(l).find(([k, v]) => v === m.discordId && k !== s) ? ` · hoje em ${LINEUP_LABEL[Object.entries(l).find(([, v]) => v === m.discordId)![0]]}` : ""}`, default: l[s] === m.discordId })),
+      { label: "Automático", value: "-", description: "O bot da escola desta posição entra", default: !l[s] },
+      ...pool.map((m) => ({ label: m.name, value: m.discordId, description: `Inscrito · nível ${m.level}${where(m.discordId, s)}`, icon: "chefe", default: l[s] === m.discordId })),
+      ...bots.map((b) => ({
+        label: `${b.name} (BOT)`,
+        value: `bot:${b.id}`,
+        description: `${SLOT_TAG[b.slot]}${b.slot === s ? "" : " fora da posição"} · ${getLineage(b.lineage)?.name ?? b.lineage}${where(`bot:${b.id}`, s)}`.slice(0, 100),
+        icon: "bola",
+        default: l[s] === `bot:${b.id}`,
+      })),
     ];
     parts.push(row(select(`ev|${uid}|pos|${s}`, `${LINEUP_TAG[s]} · ${LINEUP_LABEL[s]}`, opts)));
   }
@@ -241,43 +312,71 @@ function groupBlock(repo: Repo, ev: EventRow, g: "A" | "B"): string {
   return ids
     .map((id) => {
       const t = teams.find((x) => x.team.id === id)!;
-      const people = t.members.length ? t.members.map((m) => m.name).join(", ") : "só bots";
+      const people = t.members.length ? t.members.map((m) => m.name).join(", ") : "elenco de bots da escola";
       const bots = EVENT_RULES.teamMax + 1 - t.members.length;
-      return `**${t.team.name}** \`${t.team.tag}\` · ${people}${t.members.length ? ` · *+${bots} bot${bots > 1 ? "s" : ""}*` : ""}`;
+      return `${crestE(id)} **${t.team.name}** \`${t.team.tag}\` · ${people}${t.members.length ? ` · *+${bots} bot${bots > 1 ? "s" : ""}*` : ""}`;
     })
     .join("\n");
 }
 
-function roundsBlock(ms: EventMatch[]): string {
+/** Linha curta (quando a arte já mostra os brasões): "20:00 · Akudo × Aomori · Grupo A". */
+function shortLine(o: { home: string | null; away: string | null; homeLabel?: string; awayLabel?: string; at: number; tag?: string; m?: EventMatch | null }): string {
+  const side = (id: string | null, label?: string) => (id ? `**${teamName(id)}**` : `*${label ?? "a definir"}*`);
+  const mid = o.m?.status === "encerrada" ? `**${o.m.scoreHome}×${o.m.scoreAway}**` : "×";
+  return `\`${o.tag ?? ""}\` ${side(o.home, o.homeLabel)} ${mid} ${side(o.away, o.awayLabel)}`;
+}
+
+/**
+ * Agenda completa: rodadas dos grupos e o mata-mata (previsto desde o sorteio, com "1º do A" até definir).
+ * `compact`: sem emojis por linha (a mensagem com a arte do cronograma já mostra os brasões).
+ */
+function roundsBlock(repo: Repo, ev: EventRow, compact = false): string {
+  const line = compact ? shortLine : cronoLine;
+  const ms = repo.events.matches(ev.id).filter((m) => m.stage === "A" || m.stage === "B");
   const times = [...new Set(ms.map((m) => m.scheduledAt))].sort((a, b) => a - b);
-  return times
-    .map((at, i) => {
-      const list = ms.filter((m) => m.scheduledAt === at);
-      const label = list[0].stage === "semi" ? "Semifinais" : list[0].stage === "final" ? "Final" : `Rodada ${i + 1}`;
-      return `**${label}** · ${ts(at, "f")} · ${ts(at, "R")}\n${list.map((m) => `${m.stage === "A" || m.stage === "B" ? `\`${m.stage}\` ` : ""}${matchLine(m)}`).join("\n")}`;
-    })
-    .join("\n");
+  const groups = times.map((at, i) => {
+    const list = ms.filter((m) => m.scheduledAt === at);
+    return `**${ordinal(i + 1)} rodada** · ${ts(at, compact ? "t" : "f")}\n${list.map((m) => line({ home: m.home, away: m.away, at: m.scheduledAt, tag: compact ? m.stage : stageTag(m), m })).join("\n")}`;
+  });
+  const ko = repo.events.plannedKnockout(ev.id);
+  const semis = ko.filter((k) => k.stage === "semi");
+  const final = ko.find((k) => k.stage === "final");
+  const out = [...groups];
+  if (semis.length)
+    out.push(`**${e("trofeu-regional")} Semifinais** · ${ts(semis[0].at, compact ? "t" : "f")}\n${semis.map((k, i) => line({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: `SF${i + 1}`, m: k.real })).join("\n")}`);
+  if (final) out.push(`**${e("trofeu-copa")} Final** · ${ts(final.at, compact ? "t" : "f")}\n${line({ home: final.home.team, away: final.away.team, homeLabel: final.home.label, awayLabel: final.away.label, at: final.at, tag: "FINAL", m: final.real })}`);
+  return out.join(compact ? "\n" : "\n\n");
 }
 
-/** Publicado quando as inscrições fecham: grupos sorteados e a agenda. */
-export function groupsScreen(repo: Repo, ev: EventRow): Part[] {
-  const ms = repo.events.matches(ev.id);
-  return [
-    gallery(`attachment://${BANNER.tabela}`),
-    text(`-# Inscrições encerradas · sorteio feito pelo bot · ${repo.events.entries(ev.id).length} inscritos`),
-    sep(),
-    text(`**${e("trofeu-regional")} Grupo A**\n${groupBlock(repo, ev, "A")}`),
-    text(`**${e("trofeu-regional")} Grupo B**\n${groupBlock(repo, ev, "B")}`),
-    sep(),
-    text(`**${e("calendario-evento")} Agenda da fase de grupos**\n${roundsBlock(ms)}\n-# A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos. Capitães: confiram a escalação.`),
-    row(btn("ev|-|minha", "Minha partida", { style: ButtonStyle.Primary, icon: "apito" }), btn("ev|-|jogar", "Abrir Activity", { icon: "bola" }), btn("ev|-|tabela", "Tabela", { icon: "ranking" })),
-  ];
+/** Publicado quando as inscrições fecham: grupos sorteados, agenda completa (até a final) e a arte da 1ª rodada. */
+export function groupsScreen(repo: Repo, ev: EventRow): { parts: Part[]; art: ArtSpec } {
+  const ms = repo.events.matches(ev.id).filter((m) => m.stage === "A" || m.stage === "B");
+  const ko = repo.events.plannedKnockout(ev.id);
+  return {
+    parts: [
+      text(`## ${e("trofeu-regional")} GRUPOS SORTEADOS — JOGOS REGIONAIS\n-# Inscrições encerradas · sorteio feito pelo bot · ${repo.events.entries(ev.id).length} inscritos`),
+      text(`Oito escolas, dois grupos, uma taça. Os dois melhores de cada grupo vão às **semifinais**; os vencedores decidem tudo na **final**.`),
+      sep(),
+      text(`**${e("trofeu-regional")} Grupo A**\n${groupBlock(repo, ev, "A")}`),
+      text(`**${e("trofeu-regional")} Grupo B**\n${groupBlock(repo, ev, "B")}`),
+      sep(),
+      text(`**${e("calendario-evento")} Cronograma completo** · horários no seu fuso\n${roundsBlock(repo, ev, true)}`),
+      text(`-# A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos. Capitães: montem a escalação (inscritos e bots da escola).`),
+      gallery("attachment://cronograma.png"),
+      row(btn("ev|-|minha", "Minha partida", { style: ButtonStyle.Primary, icon: "apito" }), btn("ev|-|jogar", "Abrir Activity", { icon: "bola" }), btn("ev|-|tabela", "Tabela", { icon: "ranking" })),
+    ],
+    art: {
+      file: "cronograma.png",
+      title: "Cronograma",
+      subtitle: "Jogos Regionais · grupos, semifinais e final",
+      matches: [...ms.map((m) => ({ ...artOf(m), tag: `R${m.round} · ${stageTag(m)}` })), ...ko.map(artOfPlanned)],
+    },
+  };
 }
 
 export function scheduleScreen(repo: Repo, ev: EventRow): Part[] {
-  const ms = repo.events.matches(ev.id);
-  if (!ms.length) return [text(`## ${e("calendario-evento")} Agenda\nA agenda sai quando as inscrições fecharem (${ts(ev.closesAt, "R")}).`)];
-  return [text(`## ${e("calendario-evento")} Agenda · Jogos Regionais\n-# Horários no seu fuso`), sep(), text(roundsBlock(ms).slice(0, 3800))];
+  if (!repo.events.matches(ev.id).length) return [text(`## ${e("calendario-evento")} Agenda\nA agenda sai quando as inscrições fecharem (${ts(ev.closesAt, "R")}).`)];
+  return [text(`## ${e("calendario-evento")} Cronograma · Jogos Regionais\n-# Horários no seu fuso · semifinais e final já marcadas`), sep(), text(roundsBlock(repo, ev).slice(0, 3800))];
 }
 
 function tableBlock(repo: Repo, ev: EventRow, g: "A" | "B"): string {
@@ -287,10 +386,10 @@ function tableBlock(repo: Repo, ev: EventRow, g: "A" | "B"): string {
     .map((r, i) => {
       const n = teamName(r.team).slice(0, 10).padEnd(10);
       const gd = (r.gd > 0 ? `+${r.gd}` : String(r.gd)).padStart(3);
-      return `\`${i + 1}  ${n} ${r.played}  ${r.won}  ${r.drawn}  ${r.lost} ${gd} ${String(r.pts).padStart(2)}\`${i < 2 ? ` ${e("escada")}` : ""}`;
+      return `${crestE(r.team)} \`${i + 1}  ${n} ${r.played}  ${r.won}  ${r.drawn}  ${r.lost} ${gd} ${String(r.pts).padStart(2)}\`${i < 2 ? ` ${e("escada")}` : ""}`;
     })
     .join("\n");
-  return `${head}\n${body}`;
+  return `${e("bola")} ${head}\n${body}`;
 }
 
 export function tableScreen(repo: Repo, ev: EventRow): Part[] {
@@ -302,7 +401,16 @@ export function tableScreen(repo: Repo, ev: EventRow): Part[] {
     text(`**Grupo A**\n${tableBlock(repo, ev, "A")}`),
     text(`**Grupo B**\n${tableBlock(repo, ev, "B")}`),
   ];
-  if (ko.length) parts.push(sep(), text(`**${e("trofeu-regional")} Mata-mata**\n${ko.map((m) => `\`${m.stage === "final" ? "FINAL" : "SEMI "}\` ${matchLine(m)}`).join("\n")}`));
+  const planned = repo.events.plannedKnockout(ev.id);
+  void ko;
+  parts.push(
+    sep(),
+    text(
+      `**${e("trofeu-regional")} Mata-mata**\n${planned
+        .map((k, i) => cronoLine({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: k.stage === "final" ? "FINAL" : `SF${i + 1}`, m: k.real }))
+        .join("\n")}`,
+    ),
+  );
   parts.push(text(`-# Desempate: ${TIEBREAKERS.join(" › ")}`));
   return parts;
 }
@@ -321,43 +429,92 @@ export function resultScreen(m: EventMatch): Part[] {
   const winner = m.winner ? teamName(m.winner) : null;
   const pens = m.pensHome != null ? `\n-# Pênaltis: ${teamName(m.home)} ${m.pensHome} × ${m.pensAway} ${teamName(m.away)}` : "";
   return [
-    text(`## ${e("apito")} ${tag(m.home)} ${m.scoreHome} × ${m.scoreAway} ${tag(m.away)}\n-# ${stage} · ${m.simulated ? "simulada com as fichas (ninguém em campo)" : "jogada ao vivo"}`),
-    text(`**${teamName(m.home)}** ${score(m)} **${teamName(m.away)}**${pens}\n${winner ? `${e("trofeu-regional")} Vitória da **${winner}**` : "Empate"}`),
+    section(`## ${e("apito")} ${tag(m.home)} ${m.scoreHome} × ${m.scoreAway} ${tag(m.away)}\n-# ${stage} · ${m.simulated ? "simulada com as fichas (ninguém em campo)" : "jogada ao vivo"}`, m.winner ? emojiUrl(`escola-${m.winner}`) : emojiUrl("apito")),
+    text(`${teamMd(m.home)} ${score(m)} ${teamMd(m.away)}${pens}\n${winner ? `${crestE(m.winner)} Vitória da **${winner}**` : "Empate"}`),
     sep(),
     text(`**${e("bola")} Gols**\n${teamName(m.home)}: ${scorers(m.home)}\n${teamName(m.away)}: ${scorers(m.away)}${best && performanceScore(best.stats) > 0 ? `\n${e("despertar")} Melhor em campo: **${best.name}** (${teamName(best.team)})` : ""}`),
   ];
 }
 
-/** Chamada da rodada: sala aberta, quem joga e o botão da Activity. */
-export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[] } {
+const FLAVOR: Record<string, { intro: string; outro: string }> = {
+  r1: {
+    intro: "Começa a fase de grupos. Oito escolas, uma taça — e cada ponto agora vale uma vaga nas semifinais.",
+    outro: "Entrem em campo e mostrem que a sua escola não veio só para participar.",
+  },
+  r2: {
+    intro: "Metade do caminho. Quem venceu quer confirmar; quem tropeçou não pode mais errar.",
+    outro: "A tabela começa a desenhar quem realmente tem ego para chegar ao topo.",
+  },
+  r3: {
+    intro: "Última rodada dos grupos. Daqui saem os quatro semifinalistas — não existe mais espaço para hesitação.",
+    outro: "Joguem para dominar. Só os dois melhores de cada grupo seguem vivos.",
+  },
+  semi: {
+    intro: "Mata-mata. Quem perder está fora; empate vai direto para os pênaltis.",
+    outro: "Duas vagas na final. Nenhuma desculpa.",
+  },
+  final: {
+    intro: "A GRANDE FINAL. Vinte minutos separam duas escolas da taça dos Jogos Regionais.",
+    outro: "Só existe um protagonista dentro de campo. Hoje ele tem nome e escola.",
+  },
+};
+
+/**
+ * Cronograma de uma rodada (no molde dos cronogramas de liga): título, chamada, lista "⚽ horário — escola VS
+ * escola", fechamento, a arte dos confrontos e os botões. É a chamada quando a sala abre (menciona os inscritos).
+ */
+export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[]; art: ArtSpec } {
   const ids = new Set<string>();
-  const lines = ms.map((m) => {
-    for (const t of [m.home, m.away]) for (const p of repo.events.entries(ev.id).filter((x) => x.team === t)) ids.add(p.discordId);
-    return `${m.stage === "A" || m.stage === "B" ? `\`${m.stage}\` ` : ""}**${teamName(m.home)}** × **${teamName(m.away)}**`;
-  });
-  const label = ms[0].stage === "semi" ? "Semifinais" : ms[0].stage === "final" ? "FINAL" : `Rodada ${ms[0].round}`;
+  for (const m of ms) for (const t of [m.home, m.away]) for (const p of repo.events.entries(ev.id).filter((x) => x.team === t)) ids.add(p.discordId);
+  const first = ms[0];
+  const key = first.stage === "semi" ? "semi" : first.stage === "final" ? "final" : `r${Math.min(3, first.round)}`;
+  const title = first.stage === "semi" ? "SEMIFINAIS" : first.stage === "final" ? "A GRANDE FINAL" : `${ordinal(first.round)} RODADA DE CONFRONTOS`;
+  const f = FLAVOR[key] ?? FLAVOR.r1;
   const who = [...ids].map(mention).join(" ");
+  const lines = ms.map((m, i) => cronoLine({ home: m.home, away: m.away, at: m.scheduledAt, tag: m.stage === "semi" ? `SF${i + 1}` : m.stage === "final" ? undefined : stageTag(m), m }));
   return {
     parts: [
-      section(`## ${e("apito")} ${label}: sala aberta!\n-# Apito ${ts(ms[0].scheduledAt, "R")} · ${ts(ms[0].scheduledAt, "t")}\n${lines.join("\n")}`, emojiUrl("apito")),
-      text(`${who || "-# Só bots nesta rodada: o bot simula no horário."}\n-# Entre pela Activity → aba **Eventos** → *Entrar na partida*. Ausentes são jogados pela IA com a própria ficha.`),
-      row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" }), btn("ev|-|minha", "Minha partida", { icon: "apito" })),
+      text(`## ${first.stage === "final" ? e("trofeu-copa") : e("trofeu-regional")} ${title} — JOGOS REGIONAIS`),
+      text(`Atenção, escolas dos Jogos Regionais.\n\n${f.intro}`),
+      text(`**${e("calendario-evento")} Cronograma dos jogos:**\n${lines.join("\n")}\n-# Sala aberta agora · apito ${ts(first.scheduledAt, "R")} · horários no seu fuso`),
+      text(`${f.outro}\n\n${who || "-# Só bots nesta rodada: o bot simula no horário."}`),
+      gallery(`attachment://cronograma.png`),
+      text(`-# Entre pela Activity → aba **Eventos** → *Entrar na partida*. Ausentes são jogados pela IA com a própria ficha.`),
+      row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" }), btn("ev|-|minha", "Minha partida", { icon: "apito" }), btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" })),
     ],
     mentions: [...ids].filter((x) => /^\d+$/.test(x)),
+    art: {
+      file: "cronograma.png",
+      title: first.stage === "semi" ? "Semifinais" : first.stage === "final" ? "A Grande Final" : `${ordinal(first.round)} Rodada`,
+      subtitle: first.stage === "semi" || first.stage === "final" ? "Jogos Regionais · mata-mata" : "Jogos Regionais · fase de grupos",
+      accent: first.stage === "final" ? "#F5C542" : first.stage === "semi" ? "#22D3EE" : undefined,
+      matches: ms.map((m, i) => ({ ...artOf(m), tag: m.stage === "semi" ? `Semifinal ${i + 1}` : stageTag(m) })),
+    },
   };
 }
 
-/** Semifinais ou final definidas. */
-export function phaseScreen(repo: Repo, ev: EventRow, step: "semis" | "final"): Part[] {
-  const ms = repo.events.matches(ev.id).filter((m) => m.stage === (step === "semis" ? "semi" : "final"));
-  const title = step === "semis" ? "Semifinais definidas" : "Temos uma FINAL";
-  const sub = step === "semis" ? "1º do A × 2º do B · 1º do B × 2º do A · empate vai aos pênaltis" : "Quem vencer leva a taça dos Regionais";
-  return [
-    section(`## ${e("trofeu-regional")} ${title}\n-# ${sub}`, emojiUrl("trofeu-regional")),
-    sep(),
-    text(ms.map((m) => `**${teamName(m.home)}** × **${teamName(m.away)}**\n${e("calendario-evento")} ${ts(m.scheduledAt, "f")} · ${ts(m.scheduledAt, "R")}`).join("\n")),
-    row(btn("ev|-|tabela", "Tabela", { icon: "ranking" }), btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })),
-  ];
+/** Semifinais ou final definidas: confrontos com brasão, horário e a arte do mata-mata. */
+export function phaseScreen(repo: Repo, ev: EventRow, step: "semis" | "final"): { parts: Part[]; art: ArtSpec } {
+  const ko = repo.events.plannedKnockout(ev.id);
+  const list = ko.filter((k) => k.stage === (step === "semis" ? "semi" : "final"));
+  const title = step === "semis" ? "SEMIFINAIS DEFINIDAS" : "TEMOS UMA FINAL";
+  const sub = step === "semis" ? "1º do A × 2º do B · 1º do B × 2º do A · empate vai aos pênaltis" : "Quem vencer leva a taça dos Jogos Regionais";
+  const final = ko.find((k) => k.stage === "final");
+  return {
+    parts: [
+      text(`## ${step === "final" ? e("trofeu-copa") : e("trofeu-regional")} ${title} — JOGOS REGIONAIS\n-# ${sub}`),
+      text(`**${e("calendario-evento")} Confrontos:**\n${list.map((k, i) => cronoLine({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: step === "semis" ? `SF${i + 1}` : "FINAL", m: k.real })).join("\n")}${step === "semis" && final ? `\n\n${e("trofeu-copa")} **Final** · ${ts(final.at, "f")} · vencedores das semifinais` : ""}`),
+      gallery("attachment://cronograma.png"),
+      row(btn("ev|-|tabela", "Tabela", { icon: "ranking" }), btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" }), btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })),
+    ],
+    art: {
+      file: "cronograma.png",
+      title: step === "semis" ? "Semifinais" : "A Grande Final",
+      subtitle: "Jogos Regionais · mata-mata",
+      accent: step === "semis" ? "#22D3EE" : "#F5C542",
+      matches: list.map((k) => artOfPlanned(k, list.indexOf(k))),
+    },
+  };
 }
 
 /** Encerramento: campeão, prêmios individuais e o que cada colocação recebeu. */
@@ -370,9 +527,9 @@ export function championScreen(repo: Repo, ev: EventRow, payout: PayoutLine[]): 
   const nameOf = (id: string) => repo.getCharacter(id)?.name ?? "Jogador";
   const place = (["campeao", "vice", "semi", "grupos"] as const).map((p) => `**${PLACEMENT_LABEL[p]}** · ${rewardText(PLACEMENT_REWARD[p])} · ${payout.filter((l) => l.placement === p).length} jogador(es)`).join("\n");
   return [
-    gallery(`attachment://${BANNER.campeao}`),
+    gallery(`attachment://campeao.png`),
     text(
-      `## ${e("trofeu-regional")} ${champ?.name ?? "—"} é campeã dos Regionais!\n-# ${champ?.motto ?? ""}\n${final ? `Final: ${matchLine(final)}` : ""}\n${e("chefe")} ${roster(ev.data.champion ?? "")}\n-# Vice: **${teamName(ev.data.vice ?? "")}**`,
+      `## ${crestE(ev.data.champion)} ${champ?.name ?? "—"} é campeã dos Regionais!\n-# ${champ?.motto ?? ""}\n${final ? `Final: ${matchLine(final)}` : ""}\n${e("chefe")} ${roster(ev.data.champion ?? "")}\n-# Vice: ${crestE(ev.data.vice)} **${teamName(ev.data.vice ?? "")}**`,
     ),
     sep(),
     text(

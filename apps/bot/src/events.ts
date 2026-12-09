@@ -40,6 +40,8 @@ import {
   teamName,
   ts,
 } from "./event-screens";
+import { championArt, scheduleArt } from "./event-art";
+import type { ArtSpec } from "./event-screens";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, e, edit, notice, row, text, view, type Part } from "./ui";
 
@@ -95,12 +97,26 @@ export function setupEvents(repo: Repo, client: Client) {
 
   // ---------- canal ----------
 
-  async function post(ev: EventRow, parts: Part[], color: number, opts: { files?: string[]; mentions?: string[] } = {}) {
+  /** Desenha a arte (cronograma, campeão) para anexar; se falhar, a mensagem sai sem a imagem. */
+  async function render(art: ArtSpec | { file: string; png: () => Promise<Buffer> }): Promise<AttachmentBuilder | null> {
+    try {
+      const png = "png" in art ? await art.png() : await scheduleArt(art);
+      return new AttachmentBuilder(png, { name: art.file });
+    } catch (err) {
+      console.error("arte do evento:", err);
+      return null;
+    }
+  }
+
+  async function post(ev: EventRow, parts: Part[], color: number, opts: { files?: string[]; mentions?: string[]; art?: AttachmentBuilder | null } = {}) {
     if (!ev.channelId) return null;
     const ch = await client.channels.fetch(ev.channelId).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
+    // sem a arte, tira a galeria que apontava para ela (o Discord recusa anexo inexistente)
+    const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.png") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
+    const files = [...(opts.files ?? []).map(file), ...(opts.art ? [opts.art] : [])];
     return ch
-      .send({ ...edit(card(color, parts)), files: (opts.files ?? []).map(file), allowedMentions: { users: opts.mentions ?? [] } })
+      .send({ ...edit(card(color, shown)), files, allowedMentions: { users: opts.mentions ?? [] } })
       .catch((err) => (console.error("evento:", err), null));
   }
 
@@ -151,15 +167,23 @@ export function setupEvents(repo: Repo, client: Client) {
 
   async function onClosed(ev: EventRow) {
     refreshAnnouncement(ev.id);
-    await post(ev, groupsScreen(repo, ev), LIVE_COLOR, { files: [BANNER.tabela] });
+    const s = groupsScreen(repo, ev);
+    await post(ev, s.parts, LIVE_COLOR, { art: await render(s.art) });
   }
 
   async function onAdvance(ev: EventRow, step: "semis" | "final" | "encerrado", payout?: Parameters<typeof championScreen>[2]) {
     const fresh = repo.events.get(ev.id)!;
     if (step === "encerrado") {
-      await post(fresh, championScreen(repo, fresh, payout ?? []), getRegionalTeam(fresh.data.champion ?? "")?.color ?? EVENT_COLOR, { files: [BANNER.campeao] });
+      const champ = fresh.data.champion ?? "";
+      const final = repo.events.matches(fresh.id).find((m) => m.stage === "final");
+      const finalTxt = final ? `Final: ${teamName(final.home)} ${final.scoreHome} × ${final.scoreAway} ${teamName(final.away)}${final.pensHome != null ? ` (${final.pensHome}×${final.pensAway} nos pênaltis)` : ""}` : undefined;
+      const art = await render({ file: "campeao.png", png: () => championArt({ team: champ, final: finalTxt }) });
+      await post(fresh, championScreen(repo, fresh, payout ?? []), getRegionalTeam(champ)?.color ?? EVENT_COLOR, { art });
       refreshAnnouncement(ev.id);
-    } else await post(fresh, phaseScreen(repo, fresh, step), EVENT_COLOR);
+    } else {
+      const s = phaseScreen(repo, fresh, step);
+      await post(fresh, s.parts, EVENT_COLOR, { art: await render(s.art) });
+    }
   }
 
   let busy = false;
@@ -180,7 +204,7 @@ export function setupEvents(repo: Repo, client: Client) {
           for (const t of times) {
             repo.events.patchData(ev.id, (d) => (d.pinged = [...(d.pinged ?? []), t]));
             const call = roundCallScreen(repo, ev, pending.filter((m) => m.scheduledAt === t));
-            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions });
+            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions, art: await render(call.art) });
           }
           for (const m of repo.events.dueForSim(ev.id)) simulate(m);
           await announceResults(ev);
@@ -251,7 +275,7 @@ export function setupEvents(repo: Repo, client: Client) {
       const md =
         `## ${e("trofeu-regional")} Publicar os Jogos Regionais?\n-# Confira antes: o anúncio sai em <#${ch}> para todo mundo\n` +
         `${e("calendario-evento")} Inscrições até ${ts(closes, "f")} (${ts(closes, "R")})\n` +
-        `${e("apito")} 1ª rodada **${first} min** depois · rodadas a cada **${gap} min** · 5 rodadas no total (3 de grupos, semis, final)\n` +
+        `${e("apito")} 1ª rodada **${first} min** depois · rodadas a cada **${gap} min** · 5 rodadas no total (3 de grupos, semifinais, final), todas no cronograma desde o sorteio\n` +
         `${e("area-trancada")} Trava de balanceamento: **${diff ? `diferença máx. ${diff}` : "desligada (bots completam)"}**`;
       return i.reply(
         view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${reg}|${first}|${gap}|${diff}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),

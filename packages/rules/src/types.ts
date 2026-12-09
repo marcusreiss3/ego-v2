@@ -82,6 +82,8 @@ export interface PlayerSetup {
   traits?: string[];
   /** Flow equipado (id de conteúdo): ativa sozinho quando a condição acontece, 1× por tempo. */
   flow?: string | null;
+  /** Retrato na Activity (caminho servido pelo servidor: foto da ficha ou bot de escola). */
+  portrait?: string | null;
   /** Usuário do Discord que controla; null = bot. */
   human: string | null;
   /** Dificuldade quando é bot. */

@@ -4,10 +4,10 @@ import { getTechnique, type ModeConfig, type RollTag } from '@ego/content';
 import { dribbleDest, holderOf } from './actions';
 import { bestShotZone, dribbleChance, passChance, shotChance, tackleChance, withPos } from './chances';
 import { effectiveTech } from './effects';
-import { attackDir, attackGoalX, cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, midY, opponents, teammates } from './grid';
+import { attackDir, attackGoalX, cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, midY, opponents, ownGoalX, teammates } from './grid';
 import type { Rng } from './rng';
 import { hasStatus, modeOf, rngOf } from './state';
-import { actionOptions, moveCells, techProblem } from './turn';
+import { actionOptions, actionStamina, moveCells, moveStamina, techProblem } from './turn';
 import type { ActionInput, Cell, Difficulty, DribbleType, MatchState, PlayerState, TurnInput, Zone } from './types';
 
 interface Profile {
@@ -47,11 +47,6 @@ function stepToward(s: MatchState, p: PlayerState, target: Cell, avoid = 0): Cel
     if (sc < bestS) { bestS = sc; best = c; }
   }
   return best;
-}
-
-function laneFor(p: PlayerState, m: ModeConfig): number {
-  const f = m.formation.find((x) => x.slot === p.id.slice(1));
-  return f?.pos.y ?? midY(m);
 }
 
 // ---------- técnicas ----------
@@ -175,35 +170,119 @@ function carrierPlans(s: MatchState, p: PlayerState, prof: Profile): Plan[] {
 }
 
 // ---------- sem a bola ----------
+//
+// Cada jogador tem uma posição-base (a do lugar dele na formação) e uma faixa de campo da função. O bloco do time
+// acompanha a bola só em parte: ninguém larga a função para ir atrás dela. Só UM pressiona o portador, um segundo
+// cobre o passe mais perigoso e o resto segura a forma, marcando quem entrar na sua zona.
+
+/** Faixa de campo da função, em "avanço" (0 = linha do próprio gol, width-1 = linha do gol adversário). */
+function roleBand(role: string | undefined, m: ModeConfig): [number, number] {
+  const w = m.width;
+  const mid = Math.floor(w / 2);
+  switch (role) {
+    case 'zagueiro':
+      return [1, mid + 1];
+    case 'meia':
+      return [2, w - 4];
+    case 'ponta':
+      return [3, w - 2];
+    case 'atacante':
+      return [mid - 2, w - 2];
+    default:
+      return [1, w - 2];
+  }
+}
+
+const roleOf = (p: PlayerState, m: ModeConfig) => m.formation.find((f) => f.slot === p.id.slice(1))?.role;
+/** Avanço de uma coluna para o time (A ataca para +x). */
+const advance = (x: number, team: 'A' | 'B', m: ModeConfig) => (team === 'A' ? x : m.width - 1 - x);
+const fromAdvance = (u: number, team: 'A' | 'B', m: ModeConfig) => (team === 'A' ? u : m.width - 1 - u);
+
+/**
+ * Onde o jogador deve estar agora: base da formação deslocada pela bola (em parte), com o ajuste da função
+ * quando o time ataca ou defende, presa na faixa da função.
+ */
+function shapeTarget(s: MatchState, p: PlayerState, attacking: boolean): Cell {
+  const m = modeOf(s);
+  const f = m.formation.find((x) => x.slot === p.id.slice(1));
+  const role = f?.role;
+  const home = f?.pos ?? { x: Math.floor(m.width / 3), y: midY(m) };
+  const ball = s.ball.pos;
+  const midU = (m.width - 1) / 2;
+  const ballU = advance(ball.x, p.team, m);
+  // o bloco anda com a bola (mais no ataque), mas nunca tudo
+  let u = home.x + (ballU - midU) * (attacking ? 0.75 : 0.6);
+  if (attacking) u += role === 'atacante' ? 2 : role === 'ponta' ? 1.5 : role === 'meia' ? 0.5 : 0;
+  else u -= role === 'zagueiro' ? 1 : role === 'meia' ? 1 : role === 'atacante' ? 0 : 0.5;
+  const [lo, hi] = roleBand(role, m);
+  u = Math.max(lo, Math.min(hi, Math.round(u)));
+  // ponta segura a lateral; os outros pendem um pouco para o lado da bola
+  const lean = role === 'ponta' ? 0.12 : role === 'zagueiro' ? 0.3 : 0.4;
+  let y = Math.round(home.y + (ball.y - midY(m)) * lean);
+  if (role === 'ponta' && attacking) y = home.y < midY(m) ? Math.min(y, m.wingLanes - 1) : Math.max(y, m.height - m.wingLanes);
+  return clampCell({ x: fromAdvance(u, p.team, m), y }, m);
+}
+
+/** Passo até o alvo gastando pouco: perto da posição fica parado (descansa); evita amontoar com companheiros. */
+function holdShape(s: MatchState, p: PlayerState, target: Cell): Cell | null {
+  const m = modeOf(s);
+  const far = cheb(p.pos, target);
+  const tired = p.folego < p.folegoMax * 0.35;
+  if (far === 0 || (far === 1 && tired)) return null;
+  const mates = teammates(s, p).filter((t) => !t.keeper);
+  const cells = moveCells(s, p.id);
+  let best: Cell | null = null;
+  let bestS = far + 0.01;
+  for (const c of cells) {
+    const crowd = mates.filter((t) => cheb(t.pos, c) <= 1).length * 0.6;
+    // cansado anda o mínimo: cada casa pesa mais
+    const cost = cheb(p.pos, c) * (tired ? 0.25 : 0.04);
+    const sc = cheb(c, target) + Math.abs(c.y - target.y) * 0.05 + crowd + cost;
+    if (sc < bestS) { bestS = sc; best = c; }
+  }
+  void m;
+  return best;
+}
 
 function offBall(s: MatchState, p: PlayerState): TurnInput {
   const m = modeOf(s);
   const holder = holderOf(s);
   const dir = attackDir(p.team);
+  const role = roleOf(p, m);
 
   if (p.keeper) return { move: null, action: { kind: 'nada' } };
 
+  // bola solta: o mais perto vai nela; o resto segura a forma
   if (!holder) {
     const mine = s.players.filter((x) => x.team === p.team && !x.keeper && !hasStatus(x, 'caido'));
     const nearest = mine.sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos))[0];
     if (nearest?.id === p.id) return { move: stepToward(s, p, s.ball.pos), action: { kind: 'nada' } };
+    const mv = holdShape(s, p, shapeTarget(s, p, false));
+    return { move: mv, action: { kind: 'nada' } };
   }
 
-  if (holder && holder.team === p.team) {
-    const role = m.formation.find((f) => f.slot === p.id.slice(1))?.role;
-    const depth = role === 'zagueiro' ? -2 : role === 'atacante' ? 3 : 1;
-    const tx = Math.max(1, Math.min(m.width - 2, holder.pos.x + dir * depth));
-    let target = { x: tx, y: laneFor(p, m) };
-    if (role !== 'zagueiro' && inFinalThird(holder.pos, holder.team, m) && inWing(holder.pos, m)) target = { x: attackGoalX(p.team, m) - dir * 1, y: midY(m) };
-    else if (role === 'atacante' && inFinalThird(holder.pos, holder.team, m)) target = { x: attackGoalX(p.team, m) - dir * 2, y: midY(m) + (p.pos.y < midY(m) ? -1 : 1) };
-    const mv = stepToward(s, p, clampCell(target, m), 0.6);
-    return { move: mv, action: { kind: 'pedir' } };
+  // ---------- meu time com a bola ----------
+  if (holder.team === p.team) {
+    let target = shapeTarget(s, p, true);
+    const final = inFinalThird(holder.pos, holder.team, m);
+    // infiltração: o atacante ataca a área; o meia aparece de frente para o portador
+    if (role === 'atacante' && final) target = { x: attackGoalX(p.team, m) - dir * 2, y: midY(m) + (holder.pos.y < midY(m) ? 1 : -1) };
+    else if (role !== 'zagueiro' && role !== 'ponta' && final && inWing(holder.pos, m)) target = { x: attackGoalX(p.team, m) - dir * 2, y: midY(m) };
+    else if (role === 'meia') target = { x: holder.pos.x - dir * 2, y: Math.round((holder.pos.y + midY(m)) / 2) };
+    target = clampCell(target, m);
+    const mv = holdShape(s, p, target);
+    const at = mv ?? p.pos;
+    const open = !opponents(s, p).some((o) => !o.keeper && cheb(o.pos, at) <= 1);
+    // pedir só livre; cansado e já no lugar, descansa
+    const rest = !mv && p.folego < p.folegoMax * 0.5;
+    return { move: mv, action: rest ? { kind: 'nada' } : open ? { kind: 'pedir' } : { kind: 'nada' } };
   }
 
-  const ref = holder?.pos ?? s.ball.pos;
+  // ---------- adversário com a bola ----------
   const defenders = s.players.filter((x) => x.team === p.team && !x.keeper && !hasStatus(x, 'caido'));
-  const presser = [...defenders].sort((a, b) => cheb(a.pos, ref) - cheb(b.pos, ref))[0];
-  if (holder && presser?.id === p.id) {
+  const byDist = [...defenders].sort((a, b) => cheb(a.pos, holder.pos) - cheb(b.pos, holder.pos) || (a.folego > b.folego ? -1 : 1));
+  const presser = byDist[0];
+  if (presser?.id === p.id) {
     const spots: Cell[] = [];
     for (let dx = -1; dx <= 1; dx++)
       for (let dy = -1; dy <= 1; dy++) {
@@ -219,17 +298,38 @@ function offBall(s: MatchState, p: PlayerState): TurnInput {
       const mv = spot && !eq(spot, p.pos) ? spot : null;
       const at = mv ?? p.pos;
       const c = withPos(s, p, at, () => (cheb(at, holder.pos) === 1 && !holder.keeper ? tackleChance(s, p, holder.id) : 0));
-      if (c > 0.33) return { move: mv, action: { kind: 'desarme', target: holder.id } };
+      // sem fôlego, só marca (recupera) em vez do bote
+      if (c > 0.33 && p.folego > 20) return { move: mv, action: { kind: 'desarme', target: holder.id } };
       return { move: mv, action: { kind: 'marcar', target: holder.id } };
     }
     return { move: stepToward(s, p, holder.pos), action: { kind: 'nada' } };
   }
-  // fecha a faixa entre a bola e o próprio gol
-  const role = m.formation.find((f) => f.slot === p.id.slice(1))?.role;
-  const back = role === 'zagueiro' ? 3 : 1;
-  const tx = Math.max(1, Math.min(m.width - 2, ref.x - dir * back));
-  const ty = Math.round(laneFor(p, m) * 0.6 + ref.y * 0.4);
-  const mv = stepToward(s, p, { x: tx, y: ty });
+
+  // cobertura: o 2º mais perto fecha o companheiro mais perigoso do portador (o mais perto do nosso gol)
+  const ownX = ownGoalX(p.team, m);
+  const threats = opponents(s, p)
+    .filter((o) => !o.keeper && o.id !== holder.id)
+    .sort((a, b) => Math.abs(a.pos.x - ownX) - Math.abs(b.pos.x - ownX));
+  const base = shapeTarget(s, p, false);
+  const [lo, hi] = roleBand(role, m);
+  const inBand = (c: Cell) => {
+    const u = advance(c.x, p.team, m);
+    return u >= lo - 1 && u <= hi + 1;
+  };
+  if (byDist[1]?.id === p.id) {
+    const t = threats.find((o) => inBand(o.pos) && !defenders.some((d) => d.id !== p.id && cheb(d.pos, o.pos) <= 1));
+    if (t) {
+      // fica entre ele e o nosso gol
+      const cover = clampCell({ x: t.pos.x - dir, y: t.pos.y }, m);
+      const mv = holdShape(s, p, cover);
+      const at = mv ?? p.pos;
+      return { move: mv, action: cheb(at, t.pos) <= 1 ? { kind: 'marcar', target: t.id } : { kind: 'nada' } };
+    }
+  }
+  // o resto segura a linha da função e marca quem entrar na zona
+  const zoneThreat = threats.find((o) => cheb(o.pos, base) <= 2 && inBand(o.pos));
+  const target = zoneThreat ? clampCell({ x: zoneThreat.pos.x - dir, y: zoneThreat.pos.y }, m) : base;
+  const mv = holdShape(s, p, target);
   const at = mv ?? p.pos;
   const markable = opponents(s, p).find((o) => !o.keeper && cheb(o.pos, at) <= 1);
   return { move: mv, action: markable ? { kind: 'marcar', target: markable.id } : { kind: 'nada' } };
@@ -307,7 +407,11 @@ export function botTurn(s: MatchState, id: string = s.actor, rng: Rng = rngOf(s)
   const prof = DIFFICULTY[p.difficulty];
   if (p.keeper && s.ball.holder === p.id) return keeperWithBall(s, p, prof);
   if (s.ball.holder === p.id) {
-    const plans = carrierPlans(s, p, prof).sort((a, b) => b.score - a.score);
+    // fôlego pesa na escolha: cansado prefere a jogada barata (passe curto, conduzir) ao drible e à corrida
+    const weight = p.folego < p.folegoMax * 0.3 ? 0.035 : p.folego < p.folegoMax * 0.6 ? 0.012 : 0.004;
+    const plans = carrierPlans(s, p, prof)
+      .map((pl) => ({ ...pl, score: pl.score - weight * (actionStamina(pl.action) + (pl.move ? moveStamina(cheb(p.pos, pl.move)) : 0)) }))
+      .sort((a, b) => b.score - a.score);
     let pick = plans[0];
     if (prof.noise && rng() < prof.noise) pick = plans[Math.floor(rng() * Math.min(4, plans.length))];
     const support = prof.techs ? pickSupport(s, p, pick.tag, pick.action) : null;

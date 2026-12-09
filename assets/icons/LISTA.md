@@ -68,3 +68,12 @@
 - `chefe.png` — escudo de chefe com chifres.
 - `escada.png` — escada com estrela no topo.
 - `treino.png` — cone de treino com bola.
+- `escola-akudo.png` — brasão da escola Akudo (raio) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-aomori.png` — brasão da escola Aomori (floco de neve) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-ichigan.png` — brasão da escola Ichigan (estrela) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-hakuho.png` — brasão da escola Hakuho (asas de garça) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-daruma.png` — brasão da escola Daruma (boneco daruma) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-kanau.png` — brasão da escola Kanau (cometa) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-ikarigaoka.png` — brasão da escola Ikarigaoka (colina com bandeira) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-matsukaze.png` — brasão da escola Matsukaze (pinheiro e vento) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `confronto-vs.png` — selo laranja "VS" do cronograma de partidas (gerado por apps/bot/scripts/escudos.ts).

@@ -5,7 +5,10 @@ import { openDb } from "@ego/db";
 import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile, ranking, spinning } from "../src/screens";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
-import { card, gallery, type Part } from "../src/ui";
+import { readdirSync } from "node:fs";
+import { card, fakeEmojis, gallery, type Part } from "../src/ui";
+// mede com os emojis do app (cada um ocupa ~40 caracteres no texto real); --sem-emojis mede sem eles
+if (!process.argv.includes("--sem-emojis")) fakeEmojis(readdirSync(new URL("../../../assets/icons/", import.meta.url)).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)));
 import { REGIONAL_TEAMS } from "@ego/content";
 import { emptyLine } from "@ego/db";
 import * as EV from "../src/event-screens";
@@ -117,7 +120,7 @@ const screens: Record<string, Part[]> = {
   repo.events.close(id);
   const ev = () => repo.events.get(id)!;
   screens["ev:anuncio-fechado"] = EV.announceScreen(repo, ev());
-  screens["ev:grupos"] = EV.groupsScreen(repo, ev());
+  screens["ev:grupos"] = EV.groupsScreen(repo, ev()).parts;
   screens["ev:chamada"] = EV.roundCallScreen(repo, ev(), repo.events.matches(id).slice(0, 4)).parts;
   screens["ev:minha-partida"] = EV.myEntryScreen(repo, ev(), "9000000000000000000").parts;
   screens["ev:escalacao"] = EV.lineupScreen(repo, ev(), "9000000000000000000", "msg")!.parts;
@@ -127,10 +130,10 @@ const screens: Record<string, Part[]> = {
   screens["ev:resultado"] = EV.resultScreen(repo.events.matches(id)[0]);
   screens["ev:tabela"] = EV.tableScreen(repo, ev());
   repo.events.advance(id);
-  screens["ev:semis"] = EV.phaseScreen(repo, ev(), "semis");
+  screens["ev:semis"] = EV.phaseScreen(repo, ev(), "semis").parts;
   finishAll();
   repo.events.advance(id);
-  screens["ev:final"] = EV.phaseScreen(repo, ev(), "final");
+  screens["ev:final"] = EV.phaseScreen(repo, ev(), "final").parts;
   screens["ev:agenda"] = EV.scheduleScreen(repo, ev());
   finishAll();
   const end = repo.events.advance(id);

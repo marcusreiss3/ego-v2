@@ -2,9 +2,9 @@
 // inscrito. Quem não está conectado continua em campo com a própria ficha, jogado pela IA; lugar sem ninguém
 // fica com um bot comum. Também simula partidas inteiras (sem humanos) e decide pênaltis no mata-mata.
 
-import { DICE_BY_RARITY, getMode, type ModeId } from '@ego/content';
+import { DICE_BY_RARITY, getLineage, getMode, schoolBotLabel, schoolBotPortrait, type ModeId, type Role, type SchoolBot } from '@ego/content';
 import { botTurn } from './ai';
-import { quickSetup } from './bots';
+import { botAttrs, botLoadout, quickSetup } from './bots';
 import { rngFrom, seedFrom } from './rng';
 import { createMatch, gearBuffs, maxFolegoOf } from './state';
 import { applyTurn } from './turn';
@@ -24,6 +24,34 @@ export interface RosterData {
   flow: string | null;
   /** Raridade da linhagem principal (perfil do dado). */
   rarity: Rarity | null;
+  /** Retrato na Activity (foto da ficha ou bot de escola). */
+  portrait?: string | null;
+}
+
+const SLOT_ROLE: Record<string, Role> = { G: 'goleiro', '1': 'atacante', '2': 'ponta', '3': 'ponta', '4': 'meia', '5': 'zagueiro' };
+
+/**
+ * Bot de escola pronto para o campo: atributos da posição PREFERIDA dele até os tetos da linhagem (no nível dado),
+ * técnicas do nível, traço próprio, nome "Hiroki - ATA (BOT)" e retrato. Escalado fora da posição, rende menos.
+ */
+export function schoolBotRoster(b: SchoolBot, level: number): RosterData {
+  const l = getLineage(b.lineage);
+  const rarity = l?.rarity ?? 'comum';
+  const { loadout, techs } = botLoadout(l, level);
+  return {
+    name: schoolBotLabel(b),
+    attrs: botAttrs(SLOT_ROLE[b.slot], level, rarity, l),
+    lineages: l ? [l.id] : [],
+    loadout,
+    techs,
+    variants: {},
+    gear: {},
+    gearFx: {},
+    traits: [b.trait],
+    flow: null,
+    rarity,
+    portrait: schoolBotPortrait(b),
+  };
 }
 
 /** Põe a ficha num lugar da montagem (antes de criar a partida). */
@@ -38,6 +66,7 @@ export function applyRosterSetup(p: PlayerSetup, r: RosterData): void {
   p.gearFx = { ...r.gearFx, uniques: [...(r.gearFx.uniques ?? [])] };
   p.traits = [...r.traits];
   p.flow = r.flow;
+  p.portrait = r.portrait ?? null;
   if (r.rarity) p.rarity = r.rarity;
 }
 

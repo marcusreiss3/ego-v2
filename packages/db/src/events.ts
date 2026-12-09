@@ -8,13 +8,18 @@
 import type { DatabaseSync } from 'node:sqlite';
 import {
   AWARDS,
+  BOT_PREFIX,
   EVENT_RULES,
   GEAR_SLOTS,
   GROUP_ROUNDS,
   PLACEMENT_REWARD,
   REGIONAL_TEAMS,
+  botRefId,
   defenseScore,
   getRegionalTeam,
+  getSchoolBot,
+  isBotRef,
+  schoolBots,
   performanceScore,
   rollItem,
   type AwardId,
@@ -27,6 +32,7 @@ import {
   type Placement,
   type RegionalTeam,
 } from '@ego/content';
+import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
 import type { RosterData } from './index';
 
@@ -195,7 +201,20 @@ export interface StandingRow {
   pts: number;
 }
 
+/** Dono de cada lugar: id do Discord, `bot:<id>` (bot da escola) ou null (o bot da posição entra sozinho). */
 export type Lineup = Record<string, string | null>;
+
+/** Partida do mata-mata prevista na agenda (antes de existir): quem joga ainda é "1º do A", "Vencedor da SF1"... */
+export interface PlannedMatch {
+  stage: 'semi' | 'final';
+  round: number;
+  at: number;
+  /** Equipe já definida ou o rótulo do lugar. */
+  home: { team: string | null; label: string };
+  away: { team: string | null; label: string };
+  /** Já criada no banco (equipes certas). */
+  real: EventMatch | null;
+}
 
 export type AdvanceStep = 'semis' | 'final' | 'encerrado' | null;
 
@@ -347,24 +366,51 @@ export function createEventStore(d: EventDeps) {
 
   // ---------- escalação ----------
 
-  /** Escalação padrão: goleiro no gol, o resto pela ordem de inscrição nas posições de linha. */
-  function autoLineup(members: EntryRow[]): Lineup {
+  /** Vaga vazia recebe o bot da escola daquela posição (ou, se ele já joga em outra, um bot livre que caiba). */
+  function fillBots(l: Lineup, team: string): Lineup {
+    const pool = schoolBots(team);
+    const used = new Set(Object.values(l).filter(isBotRef));
+    const put = (s: string, pick: (b: (typeof pool)[number]) => boolean) => {
+      const b = pool.find((x) => pick(x) && !used.has(BOT_PREFIX + x.id));
+      if (b) used.add((l[s] = BOT_PREFIX + b.id));
+    };
+    for (const s of ALL_SLOTS) if (!l[s]) put(s, (b) => b.slot === s);
+    for (const s of ALL_SLOTS) if (!l[s]) put(s, (b) => (b.slot === 'G') === (s === 'G'));
+    return l;
+  }
+
+  /** Escalação padrão: goleiro no gol, o resto pela ordem de inscrição nas posições de linha, bots nas vagas. */
+  function autoLineup(members: EntryRow[], team: string): Lineup {
     const out: Lineup = Object.fromEntries(ALL_SLOTS.map((s) => [s, null]));
     const gk = members.find((m) => m.position === 'goleiro');
     if (gk) out.G = gk.discordId;
     const line = members.filter((m) => m.position === 'linha');
     LINE_SLOTS.forEach((s, i) => (out[s] = line[i]?.discordId ?? null));
-    return out;
+    return fillBots(out, team);
   }
+
+  /** Quem pode ficar na escalação da equipe: inscritos e bots da própria escola. */
+  const validOwner = (team: string, ids: Set<string>) => (v: string | null) => !!v && (isBotRef(v) ? getSchoolBot(botRefId(v))?.school === team : ids.has(v));
 
   function lineupOf(eventId: number, team: string): Lineup {
     const r = db.prepare('SELECT data FROM event_lineup WHERE event_id = ? AND team = ?').get(eventId, team) as Raw | undefined;
     const members = entries(eventId).filter((e) => e.team === team);
-    if (!r) return autoLineup(members);
-    // quem saiu da equipe some da escalação
-    const ids = new Set(members.map((m) => m.discordId));
+    if (!r) return autoLineup(members, team);
+    // quem saiu da equipe some da escalação; vaga vazia vira o bot da posição
+    const ok = validOwner(team, new Set(members.map((m) => m.discordId)));
     const data = JSON.parse(String(r.data)) as Lineup;
-    return Object.fromEntries(ALL_SLOTS.map((s) => [s, data[s] && ids.has(data[s]!) ? data[s] : null]));
+    const seen = new Set<string>();
+    return fillBots(
+      Object.fromEntries(
+        ALL_SLOTS.map((s) => {
+          const v = data[s] ?? null;
+          if (!ok(v) || seen.has(v!)) return [s, null];
+          seen.add(v!);
+          return [s, v];
+        }),
+      ),
+      team,
+    );
   }
 
   const saveLineup = (eventId: number, team: string, l: Lineup) =>
@@ -508,6 +554,14 @@ export function createEventStore(d: EventDeps) {
     return out;
   }
 
+  /** Bot da escola na escalação, com o nível dos bots daquela equipe. */
+  function botRoster(ref: string, level: number): RosterData | null {
+    const b = getSchoolBot(botRefId(ref));
+    if (!b) return null;
+    const r = schoolBotRoster(b, level);
+    return { ...r, gearFx: { folegoRegen: 0, fluxoGanho: 0, sprintCusto: 0, cdReduce: 0, uniques: [] }, portrait: r.portrait ?? null };
+  }
+
   const lastAt = (ms: EventMatch[]) => Math.max(0, ...ms.map((m) => m.scheduledAt));
   /** Próxima fase: no mínimo 10 minutos (a sala abre na hora) e nunca antes do horário normal da rodada seguinte. */
   const nextSlot = (ev: EventRow, prev: EventMatch[]) => Math.max(now() + EVENT_RULES.roomOpensMs, lastAt(prev) + ev.cfg.roundGapMin * 60_000);
@@ -609,7 +663,7 @@ export function createEventStore(d: EventDeps) {
           const at = first + r * ev.cfg.roundGapMin * 60_000;
           for (const g of ['A', 'B'] as const) for (const [h, a] of pairs) insertMatch(eventId, g, r + 1, groups[g][h], groups[g][a], at);
         });
-        for (const tv of teams(eventId)) saveLineup(eventId, tv.team.id, autoLineup(tv.members));
+        for (const tv of teams(eventId)) saveLineup(eventId, tv.team.id, autoLineup(tv.members, tv.team.id));
         db.prepare("UPDATE event SET status = 'grupos', closes_at = MIN(closes_at, ?) WHERE id = ?").run(t, eventId);
         ev.data.groups = groups;
         saveData(eventId, ev.data);
@@ -621,8 +675,9 @@ export function createEventStore(d: EventDeps) {
     matchLineups,
 
     /**
-     * Capitão (ou staff) põe alguém numa posição. Goleiro só no gol e o gol só para goleiro. Se a pessoa já
-     * estava em outra posição, troca com quem ocupava a nova (quando cabe) ou deixa a antiga para um bot.
+     * Capitão (ou staff) põe alguém numa posição: um inscrito, um bot da escola (`bot:<id>`) ou null (o bot da
+     * posição). Goleiro só no gol e o gol só para goleiro. Se ele já estava em outra posição, troca com quem
+     * ocupava a nova (quando cabe) ou deixa a antiga para o bot da posição.
      */
     setLineup(eventId: number, teamId: string, slot: string, discordId: string | null, by: string, staff = false): EvResult<{ lineup: Lineup }> {
       return tx(() => {
@@ -635,16 +690,18 @@ export function createEventStore(d: EventDeps) {
         if (matches(eventId).some((m) => m.status === 'jogando' && (m.home === teamId || m.away === teamId))) return { ok: false as const, error: 'A equipe está em campo agora: espere o apito final.' };
         const l = lineupOf(eventId, teamId);
         if (discordId) {
-          const who = tv.members.find((m) => m.discordId === discordId);
-          if (!who) return { ok: false as const, error: 'Essa pessoa não é da equipe.' };
-          if ((slot === 'G') !== (who.position === 'goleiro')) return { ok: false as const, error: slot === 'G' ? 'Só goleiro joga no gol.' : 'Goleiro só joga no gol.' };
+          const bot = isBotRef(discordId) ? getSchoolBot(botRefId(discordId)) : null;
+          const who = bot ? null : tv.members.find((m) => m.discordId === discordId);
+          if (isBotRef(discordId) ? bot?.school !== teamId : !who) return { ok: false as const, error: isBotRef(discordId) ? 'Esse bot não é da escola.' : 'Essa pessoa não é da equipe.' };
+          const keeper = bot ? bot.slot === 'G' : who!.position === 'goleiro';
+          if ((slot === 'G') !== keeper) return { ok: false as const, error: slot === 'G' ? 'Só goleiro joga no gol.' : 'Goleiro só joga no gol.' };
           const old = Object.keys(l).find((s) => l[s] === discordId) ?? null;
           const occupant = l[slot];
           if (old) l[old] = occupant && old !== 'G' && slot !== 'G' ? occupant : null;
         }
         l[slot] = discordId;
         saveLineup(eventId, teamId, l);
-        return { ok: true as const, lineup: l };
+        return { ok: true as const, lineup: lineupOf(eventId, teamId) };
       });
     },
 
@@ -825,10 +882,10 @@ export function createEventStore(d: EventDeps) {
       const l = matchLineups(m);
       const all = entries(m.eventId);
       const avg = (xs: EntryRow[]) => (xs.length ? Math.round(xs.reduce((n, e) => n + e.level, 0) / xs.length) : 0);
-      const side = (team: string, lineup: Lineup): EventSide => ({
-        slots: Object.fromEntries(Object.entries(lineup).map(([slot, id]) => [slot, id ? d.roster(id) : null])),
-        level: Math.max(5, avg(all.filter((e) => e.team === team)) || avg(all)),
-      });
+      const side = (team: string, lineup: Lineup): EventSide => {
+        const level = Math.max(5, avg(all.filter((e) => e.team === team)) || avg(all));
+        return { slots: Object.fromEntries(Object.entries(lineup).map(([slot, id]) => [slot, id ? (isBotRef(id) ? botRoster(id, level) : d.roster(id)) : null])), level };
+      };
       return { home: side(m.home, l.home), away: side(m.away, l.away) };
     },
 
@@ -844,10 +901,55 @@ export function createEventStore(d: EventDeps) {
       });
     },
 
-    /** Quem é o dono de cada lugar numa partida (para atribuir as estatísticas). */
+    /** Quem é o dono HUMANO de cada lugar numa partida (estatísticas, chegada no vestiário); bot = null. */
     slotOwners(m: EventMatch): { A: Lineup; B: Lineup } {
       const l = matchLineups(m);
-      return { A: l.home, B: l.away };
+      const humans = (x: Lineup): Lineup => Object.fromEntries(Object.entries(x).map(([k, v]) => [k, isBotRef(v) ? null : v]));
+      return { A: humans(l.home), B: humans(l.away) };
+    },
+
+    /** Nome de quem ocupa o lugar (inscrito ou bot da escola). */
+    ownerName(v: string | null): string | null {
+      if (!v) return null;
+      if (isBotRef(v)) {
+        const b = getSchoolBot(botRefId(v));
+        return b ? `${b.name} (BOT)` : 'Bot';
+      }
+      return d.getChar(v)?.name ?? 'Jogador';
+    },
+
+    /**
+     * Mata-mata na agenda desde o sorteio: semifinais uma rodada depois da última dos grupos e a final uma depois
+     * delas. Antes de existir, cada lado é o rótulo do lugar ("1º do A", "Vencedor SF1").
+     */
+    plannedKnockout(eventId: number): PlannedMatch[] {
+      const ev = get(eventId);
+      if (!ev?.data.groups) return [];
+      const all = matches(eventId);
+      const gap = ev.cfg.roundGapMin * 60_000;
+      const groupMs = all.filter((m) => m.stage === 'A' || m.stage === 'B');
+      const semis = all.filter((m) => m.stage === 'semi');
+      const final = all.find((m) => m.stage === 'final') ?? null;
+      const side = (team: string | null, label: string) => ({ team, label });
+      const semiAt = semis[0]?.scheduledAt ?? lastAt(groupMs) + gap;
+      const SEMI_LABELS: [string, string][] = [
+        ['1º do Grupo A', '2º do Grupo B'],
+        ['1º do Grupo B', '2º do Grupo A'],
+      ];
+      const out: PlannedMatch[] = SEMI_LABELS.map(([h, a], i) => {
+        const real = semis[i] ?? null;
+        return { stage: 'semi', round: 4, at: real?.scheduledAt ?? semiAt, home: side(real?.home ?? null, h), away: side(real?.away ?? null, a), real };
+      });
+      const winner = (m: EventMatch | undefined) => (m?.status === 'encerrada' ? m.winner : null);
+      out.push({
+        stage: 'final',
+        round: 5,
+        at: final?.scheduledAt ?? semiAt + gap,
+        home: side(final?.home ?? winner(semis[0]), 'Vencedor da SF1'),
+        away: side(final?.away ?? winner(semis[1]), 'Vencedor da SF2'),
+        real: final,
+      });
+      return out;
     },
   };
   return store;

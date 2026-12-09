@@ -275,6 +275,16 @@
       .sec.ev { border-top: 2px solid var(--team, var(--you)); }
       .crest { display: inline-grid; place-items: center; min-width: 34px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .5px; color: #0b0f1c; background: var(--team, #3b6cff); box-shadow: 0 0 0 1px #0006 inset; }
       .crest.big { min-width: 46px; height: 30px; font-size: 13px; border-radius: 8px; }
+      .crest { grid-auto-flow: column; gap: 4px; }
+      .crest-img { width: 18px; height: 18px; margin-left: -2px; filter: drop-shadow(0 1px 1px #0008); }
+      .crest.big .crest-img { width: 26px; height: 26px; }
+      .ev-face { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; flex: none; border: 2px solid var(--team, #3b6cff); background: #0f1422; display: inline-grid; place-items: center; }
+      .ev-face.human { border-color: var(--you); }
+      .ev-bots { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; margin-top: 8px; }
+      .ev-bot { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 9px; background: #121828; border: 1px dashed var(--line); }
+      .ev-bot b { display: block; font-size: 12.5px; }
+      .ev-bot small { color: var(--muted); font-size: 10.5px; }
+      .ev-slot optgroup { color: var(--muted); }
       .ev-team { display: flex; align-items: center; gap: 10px; }
       .ev-team div { display: grid; }
       .ev-team small { color: var(--muted); display: flex; align-items: center; gap: 4px; }
