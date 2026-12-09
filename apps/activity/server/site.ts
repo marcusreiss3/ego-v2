@@ -81,12 +81,15 @@ function state(repo: Repo, uid: string) {
     matches: repo.matchesOf(uid, 12),
     shards: repo.shards(uid),
     ficha: fichaInfo(repo, uid),
+    // a página usa para saber se há foto (ficha ou avatar do Discord) e se o servidor é novo o bastante
+    avatar: !!repo.getSetting(`avatar:${uid}`),
+    api: 2,
   };
 }
 
 const ATTRS: AttrKey[] = ["finalizacao", "passe", "drible", "velocidade", "defesa", "fisico", "reflexo"];
 
-function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true } | { ok: false; error: string } {
+function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: string]: unknown } | { ok: false; error: string } {
   const s = (v: unknown) => String(v ?? "");
   switch (a?.type) {
     case "spend":
@@ -124,6 +127,18 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true } | { ok
       return repo.progress.builds.swap(uid, Number(a.slot));
     case "dismantle":
       return repo.dismantle(uid, s(a.item));
+    case "traitRoll":
+      return repo.rollTrait(uid);
+    case "traitChoose":
+      return repo.chooseTrait(uid, s(a.id));
+    case "traitBuySlot":
+      return repo.buyTraitSlot(uid);
+    case "flowStarter":
+      return repo.chooseStarterFlow(uid, s(a.id));
+    case "flowRoll":
+      return repo.rollFlow(uid, a.count === 10 ? 10 : 1);
+    case "flowEquip":
+      return repo.equipFlow(uid, a.id === null ? null : s(a.id));
     default:
       return { ok: false, error: "Ação desconhecida" };
   }
@@ -185,12 +200,14 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     json(res, 200, { user: uid, progression: repo.progress.snapshot(uid), history: repo.progress.xp.history(uid, { limit }) });
     return true;
   }
-  // foto do personagem (imagem da ficha aprovada)
+  // foto do personagem (imagem da ficha aprovada; sem ela, o avatar do Discord guardado pelo bot)
   if (path === "/api/site/foto" && req.method === "GET") {
     const f = repo.fichas.approvedOf(uid);
     const img = f ? repo.fichas.image(f.id) : null;
     if (!img) {
-      json(res, 404, { error: "sem imagem" });
+      const avatar = repo.getSetting(`avatar:${uid}`);
+      if (avatar && /^https:\/\/cdn\.discordapp\.com\//.test(avatar)) redirect(res, avatar);
+      else json(res, 404, { error: "sem imagem" });
       return true;
     }
     const ext = img.name.split(".").pop()?.toLowerCase() ?? "";
@@ -212,7 +229,10 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
       return true;
     }
     const r = act(repo, uid, body);
-    const extra = "success" in r ? { success: r.success, chance: r.chance } : {};
+    const extra: Record<string, unknown> = "success" in r ? { success: r.success, chance: r.chance } : {};
+    // resultados de giro (traço e Flow) para a página animar
+    if (r.ok && "roll" in r) extra.roll = r.roll;
+    if (r.ok && "results" in r) extra.results = (r.results as { flow: { id: string }; duplicate: boolean }[]).map((x) => ({ id: x.flow.id, duplicate: x.duplicate }));
     json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, ...state(repo, uid) } });
     return true;
   }

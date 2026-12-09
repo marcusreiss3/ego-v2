@@ -26,6 +26,18 @@ import {
   MAX_RESONANCE,
   SPIN_COST,
   SPIN10_COST,
+  FLOW_DUPLICATE_REFUND,
+  FLOW_ROLL_COST,
+  FLOW_ROLL10_COST,
+  FLOW_UNLOCK_LEVEL,
+  MAX_TRAIT_SLOTS,
+  TRAIT_SLOT_COST,
+  getFlow,
+  getTrait,
+  rollFlow,
+  rollTrait,
+  type FlowDef,
+  type TraitRoll,
   rollLineage as rollLineageGiro,
   buyProblem,
   loadoutProblem,
@@ -159,7 +171,7 @@ export type ForgeResult =
 
 export interface Repo {
   getCharacter(discordId: string): CharacterRow | null;
-  createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number; pity?: PityState; profile?: CharacterProfile }): CharacterRow;
+  createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number; pity?: PityState; profile?: CharacterProfile; traits?: string[] }): CharacterRow;
   saveCharacter(c: CharacterRow): void;
   /**
    * Soma XP de personagem pelo xp_ledger (sobe de nível, libera pontos e técnicas). `ref` torna o pagamento
@@ -185,6 +197,20 @@ export interface Repo {
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
   /** Shards (moeda paga): saldo e últimas movimentações do currency_ledger (currency = 'shards'). Só leitura por enquanto. */
   shards(discordId: string, limit?: number): { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
+  /** Dá ou tira Ego Shards (staff, compras, passe). Nunca deixa o saldo negativo. */
+  grantShards(discordId: string, delta: number, reason: string): { ok: true; balance: number } | { ok: false; error: string };
+  /** Sorteia o traço de um espaço vazio (fichas sem traço ganham o giro inicial de graça). Mítica fica pendente. */
+  rollTrait(discordId: string, rng?: () => number): TraitResult;
+  /** Escolhe o Traço Mítico entre as três opções pendentes. */
+  chooseTrait(discordId: string, traitId: string): TraitResult;
+  /** Compra um espaço de traço (Ego Shards) e já sorteia o traço dele. */
+  buyTraitSlot(discordId: string, rng?: () => number): TraitResult;
+  /** Escolhe o Flow inicial (grátis, nível 15). */
+  chooseStarterFlow(discordId: string, flowId: string): ForgeResult;
+  /** Giro de Flow com Ego Shards (1× ou 10×). Repetido devolve parte do preço. */
+  rollFlow(discordId: string, count: 1 | 10, rng?: () => number): { ok: true; results: { flow: FlowDef; duplicate: boolean }[]; character: CharacterRow; shards: number } | { ok: false; error: string };
+  /** Equipa um Flow da coleção (null tira). */
+  equipFlow(discordId: string, flowId: string | null): ForgeResult;
   /** Gasta pontos livres num atributo (respeitando o teto; pontos treinados ocupam espaço do teto). */
   spendPoints(discordId: string, attr: AttrKey, n: number): ForgeResult;
   /** Devolve os pontos distribuídos (grátis até o nível 10). Pontos treinados ficam. */
@@ -224,6 +250,8 @@ export interface Repo {
   progress: ProgressService;
   close(): void;
 }
+
+export type TraitResult = { ok: true; roll: TraitRoll; character: CharacterRow } | { ok: false; error: string };
 
 export interface OpenDbOptions {
   /** Relógio (testes). */
@@ -303,6 +331,18 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     if (!cur || itemScore(it, main) > itemScore(cur, main)) c.equipped[it.slot] = it.id;
   };
 
+  const shardBalance = (discordId: string): number =>
+    (db.prepare("SELECT balance FROM currency_ledger WHERE discord_id = ? AND currency = 'shards' ORDER BY id DESC LIMIT 1").get(discordId) as { balance: number } | undefined)?.balance ?? 0;
+
+  /** Sorteia e entrega um traço (mítica fica pendente). Chamar dentro de transação. */
+  const giveTrait = (c: CharacterRow, rng: () => number): TraitResult => {
+    const roll = rollTrait(rng, c.traits);
+    if (roll.rarity === 'mitica') c.traitPending = { choices: roll.choices };
+    else c.traits.push(roll.trait);
+    repo.saveCharacter(c);
+    return { ok: true, roll, character: c };
+  };
+
   /** Lê, altera e grava a ficha dentro de uma transação. */
   function mutate(discordId: string, fn: (c: CharacterRow) => ForgeResult): ForgeResult {
     return tx(() => {
@@ -318,7 +358,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       return row ? normalize(JSON.parse(row.data) as CharacterRow) : null;
     },
 
-    createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random, pity: pity0, profile }) {
+    createCharacter({ discordId, name, position = 'linha', lineage, rng = Math.random, pity: pity0, profile, traits }) {
       return tx(() => {
         const existing = repo.getCharacter(discordId);
         if (existing) return existing;
@@ -359,6 +399,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           owned: { [lin.id]: 1 },
           missions: { day: dayKey(t), stats: {}, claimed: [], checkin: false },
           builds: { active: 0, slots: [null, null], lastSwapDay: null },
+          traits: (traits ?? []).filter((id) => getTrait(id)).slice(0, 1),
+          traitSlots: 1,
+          traitPending: null,
+          flows: { owned: {}, equipped: null },
           ...(profile ? { profile } : {}),
           createdAt: t,
           updatedAt: t,
@@ -529,6 +573,105 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         .prepare("SELECT delta, balance, reason, created_at AS createdAt FROM currency_ledger WHERE discord_id = ? AND currency = 'shards' ORDER BY id DESC LIMIT ?")
         .all(discordId, limit) as { delta: number; balance: number; reason: string; createdAt: number }[];
       return { balance: history[0]?.balance ?? 0, history };
+    },
+
+    grantShards(discordId, delta, reason) {
+      return tx(() => {
+        const bal = shardBalance(discordId);
+        const d = Math.trunc(delta);
+        if (!d) return { ok: false as const, error: 'Quantidade inválida' };
+        if (bal + d < 0) return { ok: false as const, error: `Saldo insuficiente (${bal} Ego Shards)` };
+        ledgerStmt.run(discordId, 'shards', d, bal + d, reason, Date.now());
+        return { ok: true as const, balance: bal + d };
+      });
+    },
+
+    rollTrait(discordId, rng = Math.random) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (c.traitPending) return { ok: false as const, error: 'Escolha primeiro o seu Traço Mítico.' };
+        if (c.traits.length >= c.traitSlots) return { ok: false as const, error: 'Sem espaço de traço livre. Compre um espaço no site.' };
+        return giveTrait(c, rng);
+      });
+    },
+
+    chooseTrait(discordId, traitId) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (!c.traitPending) return { ok: false as const, error: 'Nenhum Traço Mítico para escolher.' };
+        if (!c.traitPending.choices.includes(traitId) || !getTrait(traitId)) return { ok: false as const, error: 'Esse traço não está entre as opções.' };
+        const roll: TraitRoll = { rarity: 'mitica', choices: c.traitPending.choices };
+        c.traits.push(traitId);
+        c.traitPending = null;
+        repo.saveCharacter(c);
+        return { ok: true as const, roll, character: c };
+      });
+    },
+
+    buyTraitSlot(discordId, rng = Math.random) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (c.traitPending) return { ok: false as const, error: 'Escolha primeiro o seu Traço Mítico.' };
+        if (c.traits.length < c.traitSlots) return { ok: false as const, error: 'Você já tem um espaço livre: sorteie o traço dele.' };
+        if (c.traitSlots >= MAX_TRAIT_SLOTS) return { ok: false as const, error: `Máximo de ${MAX_TRAIT_SLOTS} espaços de traço.` };
+        const bal = shardBalance(discordId);
+        if (bal < TRAIT_SLOT_COST) return { ok: false as const, error: `Custa ${TRAIT_SLOT_COST} Ego Shards (você tem ${bal}).` };
+        ledgerStmt.run(discordId, 'shards', -TRAIT_SLOT_COST, bal - TRAIT_SLOT_COST, `espaço de traço ${c.traitSlots + 1}`, Date.now());
+        c.traitSlots++;
+        return giveTrait(c, rng);
+      });
+    },
+
+    chooseStarterFlow(discordId, flowId) {
+      return mutate(discordId, (c) => {
+        if (c.level < FLOW_UNLOCK_LEVEL) return { ok: false, error: `O Flow libera no nível ${FLOW_UNLOCK_LEVEL}.` };
+        const f = getFlow(flowId);
+        if (!f || f.source !== 'inicial') return { ok: false, error: 'Flow inicial inválido.' };
+        if (Object.keys(c.flows.owned).some((id) => getFlow(id)?.source === 'inicial')) return { ok: false, error: 'Você já escolheu o seu Flow inicial.' };
+        c.flows.owned[f.id] = 1;
+        c.flows.equipped = f.id;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
+    },
+
+    rollFlow(discordId, count, rng = Math.random) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (c.level < FLOW_UNLOCK_LEVEL) return { ok: false as const, error: `O Flow libera no nível ${FLOW_UNLOCK_LEVEL}.` };
+        const cost = count === 10 ? FLOW_ROLL10_COST : FLOW_ROLL_COST;
+        let bal = shardBalance(discordId);
+        if (bal < cost) return { ok: false as const, error: `Custa ${cost} Ego Shards (você tem ${bal}).` };
+        bal -= cost;
+        ledgerStmt.run(discordId, 'shards', -cost, bal, `giro de Flow ${count}×`, Date.now());
+        const results: { flow: FlowDef; duplicate: boolean }[] = [];
+        for (let i = 0; i < count; i++) {
+          const flow = rollFlow(rng);
+          const duplicate = (c.flows.owned[flow.id] ?? 0) > 0;
+          c.flows.owned[flow.id] = (c.flows.owned[flow.id] ?? 0) + 1;
+          if (duplicate) {
+            bal += FLOW_DUPLICATE_REFUND;
+            ledgerStmt.run(discordId, 'shards', FLOW_DUPLICATE_REFUND, bal, `Flow repetido (${flow.name})`, Date.now());
+          }
+          results.push({ flow, duplicate });
+        }
+        c.flows.equipped ??= results[0].flow.id;
+        repo.saveCharacter(c);
+        return { ok: true as const, results, character: c, shards: bal };
+      });
+    },
+
+    equipFlow(discordId, flowId) {
+      return mutate(discordId, (c) => {
+        if (flowId !== null && !(c.flows.owned[flowId] > 0)) return { ok: false, error: 'Esse Flow não é seu.' };
+        c.flows.equipped = flowId;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     ledger(discordId, limit = 20) {
@@ -791,10 +934,11 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         // já tinha ficha de jogo (de antes do /ficha guiado): ganha só o nome e os dados de roleplay
         existing.name = data.name;
         existing.profile = profile;
+        if (data.trait && !existing.traits.length) existing.traits = [data.trait];
         repo.saveCharacter(existing);
         return;
       }
-      repo.createCharacter({ discordId, name: data.name, lineage: data.lineage, pity, profile });
+      repo.createCharacter({ discordId, name: data.name, lineage: data.lineage, pity, profile, traits: data.trait ? [data.trait] : [] });
     },
   });
   return repo;

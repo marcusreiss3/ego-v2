@@ -1,0 +1,9 @@
+Skills visuais do EGO (Claude Code)
+
+Mova o CONTEUDO desta pasta para C:\Users\jessi\ego-v2\.claude\
+(a pasta .claude ainda nao existe: pode simplesmente renomear "instalar-skills" para ".claude").
+
+No PowerShell, na raiz do repositorio:
+    Rename-Item instalar-skills .claude
+
+Depois apague este LEIA-ME de dentro de .claude, se quiser.

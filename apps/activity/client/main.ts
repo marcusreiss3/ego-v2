@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { getMode, getTechnique, getLineage, rollItem, DIFFICULTY_LABEL, FLOW, type ModeId } from "@ego/content";
+import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, STAMINA_TIER_LABEL, type ModeId } from "@ego/content";
 import {
   DRIBBLE_INFO,
   actionOptions,
@@ -491,9 +491,12 @@ function renderHud(msg: StateMsg) {
     const lin = p.lineages[0] ? getLineage(p.lineages[0]) : null;
     $("meName").textContent = p.name;
     $("meLin").innerHTML = lin ? `${icon(rarityIcon(lin.rarity), "ico xs")}${lin.name} · ${RARITY_LABEL[lin.rarity]}` : "";
-    $("folegoN").textContent = String(Math.round(p.folego));
+    const fmax = p.folegoMax || 100;
+    const tier = staminaTier(p.folego, fmax);
+    $("folegoN").textContent = `${Math.round(p.folego)}/${fmax}${tier === "cansado" || tier === "exausto" ? ` · ${STAMINA_TIER_LABEL[tier]}` : ""}`;
+    $("folego").dataset.tier = tier;
     $("fluxoN").textContent = String(Math.round(p.fluxo));
-    ($("folego").firstElementChild as HTMLElement).style.width = `${p.folego}%`;
+    ($("folego").firstElementChild as HTMLElement).style.width = `${Math.min(100, (p.folego / fmax) * 100)}%`;
     ($("fluxo").firstElementChild as HTMLElement).style.width = `${p.fluxo}%`;
     $("fluxo").classList.toggle("full", p.fluxo >= FLOW.max);
   }

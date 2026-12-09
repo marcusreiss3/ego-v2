@@ -36,6 +36,7 @@ import {
   drillResult,
   gearBuffs,
   getPlayer,
+  maxFolegoOf,
   quickSetup,
   type DrillState,
   type MatchEvent,
@@ -362,6 +363,12 @@ function applyCharacter(p: PlayerState, c: Conn) {
   p.gearFx = { folegoRegen: g.folegoRegen + tal.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, cdReduce: tal.cdReduce, uniques: [...g.uniques] };
   p.buffs = gearBuffs(p);
   if (g.uniques.includes("fluxo_inicial")) p.fluxo = Math.max(p.fluxo, 25);
+  // traços e Flow da ficha; o fôlego máximo muda com o Físico e os traços
+  p.traits = [...(ch.traits ?? [])];
+  p.flow = ch.flows?.equipped ?? null;
+  const wasFull = p.folego >= p.folegoMax;
+  p.folegoMax = maxFolegoOf(p);
+  p.folego = wasFull ? p.folegoMax : Math.min(p.folego, p.folegoMax);
   if (main) {
     p.rarity = main.rarity;
     p.profile = { ...DICE_BY_RARITY[main.rarity] };
@@ -381,6 +388,10 @@ function restoreBot(room: Room, p: PlayerState) {
   p.lineages = [...o.lineages];
   p.loadout = [...o.loadout];
   p.techs = { ...(o.techs ?? {}) };
+  p.traits = [...(o.traits ?? [])];
+  p.flow = o.flow ?? null;
+  p.folegoMax = maxFolegoOf(p);
+  p.folego = Math.min(p.folego, p.folegoMax);
   p.rarity = o.rarity;
   p.profile = { ...DICE_BY_RARITY[o.rarity] };
 }

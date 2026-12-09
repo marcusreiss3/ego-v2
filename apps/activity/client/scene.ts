@@ -533,7 +533,7 @@ export class Stage {
       t.setLabel(p.human ? p.name : `${p.name} · bot`, p.id === you);
       t.setDown(p.statuses.some((x) => x.id === "caido"));
       const ids: (StatusId | "cansado")[] = p.statuses.map((x) => x.id).filter((id) => id !== "caido" && id !== "tabela" && id !== "reposicao" && id !== "comandado");
-      if (p.folego < STAMINA.tiredBelow) ids.push("cansado");
+      if (p.folego < (p.folegoMax || STAMINA.max) * STAMINA.tiredRatio) ids.push("cansado");
       t.setStatuses(ids);
       t.setLegendary(!!p.gearFx?.uniques?.length);
     }

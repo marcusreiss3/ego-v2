@@ -3,7 +3,7 @@
 // (aprovar/recusar com motivo). Interface em Components V2: um container principal que é atualizado no lugar.
 
 import { fileURLToPath } from "node:url";
-import { GACHA_ODDS, getLineage } from "@ego/content";
+import { GACHA_ODDS, getLineage, getTrait } from "@ego/content";
 import {
   FICHA_RULES,
   FICHA_STEPS,
@@ -17,6 +17,7 @@ import {
   type FichaImage,
   type FichaRecord,
   type FichaStep,
+  type FichaTraitRoll,
   type Repo,
 } from "@ego/db";
 import {
@@ -40,6 +41,7 @@ import {
 import { lineageBlock, spinning } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, gallery, notice, rar, row, section, sep, text, type Part } from "./ui";
 import { isStaff } from "./staff";
+import { traitBlock, traitLine, traitOddsLine } from "./traits-ui";
 
 // ---------- configuração ----------
 
@@ -66,6 +68,11 @@ const STEP_INFO: Record<FichaStep, { title: string; emoji: string; todo: string 
     emoji: "🧬",
     todo: `Gire sua linhagem: você tem **${FICHA_RULES.rolls} giros iniciais**, com as mesmas chances do \`/giro\`. Depois de cada giro, gire de novo ou siga com o resultado.\n-# Giros usados não voltam, nem cancelando a ficha.`,
   },
+  traco: {
+    title: "Traço",
+    emoji: "✨",
+    todo: "Gire o **traço** do seu personagem: uma característica nata que vale em campo. Você tem **1 giro inicial**.\nDe Comum a Lendária o traço sai direto; na **Mítica** você escolhe 1 de 3 Traços Míticos.\n-# O giro não volta, nem cancelando a ficha.",
+  },
   aparencia: { title: "Aparência", emoji: "🖼️", todo: "Envie uma imagem do personagem que será sua aparência (PNG, JPG, WEBP ou GIF, até 8 MB)." },
   revisao: { title: "Revisão", emoji: "📋", todo: "Confira tudo. Se estiver certo, envie para a análise dos registradores." },
 };
@@ -90,6 +97,8 @@ export interface PanelCtx {
   image: FichaImage | null;
   /** Giro em andamento (animação). */
   spinning?: boolean;
+  /** Giro inicial de traço (null = ainda não girou). */
+  traitRoll?: FichaTraitRoll | null;
   /** Estado final (enviada). */
   sent?: FichaRecord;
 }
@@ -119,6 +128,7 @@ function previewLines(d: FichaDraft): string {
   if (d.age != null) out.push(`${STEP_INFO.idade.emoji} **Idade** ${d.age} anos`);
   if (d.sex) out.push(`${STEP_INFO.sexo.emoji} **Sexo** ${SEX_LABEL[d.sex]}`);
   if (d.lineage) out.push(`${STEP_INFO.linhagem.emoji} **Linhagem** ${lineageLine(d.lineage)}`);
+  if (d.trait) out.push(`${STEP_INFO.traco.emoji} **Traço** ${traitLine(d.trait)}`);
   if (d.appearance && d.appearanceConfirmed) out.push(`${STEP_INFO.aparencia.emoji} **Aparência** ${appearanceLine(d.appearance)}`);
   return out.join("\n");
 }
@@ -169,6 +179,32 @@ function stepBody(d: FichaDraft, ctx: PanelCtx, imageUrl: string | null): Part[]
       if (none && !show) parts.push(text("-# Sem giros e sem resultado: fale com a staff."));
       break;
     }
+    case "traco": {
+      const tr = ctx.traitRoll;
+      parts.push(text(`${e("giro")} **Giro de traço** ${tr ? "●" : "○"} · ${tr ? 0 : 1} de 1 restante
+${traitOddsLine()}`));
+      if (ctx.spinning) {
+        parts.push(sep(), ...spinning("Sorteando seu traço"));
+        break;
+      }
+      if (!tr) {
+        parts.push(row(btn(fid(o, "tgirar"), "Girar traço", { style: ButtonStyle.Primary, icon: "giro" })));
+        break;
+      }
+      if (tr.rarity === "mitica" && !tr.trait) {
+        parts.push(sep(), text(`## ${e("raridade-mitica")} TRAÇO MÍTICO!
+Você tirou a faixa mais rara. Escolha **um** dos três Traços Míticos:`));
+        for (const id of tr.choices ?? []) parts.push(text(traitBlock(id)));
+        parts.push(row(...(tr.choices ?? []).map((id) => btn(fid(o, "tescolher", id), getTrait(id)?.name ?? id, { style: ButtonStyle.Primary, icon: "raridade-mitica" }))));
+        break;
+      }
+      const t = getTrait(tr.trait!)!;
+      parts.push(sep(), section(`-# Seu traço
+## ${e(`raridade-${t.rarity}`)} ${t.name}
+${rar(t.rarity)}`, emojiUrl(`raridade-${t.rarity}`)), text(traitBlock(t.id)));
+      parts.push(row(btn(fid(o, "taceitar"), `Seguir com ${t.name}`.slice(0, 80), { style: ButtonStyle.Success })));
+      break;
+    }
     case "aparencia": {
       if (!d.hasImage) {
         parts.push(row(btn(fid(o, "img"), "Enviar imagem", { style: ButtonStyle.Primary }).setEmoji("🖼️")));
@@ -199,7 +235,8 @@ function stepBody(d: FichaDraft, ctx: PanelCtx, imageUrl: string | null): Part[]
       const missing = draftMissing(d);
       if (missing.length) parts.push(text(`-# Falta: ${missing.map((s) => STEP_INFO[s].title).join(", ")}`));
       parts.push(row(btn(fid(o, "enviar"), "Enviar para análise", { style: ButtonStyle.Success, disabled: !!missing.length || ctx.taken }).setEmoji("📨")));
-      parts.push(row(...FICHA_STEPS.map((s) => btn(fid(o, "ir", s), STEP_INFO[s].title).setEmoji(STEP_INFO[s].emoji))));
+      const edits = FICHA_STEPS.map((s) => btn(fid(o, "ir", s), STEP_INFO[s].title).setEmoji(STEP_INFO[s].emoji));
+      for (let i = 0; i < edits.length; i += 5) parts.push(row(...edits.slice(i, i + 5)));
       break;
     }
   }
@@ -256,6 +293,7 @@ export function reviewCard(f: FichaRecord, image: FichaImage | null, rollsUsed: 
     `${STEP_INFO.idade.emoji} **Idade** ${f.data.age} anos`,
     `${STEP_INFO.sexo.emoji} **Sexo** ${SEX_LABEL[f.data.sex]}`,
     `${STEP_INFO.linhagem.emoji} **Linhagem** ${lineageLine(f.data.lineage)}`,
+    ...(f.data.trait ? [`${STEP_INFO.traco.emoji} **Traço** ${traitLine(f.data.trait)}`] : []),
     `${STEP_INFO.aparencia.emoji} **Aparência** ${appearanceLine(f.data.appearance)}`,
   ].join("\n");
   const parts: Part[] = [section(head, emojiUrl(`raridade-${l?.rarity ?? "comum"}`)), sep(), text(body)];
@@ -287,6 +325,7 @@ export function setupFicha(repo: Repo, client: Client) {
     rollsLeft: F.rollsLeft(d.discordId),
     taken: !!(d.appearance && F.appearanceTaken(d.appearance, d.discordId)),
     image: d.hasImage ? F.draftImage(d.discordId) : null,
+    traitRoll: F.traitRoll(d.discordId),
     ...extra,
   });
   const panelOf = (d: FichaDraft, extra: Partial<PanelCtx> = {}) => fichaPanel(d, ctxOf(d, extra));
@@ -480,6 +519,30 @@ export function setupFicha(repo: Repo, client: Client) {
         if (!pick) return i.reply(notice("Gire uma linhagem primeiro."));
         d.lineage = pick;
         d.rolled = null;
+        advance(d);
+        F.saveDraft(d);
+        return refresh();
+      }
+
+      case "tgirar": {
+        if (d.step !== "traco") return refresh();
+        const r = F.rollTrait(uid);
+        if (!r.ok) return i.reply(notice(r.error));
+        await i.update(editOf(panelOf(r.draft, { spinning: true })));
+        await new Promise((ok) => setTimeout(ok, 1500));
+        return i.editReply(editOf(panelOf(F.getDraft(uid) ?? r.draft)));
+      }
+
+      case "tescolher": {
+        if (d.step !== "traco") return refresh();
+        const r = F.chooseTrait(uid, args[0]);
+        if (!r.ok) return i.reply(notice(r.error));
+        return i.update(editOf(panelOf(r.draft)));
+      }
+
+      case "taceitar": {
+        if (d.step !== "traco") return refresh();
+        if (!d.trait) return i.reply(notice("Gire o traço primeiro."));
         advance(d);
         F.saveDraft(d);
         return refresh();

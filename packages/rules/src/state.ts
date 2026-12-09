@@ -1,4 +1,4 @@
-import { DICE_BY_RARITY, getMode, MOVE_BY_SPEED, STAMINA, type ModeConfig, type RollTag } from '@ego/content';
+import { DICE_BY_RARITY, getMode, MOVE_BY_SPEED, STAMINA, staminaMax, traitStamina, type ModeConfig, type RollTag } from '@ego/content';
 import { cheb, getPlayer, midY, ownGoalX, otherTeam } from './grid';
 import { rngFrom, seedFrom, type Rng } from './rng';
 import type { Buff, Cell, MatchSetup, MatchState, PlayerSetup, PlayerState, PlayerStats, Status, StatusId, Team } from './types';
@@ -15,7 +15,8 @@ export function createMatch(setup: MatchSetup): MatchState {
   const players: PlayerState[] = setup.players.map((p) => ({
     ...p,
     pos: { x: 0, y: 0 },
-    folego: STAMINA.max,
+    folego: maxFolegoOf(p),
+    folegoMax: maxFolegoOf(p),
     fluxo: p.gearFx?.uniques?.includes('fluxo_inicial') ? 25 : 0,
     statuses: [],
     profile: { ...DICE_BY_RARITY[p.rarity] },
@@ -118,8 +119,19 @@ export function cannotReact(p: PlayerState): boolean {
   return hasStatus(p, 'caido') || hasStatus(p, 'fora_posicao');
 }
 
+/** Fôlego máximo do jogador: 80 + 2 × Físico + traços. */
+export function maxFolegoOf(p: Pick<PlayerSetup, 'attrs' | 'traits'>): number {
+  return staminaMax(p.attrs.fisico, traitStamina(p.traits).max);
+}
+
+/** Cansado: abaixo de 30% do máximo (−2 nas rolagens). */
 export function isTired(p: PlayerState): boolean {
-  return p.folego < STAMINA.tiredBelow;
+  return p.folego < (p.folegoMax ?? STAMINA.max) * STAMINA.tiredRatio;
+}
+
+/** Exausto: abaixo de 10% do máximo (−4 nas rolagens, −1 casa, sem corrida). */
+export function isExhausted(p: PlayerState): boolean {
+  return p.folego < (p.folegoMax ?? STAMINA.max) * STAMINA.exhaustedRatio;
 }
 
 /** Marcado só vale enquanto o marcador estiver colado e de pé. */

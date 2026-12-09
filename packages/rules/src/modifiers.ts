@@ -5,7 +5,7 @@ import { SITUATION, STATUS, type AttrKey, type RollTag } from '@ego/content';
 import type { Adv, Mod, Side } from './dice';
 import { consumeReroll, ignores, rollEffects, type RollCtx } from './effects';
 import { cheb, opponents, teammates } from './grid';
-import { getStatus, hasStatus, isTired, markedBy, removeStatus } from './state';
+import { getStatus, hasStatus, isExhausted, isTired, markedBy, removeStatus } from './state';
 import type { MatchState, PlayerState } from './types';
 
 export interface SideOpts {
@@ -49,7 +49,8 @@ export function buildSide(s: MatchState, p: PlayerState, attr: AttrKey | number,
   if (hasStatus(p, 'comandado')) { mods.push({ source: 'habilidade', value: 1, label: 'Comandado' }); used.push('comandado'); }
   if (hasStatus(p, 'humilhado')) mods.push({ source: 'habilidade', value: STATUS.humilhado, label: 'Humilhado' });
   if (markedBy(s, p) && !ignores(s, p, 'marcado', ctx)) mods.push({ source: 'habilidade', value: STATUS.marcado, label: 'Marcado' });
-  if (isTired(p)) mods.push({ source: 'habilidade', value: STATUS.cansado, label: 'Cansado' });
+  if (isExhausted(p)) mods.push({ source: 'habilidade', value: STATUS.exausto, label: 'Exausto' });
+  else if (isTired(p)) mods.push({ source: 'habilidade', value: STATUS.cansado, label: 'Cansado' });
 
   if (typeof attr !== 'number') {
     const g = p.gear[attr] ?? 0;

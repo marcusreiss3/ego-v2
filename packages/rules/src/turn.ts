@@ -1,6 +1,6 @@
 // Turno completo: mover → (apoio) → ação → (armar reação), com Fluxo e Despertar (docs/PLANO.md 3.2 e 7.1).
 
-import { FLOW, STAMINA, getTechnique, type Effect, type RollTag, type TechDef } from '@ego/content';
+import { ACTION_STAMINA, ATTR_TAGS, FLOW, STAMINA, getFlow, getTechnique, staminaRegen, traitStamina, type Effect, type FlowTrigger, type RollTag, type TechDef } from '@ego/content';
 import {
   afterGoal,
   doCross,
@@ -17,7 +17,7 @@ import {
 import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
 import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, teammates } from './grid';
-import { addStatus, advanceActor, baseMoveRange, hasStatus, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
+import { addStatus, advanceActor, baseMoveRange, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
 import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, TurnInput, TurnResult, Zone } from './types';
 
 // ---------- movimento ----------
@@ -27,17 +27,91 @@ export function moveRange(s: MatchState, p: PlayerState, sprint: boolean): numbe
   const m = modeOf(s);
   let r = baseMoveRange(p) + rangeBonus(s, p, 'movimento');
   if (s.ball.holder === p.id) r -= 1;
+  // Flow de Velocidade: casas a mais enquanto durar
+  if ((p.flags.flowMoveTurns ?? 0) > 0) r += p.flags.flowMove ?? 0;
+  // Exausto: −1 casa
+  if (isExhausted(p)) r -= 1;
   if (sprint) r += STAMINA.sprintCells;
   return Math.max(0, Math.min(m.moveCap, r));
 }
 
-/** Custo da corrida com o equipamento (nunca abaixo de 5). */
+/** Custo da corrida com o equipamento e os traços (nunca abaixo de 5). */
 export function sprintCost(p: PlayerState): number {
-  return Math.max(5, STAMINA.sprintCost + (p.gearFx?.sprintCusto ?? 0));
+  return Math.max(5, STAMINA.sprintCost + (p.gearFx?.sprintCusto ?? 0) + traitStamina(p.traits).sprint);
 }
 
+/** Exausto não corre. */
 export function canSprint(p: PlayerState): boolean {
-  return p.folego >= sprintCost(p);
+  return p.folego >= sprintCost(p) && !isExhausted(p);
+}
+
+/** Fôlego recuperado no começo do turno (sem o descanso). */
+export function folegoRegenOf(p: PlayerState): number {
+  const tired = isTired(p);
+  return staminaRegen(p.attrs.fisico) + (p.gearFx?.folegoRegen ?? 0) + traitStamina(p.traits).regen + (tired && p.gearFx?.uniques?.includes('segundo_folego') ? 6 : 0);
+}
+
+/** Fôlego que uma ação básica gasta. */
+export function actionStamina(a: ActionInput): number {
+  switch (a.kind) {
+    case 'passe':
+      return ACTION_STAMINA[`passe_${a.style}`] ?? 3;
+    case 'drible':
+      return a.type === 'chapeu' || a.type === 'arrancada' ? ACTION_STAMINA.drible_forte : ACTION_STAMINA.drible;
+    default:
+      return ACTION_STAMINA[a.kind] ?? 0;
+  }
+}
+
+const clampFolego = (p: PlayerState, v: number) => Math.max(0, Math.min(p.folegoMax ?? STAMINA.max, v));
+
+// ---------- Flow ----------
+
+export function flowTriggerHolds(s: MatchState, p: PlayerState, trigger: FlowTrigger): boolean {
+  const m = modeOf(s);
+  const foeTeam = p.team === 'A' ? 'B' : 'A';
+  const holder = s.ball.holder ? getPlayer(s, s.ball.holder) : null;
+  const mine = s.score[p.team], theirs = s.score[foeTeam];
+  switch (trigger) {
+    case 'na_area_adv':
+      return inArea(p.pos, foeTeam, m);
+    case 'com_bola':
+      return holder?.id === p.id;
+    case 'pressionado':
+      return holder?.id === p.id && opponents(s, p).some((o) => !o.keeper && !hasStatus(o, 'caido') && cheb(o.pos, p.pos) <= 1);
+    case 'time_com_bola':
+      return !!holder && holder.team === p.team && holder.id !== p.id;
+    case 'adversario_perto':
+      return !!holder && holder.team !== p.team && cheb(holder.pos, p.pos) <= 2;
+    case 'bola_na_area':
+      return inArea(s.ball.pos, p.team, m);
+    case 'cansado':
+      return p.folego < (p.folegoMax ?? STAMINA.max) * 0.4;
+    case 'placar_atras':
+      return mine < theirs;
+    case 'placar_igual_2t':
+      return s.half === 2 && mine === theirs;
+    case 'segundo_tempo_com_bola':
+      return s.half === 2 && holder?.id === p.id;
+    case 'fluxo_alto':
+      return p.fluxo >= 60;
+  }
+}
+
+/** Entra no Flow equipado se a condição acontecer (1× por tempo). */
+function checkFlow(ctx: Ctx, p: PlayerState): void {
+  const f = getFlow(p.flow);
+  if (!f || p.flags.flowHalf === ctx.s.half) return;
+  if (!flowTriggerHolds(ctx.s, p, f.trigger)) return;
+  p.flags.flowHalf = ctx.s.half;
+  if (f.attr === 'velocidade') {
+    p.flags.flowMove = f.buff.value;
+    p.flags.flowMoveTurns = f.buff.turns;
+  } else
+    for (const roll of ATTR_TAGS[f.attr])
+      p.buffs.push({ roll, value: f.buff.value, adv: f.buff.adv ? 1 : 0, uses: f.buff.uses, turns: f.buff.turns, label: `Flow: ${f.name}` });
+  if (f.buff.folego) p.folego = clampFolego(p, p.folego + f.buff.folego);
+  ctx.ev.push({ t: 'text', text: `${p.name} entra no FLOW — ${f.name}!`, tone: 'good' });
 }
 
 /** Área onde o goleiro pode andar (área + alcance extra de passiva). */
@@ -296,16 +370,15 @@ export function validateAction(s: MatchState, id: string, a: ActionInput): boole
 // ---------- aplicar ----------
 
 function startOfTurn(s: MatchState, p: PlayerState): void {
-  const tired = isTired(p);
-  const regen = STAMINA.regenPerTurn + (p.gearFx?.folegoRegen ?? 0) + (tired && p.gearFx?.uniques?.includes('segundo_folego') ? 6 : 0);
-  p.folego = Math.min(STAMINA.max, p.folego + regen);
+  p.folego = clampFolego(p, p.folego + folegoRegenOf(p));
+  if ((p.flags.flowMoveTurns ?? 0) > 0) p.flags.flowMoveTurns--;
   removeStatus(p, 'fora_posicao');
   removeStatus(p, 'protegendo');
   removeStatus(p, 'pedindo');
   for (const k of Object.keys(p.cooldowns)) if (p.cooldowns[k] > 0) p.cooldowns[k]--;
   // reação armada que não disparou: devolve metade do fôlego
   if (p.armed) {
-    p.folego = Math.min(STAMINA.max, p.folego + Math.floor(p.armedCost / 2));
+    p.folego = clampFolego(p, p.folego + Math.floor(p.armedCost / 2));
     p.armed = null;
     p.armedCost = 0;
   }
@@ -449,6 +522,7 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   const ctx: Ctx = { s, m, rng: rngOf(s), ev: [], goal: null, ok: null };
   const p = getPlayer(s, s.actor);
   startOfTurn(s, p);
+  checkFlow(ctx, p);
   const input = sanitizeTurn(s, raw);
   p.stats.turns++;
 
@@ -462,6 +536,10 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (input.flow?.use === 'despertar') runTech(ctx, p, input.flow.tech, 'despertar', input.flow);
   if (input.support) runTech(ctx, p, input.support.tech, 'apoio', input.support);
   const summary = ctx.goal ? `GOL de ${p.name}` : resolveAction(ctx, p, input.action);
+  // fôlego da ação; parado e sem fazer nada = descanso
+  const resting = !input.move && input.action.kind === 'nada' && !input.support && !input.arm && !input.flow;
+  if (resting) p.folego = clampFolego(p, p.folego + STAMINA.restBonus);
+  else p.folego = clampFolego(p, p.folego - actionStamina(input.action));
   if (input.arm && !ctx.goal) {
     const def = getTechnique(input.arm)!;
     if (p.folego >= def.cost) {
@@ -482,12 +560,15 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
       return { actor: p.id, events: ctx.ev, summary };
     }
     afterGoal(ctx);
+    for (const x of s.players) x.folego = clampFolego(x, x.folego + STAMINA.goalRecover);
   } else keepersTrack(ctx);
 
   if (s.teamTurns.A >= m.turnsPerHalf && s.teamTurns.B >= m.turnsPerHalf) {
     if (s.half === 1) {
       s.half = 2;
       s.teamTurns = { A: 0, B: 0 };
+      // intervalo: recupera metade do que falta
+      for (const x of s.players) x.folego = clampFolego(x, x.folego + Math.ceil(((x.folegoMax ?? STAMINA.max) - x.folego) * STAMINA.halftimeRecover));
       ctx.ev.push({ t: 'halftime' });
       ctx.ev.push({ t: 'text', text: 'Intervalo', tone: 'info' });
       kickoff(s, 'B');

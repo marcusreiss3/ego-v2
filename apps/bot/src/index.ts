@@ -12,6 +12,7 @@ import {
   SLOTS,
   ATTR_LABEL,
   getLineage,
+  getTrait,
   getMission,
   FIELD_DAILY_POOL,
   FIELD_WEEKLY_POOL,
@@ -50,6 +51,7 @@ import {
   profileView,
   ranking,
   spinning,
+  traitsScreen,
   type RankKind,
   type Who,
 } from "./screens";
@@ -99,6 +101,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         options: [
           userOpt(true),
           { name: "moedas", description: "Moedas", type: ApplicationCommandOptionType.Integer },
+          { name: "shards", description: "Ego Shards (negativo tira)", type: ApplicationCommandOptionType.Integer },
           { name: "xp", description: "XP", type: ApplicationCommandOptionType.Integer },
           { name: "material", description: "Material", type: ApplicationCommandOptionType.String, choices: (Object.keys(MATERIAL_LABEL) as MaterialId[]).map((m) => ({ name: MATERIAL_LABEL[m], value: m })) },
           { name: "quantidade", description: "Quantidade do material", type: ApplicationCommandOptionType.Integer },
@@ -271,14 +274,15 @@ async function onCommand(i: ChatInputCommandInteraction) {
   switch (i.commandName) {
     case "ficha": {
       const c = repo.getCharacter(uid);
-      if (c) return i.reply(profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+      if (c) return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
       return ficha.onCommand(i);
     }
     case "perfil": {
       const u = i.options.getUser("usuario") ?? i.user;
       const c = needChar(i, u.id);
       if (!c) return;
-      return i.reply(profileView(repo, whoOf(u), u.id === uid));
+      await i.deferReply();
+      return i.editReply(await profileView(repo, whoOf(u), u.id === uid));
     }
     case "atributos": {
       const c = needChar(i);
@@ -323,6 +327,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
       return i.launchActivity();
     case "site": {
       if (!needChar(i)) return;
+      // avatar do Discord: o site usa quando a ficha não tem imagem
+      repo.setSetting(`avatar:${uid}`, i.user.displayAvatarURL({ size: 256, extension: "png" }));
       const base = repo.getSetting("public_url") ?? "http://localhost:5173";
       const link = `${base}/site/entrar?t=${repo.createLoginToken(uid)}`;
       const linkBtn = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel("Abrir o portal");
@@ -407,6 +413,7 @@ async function onAdmin(i: ChatInputCommandInteraction) {
   }
   if (sub === "dar") {
     const coins = i.options.getInteger("moedas") ?? 0;
+    const shards = i.options.getInteger("shards") ?? 0;
     const xp = i.options.getInteger("xp") ?? 0;
     const mat = i.options.getString("material") as MaterialId | null;
     const qty = i.options.getInteger("quantidade") ?? 1;
@@ -415,8 +422,10 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     const item = slot ? rollItem(Math.random, slot, rarity) : null;
     repo.grant(u.id, { coins, materials: mat ? { [mat]: qty } : {}, items: item ? [item] : [] }, `admin ${i.user.username}`);
     if (xp) repo.progress.adminXp(staff, u.id, xp, "/admin dar");
-    audit("dar", u.id, { coins, xp, material: mat, qty, item: item ? { slot: item.slot, rarity: item.rarity } : null });
-    const got = [coins ? `${e("moeda-jogo")} ${coins}` : "", xp ? `${e("xp")} ${xp} XP` : "", mat ? `${qty}× ${MATERIAL_LABEL[mat]}` : "", item ? itemName(item) : ""].filter(Boolean).join(" · ");
+    const sh = shards ? repo.grantShards(u.id, shards, `admin ${i.user.username}`) : null;
+    if (sh && !sh.ok) return i.reply(notice(sh.error));
+    audit("dar", u.id, { coins, shards, xp, material: mat, qty, item: item ? { slot: item.slot, rarity: item.rarity } : null });
+    const got = [coins ? `${e("moeda-jogo")} ${coins}` : "", shards ? `${e("moeda-premium")} ${shards} Ego Shards` : "", xp ? `${e("xp")} ${xp} XP` : "", mat ? `${qty}× ${MATERIAL_LABEL[mat]}` : "", item ? itemName(item) : ""].filter(Boolean).join(" · ");
     return i.reply(notice(`Dado para **${u.username}**: ${got || "nada"}`, OK));
   }
   if (sub === "xp") {
@@ -489,7 +498,22 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
 
   switch (cmd) {
     case "perfil":
-      return i.reply(profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+      return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+
+    case "traco": {
+      let msg = "";
+      if (action === "girar") {
+        const r = repo.rollTrait(uid);
+        msg = !r.ok ? r.error : r.roll.rarity === "mitica" ? "Você tirou um **Traço Mítico**! Escolha um dos três." : `Novo traço: **${getTrait(r.roll.trait)?.name ?? r.roll.trait}**`;
+      } else if (action === "escolher") {
+        const r = repo.chooseTrait(uid, args[0]);
+        msg = r.ok ? "Traço Mítico escolhido!" : r.error;
+      }
+      const fresh = repo.getCharacter(uid)!;
+      const lastRar = fresh.traitPending ? "mitica" : getTrait(fresh.traits.at(-1) ?? "")?.rarity ?? "comum";
+      const screen = card(RARITY_COLOR[lastRar], traitsScreen(fresh, msg));
+      return action === "ver" ? i.reply(view(screen, { ephemeral: true })) : i.update(edit(screen));
+    }
 
     case "attr": {
       const amount = Number(action === "ver" ? args[0] : action === "add" ? args[1] : action === "auto" ? args[1] : args[0]) || 1;

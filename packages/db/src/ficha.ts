@@ -3,9 +3,9 @@
 // pelo jogador (cancelar não devolve giro).
 
 import type { DatabaseSync } from 'node:sqlite';
-import { allLineages, rollLineage, updatePity, type PityState, type Rarity } from '@ego/content';
+import { allLineages, getTrait, rollLineage, rollTrait, updatePity, type PityState, type Rarity } from '@ego/content';
 
-export const FICHA_STEPS = ['nome', 'idade', 'sexo', 'linhagem', 'aparencia'] as const;
+export const FICHA_STEPS = ['nome', 'idade', 'sexo', 'linhagem', 'traco', 'aparencia'] as const;
 export type FichaStep = (typeof FICHA_STEPS)[number] | 'revisao';
 export type Sex = 'masculino' | 'feminino';
 
@@ -34,6 +34,8 @@ export interface FichaData {
   sex: Sex;
   lineage: string;
   appearance: Appearance;
+  /** Traço sorteado na criação (fichas antigas não têm). */
+  trait?: string;
 }
 
 export interface FichaDraft {
@@ -48,6 +50,8 @@ export interface FichaDraft {
   lineage: string | null;
   /** Último giro ainda não aceito. */
   rolled: string | null;
+  /** Traço escolhido (comum a lendária vem direto do giro; mítica, da escolha entre três). */
+  trait: string | null;
   appearance: Appearance | null;
   appearanceConfirmed: boolean;
   /** Preenchido pelo banco (a imagem fica numa coluna à parte). */
@@ -91,6 +95,16 @@ export interface FichaRoll {
 
 export type FichaResult<T> = ({ ok: true } & T) | { ok: false; error: string };
 
+/** Giro inicial de traço (um por jogador, para sempre). */
+export interface FichaTraitRoll {
+  rarity: Rarity;
+  /** Traço sorteado (comum a lendária) ou escolhido (mítica). */
+  trait: string | null;
+  /** Mítica: as três opções. */
+  choices: string[] | null;
+  createdAt: number;
+}
+
 export interface FichaWipe {
   threadId: string | null;
   reviews: { channelId: string; messageId: string }[];
@@ -108,6 +122,12 @@ export interface FichaStore {
   draftThreads(): string[];
   rolls(discordId: string): FichaRoll[];
   rollsLeft(discordId: string): number;
+  /** Giro inicial de traço já feito (null = ainda não girou). */
+  traitRoll(discordId: string): FichaTraitRoll | null;
+  /** Faz o único giro de traço; comum a lendária já vira o traço do rascunho. */
+  rollTrait(discordId: string, rng?: () => number): FichaResult<{ roll: FichaTraitRoll; draft: FichaDraft }>;
+  /** Mítica: escolhe um dos três traços sorteados. */
+  chooseTrait(discordId: string, traitId: string): FichaResult<{ roll: FichaTraitRoll; draft: FichaDraft }>;
   /** Gasta um giro inicial e guarda o resultado como `rolled` no rascunho. */
   roll(discordId: string, position: 'linha' | 'goleiro', rng?: () => number): FichaResult<{ roll: FichaRoll; draft: FichaDraft; left: number }>;
   /** Quem já usa essa aparência (em análise ou aprovada), fora o próprio jogador. */
@@ -163,6 +183,11 @@ export const FICHA_MIGRATIONS = [
   // a aparência fica presa enquanto a ficha está em análise ou aprovada; recusada solta
   `CREATE UNIQUE INDEX IF NOT EXISTS ficha_appearance_live ON ficha(appearance_key) WHERE status IN ('pendente', 'aprovada')`,
   `CREATE UNIQUE INDEX IF NOT EXISTS ficha_one_pending ON ficha(discord_id) WHERE status = 'pendente'`,
+  `CREATE TABLE IF NOT EXISTS ficha_trait (
+     discord_id TEXT PRIMARY KEY,
+     data TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   )`,
 ];
 
 /** Texto comparável: sem acento, minúsculo, espaços extras fora. */
@@ -210,6 +235,7 @@ export function draftMissing(d: FichaDraft): FichaStep[] {
   if (d.age == null) out.push('idade');
   if (!d.sex) out.push('sexo');
   if (!d.lineage) out.push('linhagem');
+  if (!d.trait) out.push('traco');
   if (!d.appearance || !d.hasImage || !d.appearanceConfirmed) out.push('aparencia');
   return out;
 }
@@ -282,6 +308,8 @@ export function createFichaStore(
       if (!r) return null;
       const d = JSON.parse(r.data) as FichaDraft;
       d.hasImage = !!r.has_image;
+      // rascunhos de antes da etapa de traço: o giro já feito volta sozinho
+      d.trait ??= store.traitRoll(discordId)?.trait ?? null;
       return d;
     },
 
@@ -299,6 +327,7 @@ export function createFichaStore(
         sex: null,
         lineage: null,
         rolled: last?.lineage ?? null,
+        trait: store.traitRoll(discordId)?.trait ?? null,
         appearance: null,
         appearanceConfirmed: false,
         hasImage: false,
@@ -363,6 +392,41 @@ export function createFichaStore(
       });
     },
 
+    traitRoll(discordId) {
+      const r = db.prepare('SELECT data FROM ficha_trait WHERE discord_id = ?').get(discordId) as { data: string } | undefined;
+      return r ? (JSON.parse(r.data) as FichaTraitRoll) : null;
+    },
+
+    rollTrait(discordId, rng = Math.random) {
+      return tx(() => {
+        const d = store.getDraft(discordId);
+        if (!d) return { ok: false as const, error: 'Sem ficha em criação. Use /ficha.' };
+        if (store.traitRoll(discordId)) return { ok: false as const, error: 'Você já usou o giro de traço.' };
+        const r = rollTrait(rng);
+        const roll: FichaTraitRoll = r.rarity === 'mitica' ? { rarity: r.rarity, trait: null, choices: r.choices, createdAt: Date.now() } : { rarity: r.rarity, trait: r.trait, choices: null, createdAt: Date.now() };
+        db.prepare('INSERT INTO ficha_trait (discord_id, data, created_at) VALUES (?, ?, ?)').run(discordId, JSON.stringify(roll), roll.createdAt);
+        d.trait = roll.trait;
+        store.saveDraft(d);
+        return { ok: true as const, roll, draft: d };
+      });
+    },
+
+    chooseTrait(discordId, traitId) {
+      return tx(() => {
+        const d = store.getDraft(discordId);
+        if (!d) return { ok: false as const, error: 'Sem ficha em criação. Use /ficha.' };
+        const roll = store.traitRoll(discordId);
+        if (!roll) return { ok: false as const, error: 'Gire o traço primeiro.' };
+        if (roll.trait) return { ok: false as const, error: 'Seu traço já está definido.' };
+        if (!roll.choices?.includes(traitId) || !getTrait(traitId)) return { ok: false as const, error: 'Esse traço não está entre as opções.' };
+        roll.trait = traitId;
+        db.prepare('UPDATE ficha_trait SET data = ? WHERE discord_id = ?').run(JSON.stringify(roll), discordId);
+        d.trait = traitId;
+        store.saveDraft(d);
+        return { ok: true as const, roll, draft: d };
+      });
+    },
+
     appearanceTaken(a, exceptDiscordId) {
       const r = db
         .prepare("SELECT discord_id AS discordId, status FROM ficha WHERE appearance_key = ? AND status IN ('pendente', 'aprovada') AND discord_id != ? LIMIT 1")
@@ -380,7 +444,7 @@ export function createFichaStore(
           if (store.pendingOf(discordId)) return { ok: false as const, error: 'Você já tem uma ficha em análise.' };
           if (store.appearanceTaken(d.appearance!, discordId)) return { ok: false as const, error: 'Essa aparência já está em uso por outra ficha. Troque a aparência.' };
           const img = store.draftImage(discordId)!;
-          const data: FichaData = { name: d.name!, age: d.age!, sex: d.sex!, lineage: d.lineage!, appearance: d.appearance! };
+          const data: FichaData = { name: d.name!, age: d.age!, sex: d.sex!, lineage: d.lineage!, appearance: d.appearance!, trait: d.trait! };
           const res = db
             .prepare('INSERT INTO ficha (discord_id, status, data, image, image_name, appearance_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
             .run(discordId, 'pendente', JSON.stringify(data), img.data, img.name, appearanceKey(data.appearance), Date.now());
@@ -444,6 +508,7 @@ export function createFichaStore(
           sex: f.data.sex,
           lineage: f.data.lineage,
           rolled: null,
+          trait: f.data.trait ?? store.traitRoll(f.discordId)?.trait ?? null,
           appearance: f.data.appearance,
           appearanceConfirmed: true,
           hasImage: false,
@@ -470,7 +535,10 @@ export function createFichaStore(
       ).map((r) => ({ channelId: r.channelId, messageId: r.messageId }));
       db.prepare('DELETE FROM ficha_draft WHERE discord_id = ?').run(discordId);
       db.prepare('DELETE FROM ficha WHERE discord_id = ?').run(discordId);
-      if (opts.rolls) db.prepare('DELETE FROM ficha_roll WHERE discord_id = ?').run(discordId);
+      if (opts.rolls) {
+        db.prepare('DELETE FROM ficha_roll WHERE discord_id = ?').run(discordId);
+        db.prepare('DELETE FROM ficha_trait WHERE discord_id = ?').run(discordId);
+      }
       return { threadId, reviews };
     },
   };

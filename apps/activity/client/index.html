@@ -45,7 +45,10 @@
       #me .row { display: flex; justify-content: space-between; color: var(--muted); }
       .bar { height: 7px; border-radius: 4px; background: var(--line); overflow: hidden; }
       .bar > div { height: 100%; width: 0; transition: width .3s; }
-      #folego > div { background: var(--ok); }
+      #folego > div { background: var(--ok); transition: width .3s, background .3s; }
+      #folego[data-tier="cansado"] > div { background: #ffb86b; }
+      #folego[data-tier="exausto"] > div { background: var(--bad, #ff4d5e); animation: tiredPulse 1s infinite; }
+      @keyframes tiredPulse { 50% { opacity: .55; } }
       #fluxo > div { background: var(--flow); }
       #fluxo.full > div { background: linear-gradient(90deg, var(--flow), #a78bfa, var(--flow)); background-size: 200% 100%; animation: shine 1.2s linear infinite; }
       @keyframes shine { to { background-position: -200% 0; } }

@@ -23,6 +23,10 @@ import {
   upgradeChance,
   upgradeCost,
   TRAINING_CYCLE,
+  FLOW_UNLOCK_LEVEL,
+  MAX_TRAIT_SLOTS,
+  TRAIT_SLOT_COST,
+  getTrait,
   levelFromXp,
   type AttrKey,
   type GearSlot,
@@ -32,6 +36,8 @@ import {
 import { capsOf, dayKey, lineageSlotsAt, respecCost, type CharacterRow, type Repo, type SpinResult } from "@ego/db";
 import { AttachmentBuilder } from "discord.js";
 import { fileURLToPath } from "node:url";
+import { profileCard } from "./profile-card";
+import { flowBlock, staminaOf, traitBlock, traitOddsLine } from "./traits-ui";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, gallery, num, rar, row, section, sectionBtn, select, sep, text, view, type Part } from "./ui";
 
 export const id = (cmd: string, owner: string, action: string, ...args: (string | number)[]) => [cmd, owner, action, ...args].join("|");
@@ -93,12 +99,47 @@ export function lineageBlock(lineageId: string): string {
 const PROFILE_BANNER_FILE = fileURLToPath(new URL("../assets/perfil-banner.png", import.meta.url));
 const PROFILE_BANNER_NAME = "perfil-banner.png";
 
-/** Resposta pronta do perfil: banner no topo + container na cor da linhagem principal. */
-export function profileView(repo: Repo, who: Who, self: boolean, opts: { ephemeral?: boolean } = {}) {
+const PROFILE_CARD_NAME = "perfil.png";
+
+/** Cartão personalizado (até 2,5 s); se falhar, cai no banner fixo. */
+async function profileImage(repo: Repo, c: CharacterRow, who: Who): Promise<AttachmentBuilder> {
+  try {
+    const buf = await Promise.race([profileCard(repo, c, who.avatar), new Promise<never>((_, no) => setTimeout(() => no(new Error("tempo")), 2500))]);
+    return new AttachmentBuilder(buf, { name: PROFILE_CARD_NAME });
+  } catch (err) {
+    console.error("cartão do perfil:", err);
+    return new AttachmentBuilder(PROFILE_BANNER_FILE, { name: PROFILE_BANNER_NAME });
+  }
+}
+
+/** Resposta pronta do perfil: cartão do jogador no topo + container na cor da linhagem principal. */
+export async function profileView(repo: Repo, who: Who, self: boolean, opts: { ephemeral?: boolean } = {}) {
   const c = repo.getCharacter(who.id)!;
-  const parts: Part[] = [gallery(`attachment://${PROFILE_BANNER_NAME}`), ...profile(repo, who, self)];
+  const file = await profileImage(repo, c, who);
+  const parts: Part[] = [gallery(`attachment://${file.name}`), ...profile(repo, who, self)];
   const color = RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"];
-  return { ...view(card(color, parts), opts), files: [new AttachmentBuilder(PROFILE_BANNER_FILE, { name: PROFILE_BANNER_NAME })] };
+  return { ...view(card(color, parts), opts), files: [file] };
+}
+
+/** Tela de traços: espaços, traços, giro inicial (fichas antigas) e escolha do Traço Mítico. */
+export function traitsScreen(c: CharacterRow, msg = ""): Part[] {
+  const parts: Part[] = [section(`## ${e("despertar")} Traços\nCaracterísticas natas do seu jogador. Valem em toda partida, somando até **+2** por rolagem.\n${traitOddsLine()}`, emojiUrl("despertar"))];
+  if (msg) parts.push(text(`> ${msg}`));
+  parts.push(sep());
+  for (let i = 0; i < MAX_TRAIT_SLOTS; i++) {
+    const id = c.traits[i];
+    if (id) parts.push(text(`**Espaço ${i + 1}**\n${traitBlock(id)}`));
+    else if (i < c.traitSlots) parts.push(text(`**Espaço ${i + 1}** · vazio${c.traitPending ? "" : " — gire o traço dele"}`));
+    else parts.push(text(`-# Espaço ${i + 1} · ${e("area-trancada")} compre no site por **${TRAIT_SLOT_COST} Ego Shards**`));
+  }
+  if (c.traitPending) {
+    parts.push(sep(), text(`## ${e("raridade-mitica")} Traço Mítico!\nEscolha **um** dos três:`));
+    for (const t of c.traitPending.choices) parts.push(text(traitBlock(t)));
+    parts.push(row(...c.traitPending.choices.map((t) => btn(id("traco", c.discordId, "escolher", t), getTrait(t)?.name ?? t, { style: ButtonStyle.Primary, icon: "raridade-mitica" }))));
+  } else if (c.traits.length < c.traitSlots) {
+    parts.push(row(btn(id("traco", c.discordId, "girar"), "Girar traço", { style: ButtonStyle.Primary, icon: "giro" })));
+  }
+  return parts;
 }
 
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {
@@ -144,6 +185,10 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
       return it ? `${e(slotIcon(sl))} ${itemName(it)}${it.unique ? ` ${e("despertar")}` : ""}` : `${e(slotIcon(sl))} -# vazio`;
     })
     .join("\n");
+  const st = staminaOf(c);
+  const traitsTxt = c.traits.length ? c.traits.map((t) => traitBlock(t)).join("\n") : c.traitPending ? `${e("raridade-mitica")} **Traço Mítico** esperando a sua escolha` : "-# Sem traço ainda";
+  const flowTxt = c.flows.equipped ? flowBlock(c.flows.equipped) : c.level >= FLOW_UNLOCK_LEVEL ? `${e("fluxo")} Flow liberado! Escolha o seu no **site** (/site).` : `-# ${e("area-trancada")} Flow libera no nível ${FLOW_UNLOCK_LEVEL} (faltam ${FLOW_UNLOCK_LEVEL - c.level})`;
+  const staminaTxt = `${e("folego")} **${st.max}** de fôlego máximo · recupera **+${st.regen}**/turno (**+${st.rest}** parado) · corrida **${st.sprint}**\n-# Cansado abaixo de ${st.tired} (−2) · Exausto abaixo de ${st.exhausted} (−4, −1 casa, sem corrida) · Físico aumenta o máximo e a recuperação`;
   const last = repo
     .matchesOf(c.discordId, 5)
     .map((m) => (m.winner === "draw" ? "🟨" : m.winner === m.team ? "🟩" : "🟥"))
@@ -152,6 +197,8 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
     section(head, who.avatar ?? emojiUrl(`raridade-${l?.rarity ?? "comum"}`)),
     sep(),
     text(`### Atributos\n${attrs}\n${pts}`),
+    sep(),
+    text(`### Traço${c.traits.length > 1 ? "s" : ""}\n${traitsTxt}\n### Flow\n${flowTxt}\n### Fôlego\n${staminaTxt}`),
     sep(),
     text(`### Linhagens\n${lins}\n### Treinamento\n${trainTxt}\n### Técnicas montadas\n${techs}`),
     sep(),
@@ -167,6 +214,7 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
         btn(id("missoes", c.discordId, "ver"), "Missões", { icon: "missao" }),
         btn(id("treino", c.discordId, "ver"), "Treino", { icon: "treino" }),
       ),
+      row(btn(id("traco", c.discordId, "ver"), c.traitPending || c.traits.length < c.traitSlots ? "Traços (pendente)" : "Traços", { icon: "despertar", style: c.traitPending || c.traits.length < c.traitSlots ? ButtonStyle.Primary : ButtonStyle.Secondary })),
     );
   return parts;
 }

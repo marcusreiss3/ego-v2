@@ -6,7 +6,7 @@ const IMG = { data: new Uint8Array([137, 80, 78, 71]), name: 'aparencia.png' };
 /** Rascunho completo pronto para envio. */
 function fill(db: Repo, uid: string, character = 'Itoshi Rin', work = 'Blue Lock') {
   const d = db.fichas.createDraft(uid);
-  Object.assign(d, { name: 'Kenji Mori', age: 15, sex: 'masculino', lineage: 'isagi', appearance: { character, work }, appearanceConfirmed: true, step: 'revisao', reviewing: true });
+  Object.assign(d, { name: 'Kenji Mori', age: 15, sex: 'masculino', lineage: 'isagi', trait: 'artilheiro', appearance: { character, work }, appearanceConfirmed: true, step: 'revisao', reviewing: true });
   db.fichas.saveDraft(d);
   db.fichas.setDraftImage(uid, IMG);
 }
@@ -66,6 +66,30 @@ describe('rascunho e giros iniciais', () => {
     db.fichas.createDraft('u');
     const r = db.fichas.roll('u', 'goleiro');
     expect(r.ok && r.roll.position).toBe('goleiro');
+    db.close();
+  });
+});
+
+describe('traço na criação', () => {
+  it('um giro só; comum sai direto e mítica pede escolha entre 3', () => {
+    const db = openDb(':memory:');
+    db.fichas.createDraft('u');
+    expect(draftMissing(db.fichas.getDraft('u')!)).toContain('traco');
+    const r = db.fichas.rollTrait('u', () => 0.99999);
+    expect(r.ok && r.roll.rarity).toBe('comum');
+    expect(r.ok && r.draft.trait).toBeTruthy();
+    expect(db.fichas.rollTrait('u').ok).toBe(false);
+    expect(draftMissing(db.fichas.getDraft('u')!)).not.toContain('traco');
+
+    db.fichas.createDraft('m');
+    const m = db.fichas.rollTrait('m', () => 0);
+    expect(m.ok && m.roll.rarity).toBe('mitica');
+    const choices = m.ok ? m.roll.choices! : [];
+    expect(new Set(choices).size).toBe(3);
+    expect(db.fichas.chooseTrait('m', 'artilheiro').ok).toBe(false);
+    expect(db.fichas.chooseTrait('m', choices[1]).ok).toBe(true);
+    expect(db.fichas.getDraft('m')!.trait).toBe(choices[1]);
+    expect(db.fichas.chooseTrait('m', choices[0]).ok).toBe(false);
     db.close();
   });
 });

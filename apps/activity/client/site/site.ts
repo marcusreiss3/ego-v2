@@ -4,6 +4,26 @@
 import {
   AREA_LABEL,
   ATTR_LABEL,
+  FLOWS,
+  FLOW_ROLL10_COST,
+  FLOW_ROLL_COST,
+  FLOW_TRIGGER_LABEL,
+  FLOW_UNLOCK_LEVEL,
+  MAX_TRAIT_SLOTS,
+  STAMINA,
+  TRAIT_SLOT_COST,
+  flowBuffText,
+  flowOdds,
+  getFlow,
+  getTrait,
+  staminaMax,
+  staminaRegen,
+  starterFlows,
+  traitOdds,
+  traitStamina,
+  type FlowDef,
+  type Rarity,
+  type TraitDef,
   MATERIAL_LABEL,
   MAX_PLUS,
   RP_CONFIG,
@@ -32,6 +52,7 @@ import {
   type TreeNode,
 } from "@ego/content";
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon, slotIcon } from "../icons";
+import { ATTR_COLOR, ATTR_GLYPH, glyph } from "./glyphs";
 
 type Char = {
   discordId: string;
@@ -53,6 +74,10 @@ type Char = {
   autoTree: boolean;
   tree: string[];
   owned: Record<string, number>;
+  traits: string[];
+  traitSlots: number;
+  traitPending: { choices: string[] } | null;
+  flows: { owned: Record<string, number>; equipped: string | null };
 };
 type State = {
   user: string;
@@ -69,6 +94,10 @@ type State = {
   shards: { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
   ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean } | null;
   progression: Progression | null;
+  /** Há avatar do Discord guardado (foto de reserva). */
+  avatar?: boolean;
+  /** Versão da API do site (falta = servidor antigo rodando). */
+  api?: number;
 };
 type MissionRow = { missionId: string; goal: number; progress: number; xp: number; coins: number; materials: Partial<Record<MaterialId, number>>; completedAt: number | null; def: MissionDef };
 type MissionPeriodView = { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
@@ -85,11 +114,14 @@ const ATTR_ICON: Record<AttrKey, string> = { finalizacao: "acao-chute", passe: "
 const RVAR = (r: string) => `--rar: var(--${r})`;
 
 let S: State | null = null;
-type Tab = "perfil" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards";
+type Tab = "perfil" | "tracos" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards";
 const initialHash = location.hash.slice(1) || "perfil";
 let tab: Tab = (initialHash === "missoes" ? "perfil" : initialHash) as Tab;
 let profSub: "geral" | "missoes" = initialHash === "missoes" ? "missoes" : "geral";
 let flowOpen = false;
+/** Resultado de giro para revelar (traço ou Flow). */
+let reveal: { title: string; cards: { name: string; sub: string; rarity: Rarity; glyph: string; dup?: boolean }[] } | null = null;
+let bgTab: string | null = null;
 let photoFailed = false;
 let treeLin: string | null = null;
 let selNode: string | null = null;
@@ -107,6 +139,12 @@ function normalize(st: State): State {
   st.progression ??= null;
   st.matches ??= [];
   st.items ??= [];
+  if (st.char) {
+    st.char.traits ??= [];
+    st.char.traitSlots ??= 1;
+    st.char.traitPending ??= null;
+    st.char.flows ??= { owned: {}, equipped: null };
+  }
   return st;
 }
 
@@ -127,16 +165,29 @@ async function load() {
   }
 }
 
-async function act(body: Record<string, unknown>, okMsg?: string) {
+async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> {
   const r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify(body) });
   if (r.status === 401) return loginScreen();
   const j = await r.json();
+  if (j.ok) showReveal(body.type as string, j);
   if (j.state) S = normalize(j.state);
   if (!j.ok) toast(j.error ?? "Não deu", "bad");
   else if (body.type === "upgrade") toast(j.success ? "Aprimorado!" : `Falhou (${Math.round((j.chance ?? 0) * 100)}%) — a garantia subiu`, j.success ? "good" : "bad");
   else if (okMsg) toast(okMsg, "good");
   render();
+  return j;
 }
+
+/** Monta a revelação a partir do resultado do servidor. */
+function showReveal(type: string, j: any) {
+  if ((type === "traitRoll" || type === "traitBuySlot") && j.roll) {
+    if (j.roll.rarity === "mitica") reveal = { title: "TRAÇO MÍTICO!", cards: j.roll.choices.map((id: string) => traitCard(getTrait(id)!)) };
+    else reveal = { title: "Novo traço", cards: [traitCard(getTrait(j.roll.trait)!)] };
+  }
+  if (type === "flowRoll" && j.results) reveal = { title: j.results.length > 1 ? "Giro de Flow ×10" : "Giro de Flow", cards: j.results.map((x: { id: string; duplicate: boolean }) => ({ ...flowCardData(getFlow(x.id)!), dup: x.duplicate })) };
+}
+const traitCard = (t: TraitDef) => ({ name: t.name, sub: RARITY_LABEL[t.rarity], rarity: t.rarity, glyph: ATTR_GLYPH[t.focus] });
+const flowCardData = (f: FlowDef) => ({ name: f.name, sub: `${RARITY_LABEL[f.rarity]} · ${ATTR_LABEL[f.attr]}`, rarity: f.rarity, glyph: "flow" });
 
 let toastTimer = 0;
 function toast(text: string, tone: "good" | "bad" = "good") {
@@ -208,18 +259,41 @@ function techRules(t: TechDef, lvl?: TechLevel): string[] {
 // ---------- cabeçalho ----------
 
 const TABS: [Tab, string, string][] = [
-  ["perfil", "Perfil", "xp"],
-  ["arvore", "Árvore", "despertar"],
-  ["montagem", "Montagem", "check-in"],
-  ["linhagens", "Linhagens", "carta-virada"],
-  ["mochila", "Mochila", "bau"],
-  ["shards", "Shards", "moeda-premium"],
+  ["perfil", "Perfil", "nivel"],
+  ["tracos", "Traços & Flow", "traco"],
+  ["arvore", "Árvore", "arvore"],
+  ["montagem", "Montagem", "montagem"],
+  ["linhagens", "Linhagens", "linhagem"],
+  ["mochila", "Mochila", "mochila"],
+  ["shards", "Shards", "shard"],
 ];
 
-const photoUrl = () => (S?.ficha?.hasImage && !photoFailed ? `/api/site/foto?v=${S.ficha.id}` : null);
+/** Foto: imagem da ficha; sem ela, o avatar do Discord (o servidor redireciona). Servidor antigo: tenta mesmo assim. */
+const photoUrl = () => (!S || photoFailed ? null : S.ficha?.hasImage || S.avatar || S.api === undefined ? `/api/site/foto?v=${S.ficha?.id ?? 0}` : null);
+
+// ---------- fundo com personagens ----------
+
+const PORTRAITS = ["isagi", "rin", "bachira", "nagi", "barou", "chigiri", "reo", "kunigami", "aiku", "gagamaru"];
+const BG_SETS: Record<string, [string[], string[]]> = {
+  perfil: [["isagi", "rin", "bachira"], ["nagi", "reo"]],
+  tracos: [["rin", "nagi", "aiku"], ["isagi", "barou"]],
+  arvore: [["bachira", "chigiri", "kunigami"], ["rin", "reo"]],
+  montagem: [["barou", "isagi", "reo"], ["chigiri", "nagi"]],
+  linhagens: [["nagi", "kunigami", "gagamaru"], ["bachira", "aiku"]],
+  mochila: [["chigiri", "barou", "rin"], ["isagi", "kunigami"]],
+  shards: [["reo", "aiku", "bachira"], ["barou", "gagamaru"]],
+};
+function setBg(t: string, lv: number) {
+  if (bgTab === t) return;
+  bgTab = t;
+  const [r, l] = BG_SETS[t] ?? [PORTRAITS.slice(0, 3), PORTRAITS.slice(3, 5)];
+  const pn = (ids: string[]) => ids.map((id) => `<div class="pn"><img src="/portraits/${id}.png" alt="" loading="lazy" onerror="this.parentElement.remove()"></div>`).join("");
+  $("#bgArt").innerHTML = `<div class="panels l">${pn(l)}</div><div class="panels r">${pn(r)}</div><div class="big-num">${lv}</div>`;
+}
 
 function header(c: Char) {
-  $("#nav").innerHTML = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""} ${k === "shards" ? "prem" : ""}">${icon(ic, "ico sm")}${l}</button>`).join("");
+  $("#nav").innerHTML = TABS.map(([k, l, ic]) => `<button data-tab="${k}" class="${tab === k ? "on" : ""} ${k === "shards" ? "prem" : ""}">${glyph(ic, "gl sm")}${l}${k === "tracos" && tracosPending(c) ? ` <span class="badge-dot">!</span>` : ""}</button>`).join("");
+  $("#logo").innerHTML = `${glyph("bola", "gl")}E<span>G</span>O`;
   const l = getLineage(c.lineages[0]);
   const ph = photoUrl();
   $("#me").innerHTML = `
@@ -241,8 +315,12 @@ function render() {
   }
   header(S.char);
   const c = S.char;
-  const html = tab === "perfil" ? profile(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
-  $("#app").innerHTML = html + (flowOpen && tab === "perfil" ? flowModal() : "");
+  setBg(tab, c.level);
+  const stale = S.api === undefined
+    ? `<div class="stale">${glyph("alvo", "gl sm")}<span>O servidor do portal está numa versão antiga (foto, Traços e Flow não aparecem). Pare e rode de novo <code>corepack pnpm dev</code>.</span></div>`
+    : "";
+  const html = tab === "perfil" ? profile(c) : tab === "tracos" ? tracosTab(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
+  $("#app").innerHTML = stale + html + (reveal ? revealModal() : "");
   // foto quebrada (ficha sem imagem válida): cai para o desenho e não tenta de novo
   document.querySelectorAll<HTMLImageElement>("img[data-photo]").forEach((img) =>
     img.addEventListener("error", () => { if (!photoFailed) { photoFailed = true; render(); } }, { once: true }),
@@ -291,7 +369,7 @@ function overview(c: Char) {
   const rp = p?.rpGoal;
 
   const ident = `
-    <div class="card p-id ident" style="${RVAR(l.rarity)}">
+    <div class="card p-id ident" style="${RVAR(l.rarity)}" data-lv="${c.level}">
       <h1>${esc(c.name)}</h1>
       <div class="sub">
         <span class="tag rar">${icon(rarityIcon(l.rarity), "ico xs")}${l.name} · ${RARITY_LABEL[l.rarity]}</span>
@@ -336,14 +414,7 @@ function overview(c: Char) {
         <span class="tag rar rtag">${icon(rarityIcon(l.rarity), "ico xs")}${RARITY_LABEL[l.rarity]}</span>
         <div class="plate"><div><b>${esc(c.name)}</b><small>${l.name} · ${pos}</small></div><span class="lv">Nv ${c.level}</span></div>
       </div>
-      <div class="card flow">
-        <h2>${icon("fluxo", "ico md")}Flow <small>em breve</small></h2>
-        <button class="flow-slot" data-flow="open">
-          <span class="fi">${icon("estado-em-fluxo", "ico md")}</span>
-          <span><b>Nenhum Flow equipado</b><small>Clique para escolher um Flow</small></span>
-          <span class="plus">+</span>
-        </button>
-      </div>
+      ${kit(c)}
     </div>`;
 
   return `<div class="prof">${ident}${portrait}${attributes(c)}${history(c)}</div>`;
@@ -367,8 +438,8 @@ function attributes(c: Char) {
       const full = v >= cap;
       const why = !free ? "Sem pontos livres" : full ? "Já está no teto da linhagem" : `Gastar ${Math.min(attrStep, free, cap - v)} ponto(s) em ${ATTR_LABEL[k]}`;
       const meta = b ? [b.spent ? `+${b.spent} distribuído${b.spent > 1 ? "s" : ""}` : "", b.trained ? `+${b.trained} treino` : "", b.stored ? `${b.stored} guardado${b.stored > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ") : "";
-      return `<div class="attr ${full ? "full" : ""}">
-        <span class="ai">${icon(ATTR_ICON[k], "ico md")}</span>
+      return `<div class="attr ${full ? "full" : ""}" style="--ac:${ATTR_COLOR[k]}">
+        <span class="ai">${glyph(ATTR_GLYPH[k], "gl")}</span>
         <div>
           <div class="attr-top"><b>${ATTR_LABEL[k]}</b><span class="meta">${meta}</span>
             <span class="val" title="Valor atual / teto"><b>${v}</b><span>/<i>${cap}</i></span></span></div>
@@ -490,14 +561,137 @@ function missionsView(_c: Char) {
 
 // ---------- flow ----------
 
-function flowModal() {
-  return `<div class="modal" data-flow="close">
-    <div class="card" role="dialog" aria-label="Escolher Flow">
-      <h2>${icon("fluxo", "ico md")}Escolher Flow <small><button class="ghost" data-flow="close">Fechar</button></small></h2>
-      <div class="empty" style="margin-top:4px">${icon("estado-em-fluxo", "ico lg")}<b>Você ainda não tem nenhum Flow</b><p>Os Flows ainda estão chegando ao EGO. Quando você conseguir um, ele aparece aqui para equipar.</p></div>
-      <div class="flows">${[1, 2, 3].map(() => `<div class="flow-card">?<small>bloqueado</small></div>`).join("")}</div>
-    </div>
+const tracosPending = (c: Char) => !!c.traitPending || c.traits.length < c.traitSlots || (c.level >= FLOW_UNLOCK_LEVEL && !c.flows.equipped);
+
+/** Fôlego da ficha (mesmo cálculo do motor). */
+function staminaOf(c: Char) {
+  const t = traitStamina(c.traits);
+  const max = staminaMax(c.attrs.fisico, t.max);
+  const regen = staminaRegen(c.attrs.fisico) + t.regen;
+  return { max, regen, rest: regen + STAMINA.restBonus, sprint: Math.max(5, STAMINA.sprintCost + t.sprint), tired: Math.ceil(max * STAMINA.tiredRatio), exhausted: Math.ceil(max * STAMINA.exhaustedRatio) };
+}
+
+/** Traço · Flow · Fôlego (coluna do retrato). */
+function kit(c: Char) {
+  const t = c.traits[0] ? getTrait(c.traits[0]) : undefined;
+  const f = getFlow(c.flows.equipped);
+  const st = staminaOf(c);
+  const traitItem = c.traitPending
+    ? `<div class="kit-item pending" data-tab="tracos" style="--kc:var(--mitica)"><span class="ki">${glyph("olho", "gl md")}</span><div><small>Traço</small><b>Traço Mítico!</b><p>Escolha 1 de 3 na aba Traços</p></div><span class="go">›</span></div>`
+    : t
+      ? `<div class="kit-item" data-tab="tracos" style="--kc:var(--${t.rarity})"><span class="ki">${glyph(ATTR_GLYPH[t.focus], "gl md")}</span><div><small>Traço · ${RARITY_LABEL[t.rarity]}${c.traits.length > 1 ? ` · +${c.traits.length - 1}` : ""}</small><b>${esc(t.name)}</b><p>${esc(t.desc)}</p></div><span class="go">›</span></div>`
+      : `<div class="kit-item pending" data-tab="tracos" style="--kc:var(--accent)"><span class="ki">${glyph("traco", "gl md")}</span><div><small>Traço</small><b>Gire o seu traço</b><p>Você tem um giro de graça</p></div><span class="go">›</span></div>`;
+  const flowItem = f
+    ? `<div class="kit-item" data-tab="tracos" style="--kc:var(--cyan)"><span class="ki">${glyph("flow", "gl md")}</span><div><small>Flow · ${ATTR_LABEL[f.attr]}</small><b>${esc(f.name)}</b><p>${FLOW_TRIGGER_LABEL[f.trigger]}</p></div><span class="go">›</span></div>`
+    : c.level >= FLOW_UNLOCK_LEVEL
+      ? `<div class="kit-item pending" data-tab="tracos" style="--kc:var(--cyan)"><span class="ki">${glyph("flow", "gl md")}</span><div><small>Flow</small><b>Flow liberado!</b><p>Escolha o seu Flow inicial</p></div><span class="go">›</span></div>`
+      : `<div class="kit-item" data-tab="tracos" style="--kc:#56648f"><span class="ki">${glyph("cadeado", "gl md")}</span><div><small>Flow</small><b>Libera no nível ${FLOW_UNLOCK_LEVEL}</b><p>Faltam ${FLOW_UNLOCK_LEVEL - c.level} nível(is)</p></div><span class="go">›</span></div>`;
+  const ex = (st.exhausted / st.max) * 100, ti = (st.tired / st.max) * 100;
+  const stam = `<div class="kit-item" style="--kc:var(--ok);cursor:default" title="Fôlego máximo = 80 + 2 × Físico + traços"><span class="ki">${glyph("folego", "gl md")}</span><div><small>Fôlego</small><b>${st.max} máx · +${st.regen}/turno</b><p>Parado recupera +${st.rest} · corrida custa ${st.sprint}</p>
+      <div class="stam"><div class="stam-bar"><i class="z-ex" style="width:${ex}%"></i><i class="z-ti" style="left:${ex}%;width:${ti - ex}%"></i><i class="z-ok" style="left:${ti}%;right:0"></i></div>
+      <div class="stam-legend"><span>Exausto &lt;${st.exhausted}</span><span>Cansado &lt;${st.tired}</span><span>${st.max}</span></div></div></div><span></span></div>`;
+  return `<div class="card"><h2>${glyph("traco", "gl md")}Kit de jogo</h2><div class="kit">${traitItem}${flowItem}${stam}</div></div>`;
+}
+
+// ---------- traços & flow ----------
+
+const RARS: Rarity[] = ["comum", "rara", "epica", "lendaria", "mitica"];
+const pctTxt = (x: number) => `${(Math.round(x * 1000) / 10).toLocaleString("pt-BR")}%`;
+
+function traitTile(t: TraitDef, n: number, extra = "") {
+  return `<div class="tcard ${t.rarity}" style="${RVAR(t.rarity)}" data-n="${n}" ${extra}>
+    <span class="tg">${glyph(ATTR_GLYPH[t.focus], "gl")}</span>
+    <div><div class="meta"><span class="tag rar">${RARITY_LABEL[t.rarity]}</span><span class="tag" style="color:${ATTR_COLOR[t.focus]}">${glyph(ATTR_GLYPH[t.focus], "gl xs")} ${ATTR_LABEL[t.focus]}</span></div>
+      <h3>${esc(t.name)}</h3><div class="fl">“${esc(t.flavor)}”</div><div class="rule">${esc(t.desc)}</div></div>
   </div>`;
+}
+
+function flowTile(f: FlowDef, c: Char) {
+  const owned = (c.flows.owned[f.id] ?? 0) > 0;
+  const on = c.flows.equipped === f.id;
+  const lock = !owned;
+  return `<div class="fcard ${on ? "on" : ""} ${lock ? "lock" : ""}" style="${RVAR(f.rarity)};--ac:${ATTR_COLOR[f.attr]}">
+    ${owned && c.flows.owned[f.id] > 1 ? `<span class="cnt">×${c.flows.owned[f.id]}</span>` : ""}
+    <div class="ft">${glyph(ATTR_GLYPH[f.attr], "gl sm")}<b>${esc(f.name)}</b></div>
+    <small><span style="color:var(--rar)">${RARITY_LABEL[f.rarity]}</span> · ${ATTR_LABEL[f.attr]}${f.source === "passe" ? ` · ${glyph("coroa", "gl xs")} Passe` : ""}</small>
+    <small>${glyph("alvo", "gl xs")} ${FLOW_TRIGGER_LABEL[f.trigger]}</small>
+    <small>${flowBuffText(f, ATTR_LABEL[f.attr])}</small>
+    ${on ? `<button class="btn sm" data-fact="unequip">Equipado ✓</button>` : owned ? `<button class="btn sm neon" data-fact="equip" data-id="${f.id}">Equipar</button>` : f.source === "passe" ? `<small>Exclusivo do passe de batalha</small>` : `<small>${glyph("cadeado", "gl xs")} Sai no giro</small>`}
+  </div>`;
+}
+
+function tracosTab(c: Char) {
+  const shards = S!.shards.balance;
+  const to = traitOdds();
+  const odds = `<div class="odds">${RARS.map((r) => `<div style="${RVAR(r)}"><b>${pctTxt(to[r])}</b><small>${RARITY_LABEL[r]}</small></div>`).join("")}</div>`;
+  const slots: string[] = [];
+  for (let i = 0; i < MAX_TRAIT_SLOTS; i++) {
+    const id = c.traits[i];
+    const t = id ? getTrait(id) : undefined;
+    if (t) slots.push(traitTile(t, i + 1));
+    else if (i < c.traitSlots)
+      slots.push(`<div class="tcard empty" data-n="${i + 1}"><span class="tg">${glyph("mais", "gl")}</span><div><h3>Espaço ${i + 1}</h3><div class="fl">${c.traitPending ? "Escolha o seu Traço Mítico acima." : "Espaço livre: gire o traço dele."}</div></div>
+        ${c.traitPending ? "" : `<button class="btn primary" data-tact="roll">${glyph("giro", "gl sm")}Girar traço</button>`}</div>`);
+    else {
+      const first = i === c.traitSlots;
+      slots.push(`<div class="tcard locked" data-n="${i + 1}"><span class="tg">${glyph("cadeado", "gl")}</span><div><h3>Espaço ${i + 1}</h3><div class="fl">Compre um espaço e ganhe um giro de traço na hora.</div></div>
+        ${first ? `<button class="btn prem" data-tact="buy" ${shards < TRAIT_SLOT_COST || c.traitPending || c.traits.length < c.traitSlots ? "disabled" : ""} title="${shards < TRAIT_SLOT_COST ? `Faltam ${num(TRAIT_SLOT_COST - shards)} Ego Shards` : ""}">${glyph("shard", "gl sm")}${num(TRAIT_SLOT_COST)}</button>` : ""}</div>`);
+    }
+  }
+  const pending = c.traitPending
+    ? `<div class="card" style="margin-bottom:16px;${RVAR("mitica")}"><h2>${glyph("olho", "gl md")}Traço Mítico! <small>escolha 1 de 3 · não dá para trocar depois</small></h2>
+        <div class="choose">${c.traitPending.choices.map((id, k) => traitTile(getTrait(id)!, k + 1, `data-tact="choose" data-id="${id}" title="Escolher ${esc(getTrait(id)!.name)}"`)).join("")}</div></div>`
+    : "";
+
+  // Flow
+  let flowHtml: string;
+  if (c.level < FLOW_UNLOCK_LEVEL) {
+    flowHtml = `<div class="card"><div class="locked-big">${glyph("cadeado", "gl xl")}<h2 style="justify-content:center">Flow libera no nível ${FLOW_UNLOCK_LEVEL}</h2>
+      <p class="muted" style="margin:0;max-width:420px">O Flow é a sua "zona": ligado a <b>um atributo</b>, ativa sozinho na partida quando a condição dele acontece e dá um buff nesse atributo (1 vez por tempo).</p>
+      <div class="lv-track"><i style="width:${pct(c.level, FLOW_UNLOCK_LEVEL)}%"></i></div><small class="muted">Nível ${c.level} de ${FLOW_UNLOCK_LEVEL}</small></div></div>`;
+  } else {
+    const f = getFlow(c.flows.equipped);
+    const hasStarter = Object.keys(c.flows.owned).some((id) => getFlow(id)?.source === "inicial");
+    const hero = f
+      ? `<div class="flow-hero"><div class="fh-top"><span class="fh-ico">${glyph("flow", "gl")}</span><div><small class="muted">FLOW EQUIPADO · ${RARITY_LABEL[f.rarity].toUpperCase()}</small><h3>${esc(f.name)}</h3><div class="fl muted" style="font-style:italic">“${esc(f.flavor)}”</div></div></div>
+          <div class="how"><div><small>Ativação</small>${FLOW_TRIGGER_LABEL[f.trigger]}</div><div><small>Buff em ${ATTR_LABEL[f.attr]}</small>${flowBuffText(f, ATTR_LABEL[f.attr])}</div></div></div>`
+      : `<div class="flow-hero"><div class="fh-top"><span class="fh-ico">${glyph("flow", "gl")}</span><div><h3>Escolha o seu Flow</h3><div class="muted">Grátis: um Flow inicial por atributo. Depois, gire mais com Ego Shards.</div></div></div></div>`;
+    const starter = hasStarter
+      ? ""
+      : `<div class="sec-title">Flow inicial (grátis, escolha 1)</div><div class="flows-grid">${starterFlows().map((s) => `<div class="fcard" style="${RVAR(s.rarity)};--ac:${ATTR_COLOR[s.attr]}"><div class="ft">${glyph(ATTR_GLYPH[s.attr], "gl sm")}<b>${esc(s.name)}</b></div><small>${ATTR_LABEL[s.attr]}</small><small>${glyph("alvo", "gl xs")} ${FLOW_TRIGGER_LABEL[s.trigger]}</small><small>${flowBuffText(s, ATTR_LABEL[s.attr])}</small><button class="btn sm primary" data-fact="starter" data-id="${s.id}">Escolher</button></div>`).join("")}</div>`;
+    const fo = flowOdds();
+    const roll = `<div class="roll-box">${glyph("giro", "gl lg")}<div><b>Giro de Flow</b> <span class="muted" style="font-size:12.5px">· repetido devolve parte dos Shards · Flows do passe nunca saem aqui</span>
+        <div class="muted" style="font-size:12px;margin:4px 0 8px">${RARS.map((r) => `${RARITY_LABEL[r]} ${pctTxt(fo[r])}`).join(" · ")}</div>
+        <div class="row"><button class="btn prem" data-fact="roll1" ${shards < FLOW_ROLL_COST ? "disabled" : ""}>Girar 1× · ${glyph("shard", "gl xs")}${num(FLOW_ROLL_COST)}</button>
+        <button class="btn prem" data-fact="roll10" ${shards < FLOW_ROLL10_COST ? "disabled" : ""}>Girar 10× · ${glyph("shard", "gl xs")}${num(FLOW_ROLL10_COST)}</button>
+        <span class="muted" style="font-size:12px">Saldo: ${num(shards)}</span></div></div></div>`;
+    const order: Record<string, number> = { inicial: 0, giro: 1, passe: 2 };
+    const coll = [...FLOWS].sort((a, b) => order[a.source] - order[b.source] || RARS.indexOf(a.rarity) - RARS.indexOf(b.rarity));
+    flowHtml = `<div class="card">${hero}${starter}${roll}<div class="sec-title">Coleção (${Object.keys(c.flows.owned).length}/${FLOWS.length})</div><div class="flows-grid">${coll.map((x) => flowTile(x, c)).join("")}</div></div>`;
+  }
+
+  return `
+    ${pending}
+    <div class="tf-grid">
+      <div>
+        <div class="sec-head"><h1>${glyph("traco", "gl lg")} Traços</h1><p>Características natas. Somam até +2 por rolagem, sem brigar com as passivas da linhagem.</p></div>
+        <div class="card"><div class="tslots">${slots.join("")}</div>
+          <div class="sec-title">Chances do giro de traço</div>${odds}
+          <p class="muted" style="font-size:12px;margin:10px 0 0">De Comum a Lendária o traço sai direto. Na Mítica você escolhe 1 de 3 Traços Míticos. Espaço extra: ${num(TRAIT_SLOT_COST)} Ego Shards (até ${MAX_TRAIT_SLOTS}).</p></div>
+      </div>
+      <div>
+        <div class="sec-head"><h1>${glyph("flow", "gl lg")} Flow</h1><p>Um atributo, uma condição, um buff naquele atributo. Ativa sozinho, 1× por tempo.</p></div>
+        ${flowHtml}
+      </div>
+    </div>`;
+}
+
+function revealModal() {
+  const r = reveal!;
+  return `<div class="modal" data-reveal="close"><div class="card" role="dialog" aria-label="${esc(r.title)}" style="width:min(860px,100%);text-align:center">
+    <h2 style="justify-content:center">${glyph("giro", "gl md")}${esc(r.title)}</h2>
+    <div class="reveal">${r.cards.map((x, i) => `<div class="rc" style="--i:${i};${RVAR(x.rarity)}"><div><div class="face">${glyph(x.glyph, "gl")}<small>${esc(x.sub)}</small><b>${esc(x.name)}</b>${x.dup ? `<span class="dup">repetido · Shards devolvidos</span>` : ""}</div><div class="face back"></div></div></div>`).join("")}</div>
+    <button class="btn primary" data-reveal="close">${r.title.startsWith("TRAÇO") ? "Escolher agora" : "Fechar"}</button></div></div>`;
 }
 
 // ---------- shards ----------
@@ -506,19 +700,22 @@ function shardsTab() {
   const sh = S!.shards;
   const OFFERS: [string, string, string][] = [
     ["moeda-premium", "Pacotes de Shards", "Compre Shards para usar na loja do EGO."],
-    ["giro", "Giros de linhagem", "Gire novas linhagens sem esperar."],
-    ["passe-temporada", "Passe de temporada", "Recompensas extras ao longo da temporada."],
+    ["passe-temporada", "Passe de temporada", "Recompensas extras ao longo da temporada, com Flows exclusivos."],
     ["loja", "Visuais", "Itens cosméticos para o seu jogador."],
+  ];
+  const LIVE: [string, string, string, number][] = [
+    ["traco", "Espaço de traço", "Mais um espaço de traço, com giro na hora.", TRAIT_SLOT_COST],
+    ["flow", "Giro de Flow", "Novos Flows para equipar (nível 15).", FLOW_ROLL_COST],
   ];
   return `
     <div class="card shard-hero" style="margin-bottom:16px">
       <div class="big">${icon("moeda-premium", "ico xl")}<div><small>Seu saldo</small><b>${num(sh.balance)}</b></div></div>
-      <p><b>Shards</b> são a moeda paga do EGO, separada das moedas que você ganha jogando. Elas não mudam atributos nem tetos: servem para conveniência e visual.</p>
+      <p><b>Ego Shards</b> são a moeda paga do EGO, separada das moedas que você ganha jogando. Compram espaços de traço, giros de Flow, passe e visuais. Não mudam atributos nem tetos.</p>
     </div>
     <div class="grid2" style="grid-template-columns:1fr 360px">
       <div class="card">
         <h2>${icon("loja", "ico md")}Loja de Shards <small>em breve</small></h2>
-        <div class="shop">${OFFERS.map(([ic, t, d]) => `<div class="offer"><span class="soon">Em breve</span>${icon(ic, "ico lg")}<b>${t}</b><p>${d}</p></div>`).join("")}</div>
+        <div class="shop">${LIVE.map(([g, t, d, p]) => `<div class="offer live" data-tab="tracos">${glyph(g, "gl lg")}<b>${t}</b><p>${d}</p><span class="price">${glyph("shard", "gl sm")}${num(p)}</span></div>`).join("")}${OFFERS.map(([ic, t, d]) => `<div class="offer"><span class="soon">Em breve</span>${icon(ic, "ico lg")}<b>${t}</b><p>${d}</p></div>`).join("")}</div>
       </div>
       <div class="card">
         <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
@@ -779,10 +976,24 @@ function itemDrawer(c: Char) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-tact],[data-fact],[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
+  if (d.reveal) {
+    if (ev.target !== el && el.tagName !== "BUTTON") return;
+    reveal = null;
+    render();
+    return;
+  }
+  if (d.tact === "roll") return void act({ type: "traitRoll" });
+  if (d.tact === "buy") return void act({ type: "traitBuySlot" }, "Espaço comprado");
+  if (d.tact === "choose") return void act({ type: "traitChoose", id: d.id }, "Traço Mítico escolhido!");
+  if (d.fact === "starter") return void act({ type: "flowStarter", id: d.id }, "Flow inicial escolhido!");
+  if (d.fact === "equip") return void act({ type: "flowEquip", id: d.id }, "Flow equipado");
+  if (d.fact === "unequip") return void act({ type: "flowEquip", id: null }, "Flow tirado");
+  if (d.fact === "roll1") return void act({ type: "flowRoll", count: 1 });
+  if (d.fact === "roll10") return void act({ type: "flowRoll", count: 10 });
   if (d.flow) {
     if (d.flow === "open") flowOpen = true;
     else if (d.flow === "close" && (ev.target === el || el.tagName === "BUTTON")) flowOpen = false;
@@ -828,7 +1039,7 @@ addEventListener("hashchange", () => {
 });
 
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && flowOpen) { flowOpen = false; render(); }
+  if (e.key === "Escape" && (flowOpen || reveal)) { flowOpen = false; reveal = null; render(); }
 });
 
 void load();

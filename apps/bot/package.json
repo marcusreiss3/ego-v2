@@ -11,11 +11,11 @@
   "dependencies": {
     "@ego/content": "workspace:*",
     "@ego/db": "workspace:*",
-    "discord.js": "14.28.1"
+    "discord.js": "14.28.1",
+    "sharp": "0.34.4"
   },
   "devDependencies": {
     "@types/node": "22.18.0",
-    "sharp": "0.34.4",
     "tsx": "4.20.6",
     "typescript": "5.9.3"
   }

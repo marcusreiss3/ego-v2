@@ -11,3 +11,5 @@ export * from './training';
 export * from './missions';
 export * from './tree';
 export * from './progress';
+export * from './traits';
+export * from './flows';

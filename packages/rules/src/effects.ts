@@ -1,8 +1,10 @@
 // Interpretador das peças de efeito (docs/PLANO.md 7.3): passivas, auras, buffs de técnica, regras ignoradas.
 
 import {
+  TRAIT_BONUS_CAP,
   getLineage,
   getTechnique,
+  getTrait,
   type Cond,
   type Effect,
   type RollTag,
@@ -29,8 +31,32 @@ const zoneColOf = (z: Zone) => z % 3;
 
 interface Sourced { e: Effect; lineage: string }
 
-/** Efeitos passivos de todas as linhagens do jogador. */
+/**
+ * Efeitos passivos de todas as linhagens do jogador e dos traços. Os bônus de rolagem dos traços ficam de fora
+ * daqui (somam numa fonte própria em `traitBonus`), para não brigar com o "vale o maior" das linhagens.
+ */
 export function passiveEffects(p: PlayerState): Sourced[] {
+  const out: Sourced[] = lineageEffects(p);
+  for (const id of p.traits ?? []) {
+    const t = getTrait(id);
+    if (!t) continue;
+    for (const e of t.effects) if (e.k !== 'bonus') out.push({ e, lineage: `traco:${id}` });
+  }
+  return out;
+}
+
+/** Soma dos bônus de traço numa rolagem (teto TRAIT_BONUS_CAP). */
+export function traitBonus(s: MatchState, p: PlayerState, ctx: RollCtx): number {
+  let v = 0;
+  for (const id of p.traits ?? []) {
+    const t = getTrait(id);
+    if (!t) continue;
+    for (const e of t.effects) if (e.k === 'bonus' && tagMatch(e.roll, ctx.tag) && condHolds(s, p, e.cond, ctx)) v += e.value;
+  }
+  return Math.min(TRAIT_BONUS_CAP, v);
+}
+
+function lineageEffects(p: PlayerState): Sourced[] {
   const out: Sourced[] = [];
   for (const id of p.lineages) {
     const l = getLineage(id);
@@ -110,6 +136,8 @@ export function rollEffects(s: MatchState, p: PlayerState, ctx: RollCtx): RollEf
   const bonuses = pas.flatMap(({ e, lineage }) => (e.k === 'bonus' && tagMatch(e.roll, ctx.tag) ? [{ lineage, value: e.value, roll: e.roll }] : []));
   const pv = dedupeBonus(bonuses);
   if (pv) mods.push({ source: 'habilidade', value: pv, label: 'Passiva' });
+  const tv = traitBonus(s, p, ctx);
+  if (tv) mods.push({ source: 'habilidade', value: tv, label: 'Traço' });
   if (pas.some(({ e }) => e.k === 'vantagem' && tagMatch(e.roll, ctx.tag))) adv = 1;
   if (pas.some(({ e }) => e.k === 'desvantagemAlvo' && tagMatch(e.roll, ctx.tag))) foeAdv = true;
 
@@ -269,7 +297,7 @@ export function applyEffects(s: MatchState, p: PlayerState, effects: Effect[], p
         break;
       }
       case 'recurso':
-        if (e.recurso === 'folego') p.folego = Math.max(0, Math.min(100, p.folego + e.valor));
+        if (e.recurso === 'folego') p.folego = Math.max(0, Math.min(p.folegoMax ?? 100, p.folego + e.valor));
         else p.fluxo = Math.max(0, Math.min(100, p.fluxo + e.valor));
         break;
       case 'marcarCasa':

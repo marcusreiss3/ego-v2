@@ -78,6 +78,10 @@ export interface PlayerSetup {
   gear: Partial<Record<keyof Attrs, number>>;
   /** Efeitos de equipamento fora da rolagem (docs/PLANO.md seção 8). */
   gearFx?: GearFx;
+  /** Traços do jogador (ids de conteúdo): bônus próprios e fôlego extra. */
+  traits?: string[];
+  /** Flow equipado (id de conteúdo): ativa sozinho quando a condição acontece, 1× por tempo. */
+  flow?: string | null;
   /** Usuário do Discord que controla; null = bot. */
   human: string | null;
   /** Dificuldade quando é bot. */
@@ -102,6 +106,8 @@ export type Difficulty = 'facil' | 'normal' | 'dificil' | 'infernal';
 export interface PlayerState extends PlayerSetup {
   pos: Cell;
   folego: number;
+  /** Fôlego máximo (Físico + traços). */
+  folegoMax: number;
   fluxo: number;
   statuses: Status[];
   profile: DiceProfile;

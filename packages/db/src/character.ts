@@ -96,6 +96,14 @@ export interface CharacterRow {
   builds: { active: number; slots: (BuildSnapshot | null)[]; lastSwapDay: string | null };
   /** Idade, sexo e aparência (fichas criadas pelo /ficha guiado). */
   profile?: CharacterProfile;
+  /** Traços nos espaços (o 1º vem da criação; os outros, de espaços comprados com Ego Shards). */
+  traits: string[];
+  /** Espaços de traço liberados (1 + comprados). */
+  traitSlots: number;
+  /** Traço Mítico sorteado esperando a escolha (3 opções). */
+  traitPending: { choices: string[] } | null;
+  /** Flows: coleção (cópias) e o equipado. Liberado no nível 15. */
+  flows: { owned: Record<string, number>; equipped: string | null };
   createdAt: number;
   updatedAt: number;
 }
@@ -241,6 +249,10 @@ export function normalize(c: CharacterRow): CharacterRow {
   c.missions ??= { day: dayKey(), stats: {}, claimed: [], checkin: false };
   if (c.missions.day !== dayKey()) c.missions = { day: dayKey(), stats: {}, claimed: [], checkin: false };
   c.builds ??= { active: 0, slots: [null, null], lastSwapDay: null };
+  c.traits ??= [];
+  c.traitSlots ??= 1;
+  c.traitPending ??= null;
+  c.flows ??= { owned: {}, equipped: null };
   // fichas antigas: nível pela curva antiga vira XP acumulado na curva nova (o nível é mantido)
   if (typeof c.xpTotal !== 'number') c.xpTotal = legacyXpTotal(c.level ?? 1, c.xp ?? 0);
   // fichas antigas: `attrs` era 3 + distribuídos
