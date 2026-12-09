@@ -16,6 +16,7 @@ import {
   flowOdds,
   getFlow,
   getTrait,
+  traitsOf,
   staminaMax,
   staminaRegen,
   starterFlows,
@@ -78,6 +79,7 @@ type Char = {
   traitSlots: number;
   traitPending: { choices: string[] } | null;
   flows: { owned: Record<string, number>; equipped: string | null };
+  testMode?: boolean;
 };
 type State = {
   user: string;
@@ -643,6 +645,16 @@ function tracosTab(c: Char) {
         <div class="choose">${c.traitPending.choices.map((id, k) => traitTile(getTrait(id)!, k + 1, `data-tact="choose" data-id="${id}" title="Escolher ${esc(getTrait(id)!.name)}"`)).join("")}</div></div>`
     : "";
 
+  // modo teste: qualquer traço em qualquer espaço
+  const testCat = c.testMode
+    ? `<div class="card" style="margin-top:16px"><h2>${glyph("traco", "gl md")}Catálogo de traços <small>modo teste · escolha o espaço de cada um</small></h2>
+        <div class="choose">${RARS.flatMap((r) => traitsOf(r)).map((t) => {
+          const at = c.traits.indexOf(t.id);
+          const btns = Array.from({ length: c.traitSlots }, (_, k) => `<button class="btn sm ${at === k ? "neon" : ""}" data-tact="test" data-id="${t.id}" data-slot="${k}">${at === k ? "✓ " : ""}Espaço ${k + 1}</button>`).join("");
+          return `<div>${traitTile(t, at + 1)}<div class="row" style="margin-top:6px;gap:6px">${btns}${at >= 0 ? `<button class="btn sm" data-tact="test" data-slot="${at}">Tirar</button>` : ""}</div></div>`;
+        }).join("")}</div></div>`
+    : "";
+
   // Flow
   let flowHtml: string;
   if (c.level < FLOW_UNLOCK_LEVEL) {
@@ -678,6 +690,7 @@ function tracosTab(c: Char) {
         <div class="card"><div class="tslots">${slots.join("")}</div>
           <div class="sec-title">Chances do giro de traço</div>${odds}
           <p class="muted" style="font-size:12px;margin:10px 0 0">De Comum a Lendária o traço sai direto. Na Mítica você escolhe 1 de 3 Traços Míticos. Espaço extra: ${num(TRAIT_SLOT_COST)} Ego Shards (até ${MAX_TRAIT_SLOTS}).</p></div>
+        ${testCat}
       </div>
       <div>
         <div class="sec-head"><h1>${glyph("flow", "gl lg")} Flow</h1><p>Um atributo, uma condição, um buff naquele atributo. Ativa sozinho, 1× por tempo.</p></div>
@@ -989,6 +1002,7 @@ document.addEventListener("click", (ev) => {
   if (d.tact === "roll") return void act({ type: "traitRoll" });
   if (d.tact === "buy") return void act({ type: "traitBuySlot" }, "Espaço comprado");
   if (d.tact === "choose") return void act({ type: "traitChoose", id: d.id }, "Traço Mítico escolhido!");
+  if (d.tact === "test") return void act({ type: "testTrait", slot: Number(d.slot), id: d.id ?? null }, d.id ? "Traço colocado" : "Traço tirado");
   if (d.fact === "starter") return void act({ type: "flowStarter", id: d.id }, "Flow inicial escolhido!");
   if (d.fact === "equip") return void act({ type: "flowEquip", id: d.id }, "Flow equipado");
   if (d.fact === "unequip") return void act({ type: "flowEquip", id: null }, "Flow tirado");

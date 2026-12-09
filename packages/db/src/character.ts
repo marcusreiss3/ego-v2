@@ -104,6 +104,8 @@ export interface CharacterRow {
   traitPending: { choices: string[] } | null;
   /** Flows: coleção (cópias) e o equipado. Liberado no nível 15. */
   flows: { owned: Record<string, number>; equipped: string | null };
+  /** [Testes] Modo teste ligado pela staff (tudo liberado; traços escolhidos à mão). */
+  testMode?: boolean;
   createdAt: number;
   updatedAt: number;
 }

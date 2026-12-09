@@ -116,6 +116,24 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         options: [userOpt(true), { name: "area", description: "Área", type: ApplicationCommandOptionType.String, required: true, choices: AREAS.map((a) => ({ name: AREA_LABEL[a], value: a })) }],
       },
       {
+        name: "teste",
+        description: "[Testes] Libera tudo (nível máximo, linhagens, Flows, itens, 99.999 Ego Shards) ou desfaz",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          {
+            name: "acao",
+            description: "Liberar tudo ou voltar ao estado de antes",
+            type: ApplicationCommandOptionType.String,
+            required: true,
+            choices: [
+              { name: "Liberar tudo", value: "liberar" },
+              { name: "Resetar (volta ao estado de antes)", value: "resetar" },
+            ],
+          },
+          { name: "usuario", description: "Jogador (padrão: você)", type: ApplicationCommandOptionType.User },
+        ],
+      },
+      {
         name: "anuncios",
         description: "Canal onde o bot anuncia drops raros",
         type: ApplicationCommandOptionType.Subcommand,
@@ -360,6 +378,20 @@ async function doReset(i: ChatInputCommandInteraction, u: { id: string; username
   await i.editReply(edit(card(OK, [text(md)]))).catch(() => {});
 }
 
+/** Resposta do modo teste: o que mudou e o botão para desfazer (ou liberar de novo). */
+function testModeView(staff: string, target: string, name: string, r: ReturnType<Repo["testUnlock"]>, unlocked: boolean) {
+  if (!r.ok) return notice(r.error);
+  const c = r.character!;
+  const md = unlocked
+    ? `## ${e("check-in")} Modo teste ligado · ${name}\nNível **${c.level}** · **${Object.keys(c.owned).length}** linhagens · **${Object.keys(c.flows.owned).length}** Flows · ${c.traitSlots} espaços de traço (escolha qualquer traço na aba Traços do site)\nItens Lendários +10 de cada efeito único · 9.999 de cada material · 999.999 moedas · **99.999 Ego Shards** · maestria máxima · área Copa\n-# Pontos de atributo e de técnica ficam livres para você distribuir. O reset devolve tudo ao estado de antes.`
+    : `## ${e("check-in")} Modo teste desligado · ${name}\nFicha de volta ao estado de antes: nível **${c.level}**, itens, maestria, moedas e Ego Shards restaurados.`;
+  const btn = new ButtonBuilder()
+    .setCustomId(`teste|${staff}|${unlocked ? "resetar" : "liberar"}|${target}`)
+    .setStyle(unlocked ? ButtonStyle.Danger : ButtonStyle.Success)
+    .setLabel(unlocked ? "Resetar (voltar ao nível 1)" : "Liberar tudo de novo");
+  return view(card(OK, [text(md), row(btn)]), { ephemeral: true });
+}
+
 async function onAdmin(i: ChatInputCommandInteraction) {
   const sub = i.options.getSubcommand();
   const staff = i.user.id;
@@ -397,6 +429,12 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     repo.setSetting("competitive_lock", on ? "1" : "0");
     audit("trava-competitiva", null, { on });
     return i.reply(notice(`${e("trofeu-copa")} Troca de build ${on ? "**bloqueada** (evento competitivo)" : "liberada"}.`, OK));
+  }
+  if (sub === "teste") {
+    const t = i.options.getUser("usuario") ?? i.user;
+    const acao = i.options.getString("acao", true);
+    audit(`teste-${acao}`, t.id, {});
+    return i.reply(testModeView(staff, t.id, t.username, acao === "liberar" ? repo.testUnlock(t.id) : repo.testReset(t.id), acao === "liberar"));
   }
   const u = i.options.getUser("usuario", true);
   if (sub === "resetar") {
@@ -490,6 +528,14 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   const [cmd, owner, action, ...args] = i.customId.split("|");
   if (cmd === "fc") return ficha.onComponent(i);
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
+  if (cmd === "teste" && owner === i.user.id) {
+    const target = args[0] ?? owner;
+    const on = action === "liberar";
+    repo.progress.audit(owner, `teste-${action}`, target, { botao: true });
+    const r = on ? repo.testUnlock(target) : repo.testReset(target);
+    const v = testModeView(owner, target, target === owner ? "você" : target, r, on);
+    return i.update({ components: [...v.components] } as never);
+  }
   if (owner && owner !== i.user.id && cmd !== "ranking") return i.reply(notice("Esse painel é de outra pessoa. Use o comando você mesmo."));
   const uid = i.user.id;
 

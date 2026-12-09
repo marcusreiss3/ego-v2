@@ -35,6 +35,17 @@ import {
   getFlow,
   getTrait,
   rollFlow,
+  allLineages,
+  rollItem,
+  FLOWS,
+  AREAS,
+  GEAR_SLOTS,
+  MATERIAL_LABEL,
+  MAX_LEVEL,
+  MASTERY_MAX,
+  masteryForLevel,
+  masteryRewardsUpTo,
+  xpForLevel,
   rollTrait,
   type FlowDef,
   type TraitRoll,
@@ -228,6 +239,12 @@ export interface Repo {
   dropsSince(id: number): { id: number; discordId: string; source: string; data: string; createdAt: number }[];
   lastDropId(): number;
   deleteCharacter(discordId: string): void;
+  /** [Testes] Libera tudo (nível máximo, linhagens, Flows, itens, materiais, Ego Shards). Guarda antes uma cópia para testReset. */
+  testUnlock(discordId: string): ForgeResult;
+  /** [Testes] Volta ao estado de antes do testUnlock (ficha, itens, maestria, moedas e Ego Shards). */
+  testReset(discordId: string): ForgeResult;
+  /** [Testes] Põe qualquer traço num espaço (só no modo teste; null tira). */
+  testSetTrait(discordId: string, slot: number, traitId: string | null): ForgeResult;
   setArea(discordId: string, area: Area): ForgeResult;
   /** Compra um nó da árvore (desliga a compra automática). */
   buyNode(discordId: string, nodeId: string): ForgeResult;
@@ -810,6 +827,107 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     lastDropId() {
       const r = db.prepare('SELECT MAX(id) AS id FROM drop_log').get() as { id: number | null };
       return r.id ?? 0;
+    },
+
+    testUnlock(discordId) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        const key = `test:${discordId}`;
+        if (!repo.getSetting(key)) {
+          const snap = {
+            char: (getStmt.get(discordId) as { data: string }).data,
+            shards: shardBalance(discordId),
+            items: (db.prepare('SELECT id FROM item WHERE discord_id = ?').all(discordId) as { id: string }[]).map((r) => r.id),
+            mastery: db.prepare('SELECT lineage, xp, updated_at FROM lineage_mastery WHERE discord_id = ?').all(discordId),
+            rewards: db.prepare('SELECT lineage, reward_id, unlocked_at FROM mastery_reward WHERE discord_id = ?').all(discordId),
+          };
+          repo.setSetting(key, JSON.stringify(snap));
+        }
+        const t = Date.now();
+        c.testMode = true;
+        c.xpTotal = Math.max(c.xpTotal, xpForLevel(MAX_LEVEL));
+        c.autoAttrs = false;
+        c.autoTree = false;
+        for (const l of allLineages()) c.owned[l.id] = Math.max(1, c.owned[l.id] ?? 0);
+        for (const f of FLOWS) c.flows.owned[f.id] = Math.max(1, c.flows.owned[f.id] ?? 0);
+        c.traitSlots = MAX_TRAIT_SLOTS;
+        c.traitPending = null;
+        c.area = AREAS[AREAS.length - 1];
+        for (const m of Object.keys(MATERIAL_LABEL) as MaterialId[]) c.materials[m] = Math.max(9999, c.materials[m] ?? 0);
+        if (c.coins < 999999) addCoins(c, 999999 - c.coins, 'modo teste');
+        const bal = shardBalance(discordId);
+        if (bal < 99999) ledgerStmt.run(discordId, 'shards', 99999 - bal, 99999, 'modo teste', t);
+        // um item Lendário +10 (qualidade 100) de cada espaço para cada efeito único
+        const have = new Set(repo.items(discordId).map((it) => `${it.slot}:${it.unique ?? ''}:${it.plus}`));
+        for (const slot of GEAR_SLOTS)
+          for (const u of SLOTS[slot].uniques) {
+            if (have.has(`${slot}:${u}:${MAX_PLUS}`)) continue;
+            const it = rollItem(Math.random, slot, 'lendaria', t);
+            it.unique = u;
+            it.quality = 100;
+            it.plus = MAX_PLUS;
+            insItem.run(it.id, discordId, JSON.stringify(it), t);
+          }
+        const mxp = masteryForLevel(MASTERY_MAX);
+        const insM = db.prepare('INSERT INTO lineage_mastery (discord_id, lineage, xp, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(discord_id, lineage) DO UPDATE SET xp = excluded.xp');
+        const insR = db.prepare('INSERT OR IGNORE INTO mastery_reward (discord_id, lineage, reward_id, unlocked_at) VALUES (?, ?, ?, ?)');
+        for (const l of allLineages()) {
+          insM.run(discordId, l.id, mxp, t);
+          for (const r of masteryRewardsUpTo(MASTERY_MAX)) insR.run(discordId, l.id, r.id, t);
+        }
+        refreshTree(c);
+        repo.saveCharacter(c);
+        return { ok: true as const, item: null, character: c };
+      });
+    },
+
+    testReset(discordId) {
+      return tx(() => {
+        const key = `test:${discordId}`;
+        const raw = repo.getSetting(key);
+        if (!raw) return { ok: false as const, error: 'O modo teste não está ligado (nada para desfazer).' };
+        const snap = JSON.parse(raw) as {
+          char: string;
+          shards: number;
+          items: string[];
+          mastery: { lineage: string; xp: number; updated_at: number }[];
+          rewards: { lineage: string; reward_id: string; unlocked_at: number }[];
+        };
+        const t = Date.now();
+        const keep = new Set(snap.items);
+        for (const it of repo.items(discordId)) if (!keep.has(it.id)) delItem.run(it.id, discordId);
+        db.prepare('DELETE FROM lineage_mastery WHERE discord_id = ?').run(discordId);
+        db.prepare('DELETE FROM mastery_reward WHERE discord_id = ?').run(discordId);
+        const insM = db.prepare('INSERT INTO lineage_mastery (discord_id, lineage, xp, updated_at) VALUES (?, ?, ?, ?)');
+        const insR = db.prepare('INSERT INTO mastery_reward (discord_id, lineage, reward_id, unlocked_at) VALUES (?, ?, ?, ?)');
+        for (const m of snap.mastery) insM.run(discordId, m.lineage, m.xp, m.updated_at);
+        for (const r of snap.rewards) insR.run(discordId, r.lineage, r.reward_id, r.unlocked_at);
+        const bal = shardBalance(discordId);
+        if (bal !== snap.shards) ledgerStmt.run(discordId, 'shards', snap.shards - bal, snap.shards, 'fim do modo teste', t);
+        const c = normalize(JSON.parse(snap.char) as CharacterRow);
+        const cur = repo.getCharacter(discordId);
+        if (cur && cur.coins !== c.coins) ledgerStmt.run(discordId, 'coins', c.coins - cur.coins, c.coins, 'fim do modo teste', t);
+        repo.saveCharacter(c);
+        db.prepare('DELETE FROM setting WHERE key = ?').run(key);
+        return { ok: true as const, item: null, character: c };
+      });
+    },
+
+    testSetTrait(discordId, slot, traitId) {
+      return mutate(discordId, (c) => {
+        if (!c.testMode) return { ok: false, error: 'Só no modo teste.' };
+        if (!(slot >= 0 && slot < c.traitSlots)) return { ok: false, error: 'Espaço inválido' };
+        if (traitId !== null && !getTrait(traitId)) return { ok: false, error: 'Traço inválido' };
+        const next = c.traits.filter((id) => id !== traitId);
+        if (traitId === null) next.splice(slot, 1);
+        else if (slot < next.length) next[slot] = traitId;
+        else next.push(traitId);
+        c.traits = next.slice(0, c.traitSlots);
+        c.traitPending = null;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c };
+      });
     },
 
     deleteCharacter(discordId) {

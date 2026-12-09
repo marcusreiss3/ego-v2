@@ -133,6 +133,8 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.chooseTrait(uid, s(a.id));
     case "traitBuySlot":
       return repo.buyTraitSlot(uid);
+    case "testTrait":
+      return repo.testSetTrait(uid, Number(a.slot), a.id === null ? null : s(a.id));
     case "flowStarter":
       return repo.chooseStarterFlow(uid, s(a.id));
     case "flowRoll":
