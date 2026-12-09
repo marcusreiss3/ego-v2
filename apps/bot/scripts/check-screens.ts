@@ -5,7 +5,7 @@ import { openDb } from "@ego/db";
 import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile, ranking, spinning } from "../src/screens";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
-import { card, type Part } from "../src/ui";
+import { card, gallery, type Part } from "../src/ui";
 
 const repo = openDb(":memory:");
 const uid = "123456789012345678";
@@ -71,7 +71,7 @@ if (sent.ok) {
 
 const screens: Record<string, Part[]> = {
   spinning: spinning("Giro"),
-  profile: profile(repo, { id: uid, name: "Teste", avatar: "https://cdn.discordapp.com/embed/avatars/0.png" }, true),
+  profile: [gallery("attachment://perfil-banner.png"), ...profile(repo, { id: uid, name: "Teste", avatar: "https://cdn.discordapp.com/embed/avatars/0.png" }, true)],
   attributes: attributes(c, 5, "msg"),
   gacha: gacha(c),
   gachaResult: spin.ok ? gachaResult(spin.character, spin.results) : [],

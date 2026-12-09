@@ -30,7 +30,9 @@ import {
   type MaterialId,
 } from "@ego/content";
 import { capsOf, dayKey, lineageSlotsAt, respecCost, type CharacterRow, type Repo, type SpinResult } from "@ego/db";
-import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, num, rar, row, section, sectionBtn, select, sep, text, type Part } from "./ui";
+import { AttachmentBuilder } from "discord.js";
+import { fileURLToPath } from "node:url";
+import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, e, emojiUrl, gallery, num, rar, row, section, sectionBtn, select, sep, text, view, type Part } from "./ui";
 
 export const id = (cmd: string, owner: string, action: string, ...args: (string | number)[]) => [cmd, owner, action, ...args].join("|");
 
@@ -86,6 +88,18 @@ export function lineageBlock(lineageId: string): string {
 }
 
 // ---------- perfil ----------
+
+/** Banner fixo do topo do perfil (gerado por scripts/perfil-banner.ts). */
+const PROFILE_BANNER_FILE = fileURLToPath(new URL("../assets/perfil-banner.png", import.meta.url));
+const PROFILE_BANNER_NAME = "perfil-banner.png";
+
+/** Resposta pronta do perfil: banner no topo + container na cor da linhagem principal. */
+export function profileView(repo: Repo, who: Who, self: boolean, opts: { ephemeral?: boolean } = {}) {
+  const c = repo.getCharacter(who.id)!;
+  const parts: Part[] = [gallery(`attachment://${PROFILE_BANNER_NAME}`), ...profile(repo, who, self)];
+  const color = RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"];
+  return { ...view(card(color, parts), opts), files: [new AttachmentBuilder(PROFILE_BANNER_FILE, { name: PROFILE_BANNER_NAME })] };
+}
 
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {
   const c = repo.getCharacter(who.id)!;

@@ -47,7 +47,7 @@ import {
   id,
   itemDetail,
   lineages,
-  profile,
+  profileView,
   ranking,
   spinning,
   type RankKind,
@@ -271,14 +271,14 @@ async function onCommand(i: ChatInputCommandInteraction) {
   switch (i.commandName) {
     case "ficha": {
       const c = repo.getCharacter(uid);
-      if (c) return i.reply(view(card(RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"], profile(repo, whoOf(i.user), true)), { ephemeral: true }));
+      if (c) return i.reply(profileView(repo, whoOf(i.user), true, { ephemeral: true }));
       return ficha.onCommand(i);
     }
     case "perfil": {
       const u = i.options.getUser("usuario") ?? i.user;
       const c = needChar(i, u.id);
       if (!c) return;
-      return i.reply(view(card(RARITY_COLOR[getLineage(c.lineages[0])?.rarity ?? "comum"], profile(repo, whoOf(u), u.id === uid))));
+      return i.reply(profileView(repo, whoOf(u), u.id === uid));
     }
     case "atributos": {
       const c = needChar(i);
@@ -489,7 +489,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
 
   switch (cmd) {
     case "perfil":
-      return i.reply(view(card(RARITY_COLOR[getLineage(c!.lineages[0])?.rarity ?? "comum"], profile(repo, whoOf(i.user), true)), { ephemeral: true }));
+      return i.reply(profileView(repo, whoOf(i.user), true, { ephemeral: true }));
 
     case "attr": {
       const amount = Number(action === "ver" ? args[0] : action === "add" ? args[1] : action === "auto" ? args[1] : args[0]) || 1;
