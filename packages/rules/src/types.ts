@@ -138,6 +138,8 @@ export interface MatchSetup {
   ranked: boolean;
   /** Primeiro a N gols (null = só tempo). */
   firstTo: number | null;
+  /** Turnos de cada time por tempo, no lugar do modo (partida oficial com relógio usa um teto alto). */
+  turnsPerHalf?: number;
   players: PlayerSetup[];
 }
 

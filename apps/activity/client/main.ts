@@ -27,7 +27,7 @@ import {
 import { playCutin } from "./cutin";
 import { playRoll } from "./dice";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
-import { hideDrill, hideLobby, renderDrill, renderLobby, renderPick, renderRewards, type DrillMsg, type LobbyMsg, type MatchProgress } from "./lobby";
+import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo } from "./lobby";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
 
@@ -40,7 +40,9 @@ stage.setMode(getMode("5v5"));
 const qs = new URLSearchParams(location.search);
 
 type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL };
-type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null };
+type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number };
+type EvView = { label: string; home: TeamInfo; away: TeamInfo; pens: { A: number; B: number } | null };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null };
 
 let s: MatchState | null = null;
 let you: string | null = null;
@@ -478,7 +480,14 @@ function renderHud(msg: StateMsg) {
   $("sa").textContent = String(st.score.A);
   $("sb").textContent = String(st.score.B);
   const m = getMode(st.setup.mode);
-  $("clock").textContent = `${st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${m.turnsPerHalf}`;
+  // partida oficial: placar com as escolas e relógio de verdade
+  evView = msg.ev ?? null;
+  matchClock = msg.clock ?? null;
+  $("ta").innerHTML = evView ? `<span class="dot" style="background:${evView.home.color}"></span>${evView.home.tag}` : `<span class="dot" style="background:var(--a)"></span>AZUL`;
+  $("tb").innerHTML = evView ? `${evView.away.tag}<span class="dot" style="background:${evView.away.color}"></span>` : `VERMELHO<span class="dot" style="background:var(--b)"></span>`;
+  clockBase = evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`;
+  drawClock();
+  $("afk").classList.toggle("show", !!msg.afk && !st.finished);
   const actor = getPlayer(st, st.actor);
   const mine = actor.id === you;
   $("turn").classList.toggle("mine", mine);
@@ -507,9 +516,18 @@ function renderHud(msg: StateMsg) {
       const w = st.winner;
       const myTeam = p?.team ?? null;
       const won = !!myTeam && w === myTeam;
-      $("endText").innerHTML = `${won ? icon("trofeu-regional", "ico big") : ""}${w === "draw" ? "Empate" : won ? "Vitória!" : w === "A" ? "Azul venceu" : "Vermelho venceu"} · ${st.score.A} x ${st.score.B}`;
+      const ev = msg.ev;
+      const pens = ev?.pens ?? null;
+      // mata-mata empatado: quem vence nos pênaltis
+      const pw = pens ? (pens.A > pens.B ? "A" : "B") : null;
+      const winner = w === "draw" && pw ? pw : w;
+      const wonEv = !!myTeam && winner === myTeam;
+      const side = (t: "A" | "B") => (ev ? (t === "A" ? ev.home.name : ev.away.name) : t === "A" ? "Azul" : "Vermelho");
+      $("endText").innerHTML = `${wonEv ? icon("trofeu-regional", "ico big") : ""}${winner === "draw" ? "Empate" : wonEv ? "Vitória!" : `${side(winner as "A")} venceu`} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
       const cfg = msg.cfg;
-      $("endMode").textContent = cfg ? `${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
+      $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
+      ($("endAgain") as HTMLButtonElement).style.display = ev ? "none" : "";
+      $("endLobby").textContent = ev ? "Voltar ao saguão" : "Saguão";
       $("endStats").innerHTML = p
         ? [
             [ACTION_ICON.chute, `${p.stats.goals} gol(s)`],
@@ -527,6 +545,24 @@ function renderHud(msg: StateMsg) {
 }
 
 let lastProgress: MatchProgress | null = null;
+let evView: EvView | null = null;
+let matchClock: Clock | null = null;
+let clockBase = "";
+
+function mmss(ms: number) {
+  const t = Math.max(0, Math.ceil(ms / 1000));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+}
+/** Relógio do topo: turnos (partida comum) ou tempo de jogo (partida oficial, 2 × 10 min). */
+function drawClock() {
+  const el = $("clock");
+  if (!matchClock || !evView) { el.textContent = clockBase; el.classList.remove("live"); return; }
+  const now = Date.now() + clockSkew;
+  el.classList.add("live");
+  el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.half}º tempo · ${mmss(matchClock.endsAt - now)}`;
+}
+setInterval(drawClock, 500);
+$("afkBack").addEventListener("click", () => { sendMsg({ type: "afk_back" }); $("afk").classList.remove("show"); });
 
 setInterval(() => {
   const bar = $("timer").firstElementChild as HTMLElement;
@@ -598,7 +634,7 @@ async function applyState(msg: StateMsg) {
   you = msg.you;
   deadline = msg.deadline;
   if (msg.cfg) lastCfg = msg.cfg;
-  if (you) hideLobby();
+  if (you || msg.ev) hideLobby();
   stage.setMode(getMode(s.setup.mode));
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
@@ -633,10 +669,24 @@ function onLobby(msg: LobbyMsg) {
   }
   if ($("drill").classList.contains("show")) return;
   renderLobby(msg, sendMsg);
+  // atalho de teste: ?ev=<id da partida> entra direto no vestiário da partida oficial
+  if (qs.get("ev") && !demoStarted) {
+    demoStarted = true;
+    sendMsg({ type: "ev_join", matchId: Number(qs.get("ev")) });
+  }
   if (qs.get("demo") === "drill" && !demoStarted) {
     demoStarted = true;
     sendMsg({ type: "drill_start", drill: qs.get("drill") ?? "finalizacao", level: 1 });
   }
+}
+
+/** Vestiário da partida oficial: limpa a partida anterior e mostra as escalações até o apito. */
+function onEvRoom(msg: EvRoomMsg) {
+  $("end").classList.remove("show");
+  $("plan").classList.remove("show");
+  $("me").classList.remove("show");
+  if (s) { stage.resetTokens(); s = null; you = null; }
+  renderEvRoom(msg, sendMsg);
 }
 
 function onDrill(msg: DrillMsg) {
@@ -704,6 +754,9 @@ function connect(join: Record<string, unknown>) {
     } else if (msg.type === "lobby") {
       statusEl.classList.add("hide");
       onLobby(msg as LobbyMsg);
+    } else if (msg.type === "evroom") {
+      statusEl.classList.add("hide");
+      onEvRoom(msg as EvRoomMsg);
     } else if (msg.type === "drill") {
       statusEl.classList.add("hide");
       onDrill(msg as DrillMsg);

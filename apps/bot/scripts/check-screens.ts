@@ -6,6 +6,9 @@ import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
 import { card, gallery, type Part } from "../src/ui";
+import { REGIONAL_TEAMS } from "@ego/content";
+import { emptyLine } from "@ego/db";
+import * as EV from "../src/event-screens";
 
 const repo = openDb(":memory:");
 const uid = "123456789012345678";
@@ -95,6 +98,47 @@ const screens: Record<string, Part[]> = {
   ranking: ranking(repo, "nivel", uid),
 };
 
+// evento completo: 40 inscritos (5 por escola, nomes longos), grupos, mata-mata, prêmios e convite
+{
+  const ev0 = repo.events.create({ channelId: "1", registrationMin: 60 });
+  const id = ev0.ok ? ev0.event.id : 0;
+  REGIONAL_TEAMS.forEach((t, ti) => {
+    for (let k = 0; k < 5; k++) {
+      const pid = `9${ti}${k}0000000000000000`;
+      repo.createCharacter({ discordId: pid, name: `Jogador Nome Longo ${ti}${k}`, position: k === 4 ? "goleiro" : "linha", lineage: k === 4 ? undefined : "isagi" });
+      repo.events.join(id, pid, t.id);
+    }
+  });
+  screens["ev:anuncio"] = EV.announceScreen(repo, repo.events.get(id)!);
+  const tv = repo.events.teams(id)[1];
+  screens["ev:confirmar"] = EV.joinConfirm("9000000000000000000", tv, repo.events.entryOf(id, "9000000000000000000"), true);
+  screens["ev:regras"] = EV.rulesScreen();
+  screens["ev:minha-inscricao"] = EV.myEntryScreen(repo, repo.events.get(id)!, "9000000000000000000", "msg").parts;
+  repo.events.close(id);
+  const ev = () => repo.events.get(id)!;
+  screens["ev:anuncio-fechado"] = EV.announceScreen(repo, ev());
+  screens["ev:grupos"] = EV.groupsScreen(repo, ev());
+  screens["ev:chamada"] = EV.roundCallScreen(repo, ev(), repo.events.matches(id).slice(0, 4)).parts;
+  screens["ev:minha-partida"] = EV.myEntryScreen(repo, ev(), "9000000000000000000").parts;
+  screens["ev:escalacao"] = EV.lineupScreen(repo, ev(), "9000000000000000000", "msg")!.parts;
+  const line = (m: ReturnType<typeof repo.events.matches>[number]) => repo.events.linesFrom(m, ["A1", "A2", "B1", "B2"].map((pid) => ({ id: pid, team: pid[0] as "A", name: pid, human: null, stats: { ...emptyLine(), goals: 2, assists: 1, tacklesOk: 2 } })));
+  const finishAll = () => { for (const m of repo.events.matches(id).filter((m) => m.status !== "encerrada")) { repo.events.claim(m.id); repo.events.finish(m.id, { scoreHome: 2, scoreAway: 2, pens: { home: 5, away: 4 }, lines: line(m), simulated: true }); } };
+  finishAll();
+  screens["ev:resultado"] = EV.resultScreen(repo.events.matches(id)[0]);
+  screens["ev:tabela"] = EV.tableScreen(repo, ev());
+  repo.events.advance(id);
+  screens["ev:semis"] = EV.phaseScreen(repo, ev(), "semis");
+  finishAll();
+  repo.events.advance(id);
+  screens["ev:final"] = EV.phaseScreen(repo, ev(), "final");
+  screens["ev:agenda"] = EV.scheduleScreen(repo, ev());
+  finishAll();
+  const end = repo.events.advance(id);
+  screens["ev:campeao"] = EV.championScreen(repo, ev(), end.payout ?? []);
+  screens["ev:convite"] = EV.inviteScreen(repo);
+  screens["ev:staff"] = EV.adminStatusScreen(repo, ev());
+}
+
 let bad = 0;
 const all: [string, { components: unknown[] }][] = [
   ...Object.entries(screens).map(([n, p]) => [n, card(0x3b6cff, p).toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),
@@ -116,5 +160,17 @@ for (const [name, json] of all) {
   const ok = count <= 40 && chars <= 4000;
   if (!ok) bad++;
   console.log(`${ok ? "ok " : "ERRO"} ${name.padEnd(22)} componentes ${String(count).padStart(2)}/40 · texto ${String(chars).padStart(4)}/4000`);
+}
+// PEEK=ev:anuncio,profile mostra o texto dessas telas (para revisar a cara delas sem o Discord)
+for (const name of (process.env.PEEK ?? "").split(",").filter(Boolean)) {
+  const show = (x: any): void => {
+    if (!x || typeof x !== "object") return;
+    if (Array.isArray(x)) return x.forEach(show);
+    if (x.type === 10) console.log(`${x.content}
+---`);
+    for (const k of Object.keys(x)) if (k !== "type") show(x[k]);
+  };
+  console.log(`=== ${name}`);
+  for (const part of screens[name] ?? []) show(part.toJSON());
 }
 process.exit(bad ? 1 : 0);

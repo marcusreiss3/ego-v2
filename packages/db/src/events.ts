@@ -1,0 +1,856 @@
+// Eventos competitivos (Jogos Regionais): inscrição por equipe com capitão e balanceamento, sorteio dos grupos,
+// agenda das rodadas, escalação do capitão, resultado das partidas (ao vivo pela Activity ou simulado pelo bot),
+// tabela com desempate, mata-mata, prêmios e convite da próxima etapa.
+//
+// A Activity e o bot abrem o mesmo arquivo: toda mudança de estado é uma transação e a partida é "reivindicada"
+// com UPDATE condicional (quem chegar primeiro joga; o outro desiste).
+
+import type { DatabaseSync } from 'node:sqlite';
+import {
+  AWARDS,
+  EVENT_RULES,
+  GEAR_SLOTS,
+  GROUP_ROUNDS,
+  PLACEMENT_REWARD,
+  REGIONAL_TEAMS,
+  defenseScore,
+  getRegionalTeam,
+  performanceScore,
+  rollItem,
+  type AwardId,
+  type EventKind,
+  type EventReward,
+  type EventStage,
+  type EventStatLine,
+  type EventStatus,
+  type Item,
+  type Placement,
+  type RegionalTeam,
+} from '@ego/content';
+import type { CharacterRow } from './character';
+import type { RosterData } from './index';
+
+export const EVENT_MIGRATIONS = [
+  `CREATE TABLE IF NOT EXISTS event (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     kind TEXT NOT NULL,
+     status TEXT NOT NULL,
+     channel_id TEXT,
+     message_id TEXT,
+     closes_at INTEGER NOT NULL,
+     cfg TEXT NOT NULL,
+     data TEXT NOT NULL DEFAULT '{}',
+     created_at INTEGER NOT NULL,
+     ended_at INTEGER
+   )`,
+  `CREATE TABLE IF NOT EXISTS event_entry (
+     event_id INTEGER NOT NULL,
+     discord_id TEXT NOT NULL,
+     team TEXT NOT NULL,
+     joined_at INTEGER NOT NULL,
+     PRIMARY KEY (event_id, discord_id)
+   )`,
+  `CREATE TABLE IF NOT EXISTS event_lineup (
+     event_id INTEGER NOT NULL,
+     team TEXT NOT NULL,
+     data TEXT NOT NULL,
+     PRIMARY KEY (event_id, team)
+   )`,
+  `CREATE TABLE IF NOT EXISTS event_match (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     event_id INTEGER NOT NULL,
+     stage TEXT NOT NULL,
+     round INTEGER NOT NULL,
+     home TEXT NOT NULL,
+     away TEXT NOT NULL,
+     scheduled_at INTEGER NOT NULL,
+     status TEXT NOT NULL,
+     score_home INTEGER,
+     score_away INTEGER,
+     pens_home INTEGER,
+     pens_away INTEGER,
+     winner TEXT,
+     simulated INTEGER NOT NULL DEFAULT 0,
+     lines TEXT NOT NULL DEFAULT '[]',
+     started_at INTEGER,
+     ended_at INTEGER,
+     announced INTEGER NOT NULL DEFAULT 0
+   )`,
+  `CREATE INDEX IF NOT EXISTS event_match_event ON event_match(event_id, scheduled_at)`,
+  `CREATE TABLE IF NOT EXISTS event_award (
+     event_id INTEGER NOT NULL,
+     discord_id TEXT NOT NULL,
+     award TEXT NOT NULL,
+     team TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (event_id, discord_id, award)
+   )`,
+  // pré-inscrição para a próxima etapa (Blue Lock ainda sem mecânica)
+  `CREATE TABLE IF NOT EXISTS event_interest (
+     stage TEXT NOT NULL,
+     discord_id TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (stage, discord_id)
+   )`,
+];
+
+export interface EventCfg {
+  /** Minutos entre o fim das inscrições e a 1ª rodada. */
+  firstMatchMin: number;
+  /** Minutos entre uma rodada e a próxima. */
+  roundGapMin: number;
+  /** Diferença máxima de inscritos entre a equipe mais cheia e a mais vazia (0 = sem trava; bots completam). */
+  maxDiff: number;
+  halfMs: number;
+  intervalMs: number;
+}
+
+export interface EventData {
+  groups?: { A: string[]; B: string[] };
+  /** Horários de rodada já avisados no canal (sala aberta). */
+  pinged?: number[];
+  /** Mensagens de fase já publicadas (grupos, semis, final, fim, convite). */
+  posted?: Record<string, boolean>;
+  /** Quando sai o convite da próxima etapa. */
+  nextAt?: number;
+  champion?: string;
+  vice?: string;
+  /** Rodadas cuja tabela já foi publicada. */
+  tables?: number[];
+}
+
+export interface EventRow {
+  id: number;
+  kind: EventKind;
+  status: EventStatus;
+  channelId: string | null;
+  messageId: string | null;
+  closesAt: number;
+  cfg: EventCfg;
+  data: EventData;
+  createdAt: number;
+  endedAt: number | null;
+}
+
+export interface EntryRow {
+  discordId: string;
+  team: string;
+  joinedAt: number;
+  name: string;
+  position: 'linha' | 'goleiro';
+  level: number;
+}
+
+export interface TeamView {
+  team: RegionalTeam;
+  members: EntryRow[];
+  captain: EntryRow | null;
+  full: boolean;
+  /** Trava de balanceamento (equipe cheia demais em relação à mais vazia). */
+  locked: boolean;
+}
+
+export interface PlayerLine {
+  discordId: string | null;
+  name: string;
+  team: string;
+  slot: string;
+  stats: EventStatLine;
+  /** Jogou ao vivo (conectado em algum momento). */
+  live?: boolean;
+}
+
+export type MatchStatus = 'agendada' | 'jogando' | 'encerrada';
+
+export interface EventMatch {
+  id: number;
+  eventId: number;
+  stage: EventStage;
+  round: number;
+  home: string;
+  away: string;
+  scheduledAt: number;
+  status: MatchStatus;
+  scoreHome: number | null;
+  scoreAway: number | null;
+  pensHome: number | null;
+  pensAway: number | null;
+  winner: string | null;
+  simulated: boolean;
+  lines: PlayerLine[];
+  startedAt: number | null;
+  endedAt: number | null;
+  announced: boolean;
+}
+
+export interface StandingRow {
+  team: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  gf: number;
+  ga: number;
+  gd: number;
+  pts: number;
+}
+
+export type Lineup = Record<string, string | null>;
+
+export type AdvanceStep = 'semis' | 'final' | 'encerrado' | null;
+
+export interface PayoutLine {
+  discordId: string;
+  team: string;
+  placement: Placement;
+  awards: AwardId[];
+  coins: number;
+  xp: number;
+  shards: number;
+  items: Item[];
+}
+
+export type EvResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+export interface EventDeps {
+  db: DatabaseSync;
+  tx<T>(fn: () => T): T;
+  now(): number;
+  getChar(discordId: string): CharacterRow | null;
+  grantGoods(discordId: string, g: { coins: number; items: Item[] }, reason: string): void;
+  grantXp(discordId: string, xp: number, ref: string, reason: string): void;
+  grantShards(discordId: string, n: number, reason: string): void;
+  /** Conta participação em evento oficial (missão Competitiva). */
+  countOfficial(discordId: string, eventRef: string): void;
+  /** O que a ficha leva para o campo. */
+  roster(discordId: string): RosterData | null;
+}
+
+/** Um lado da partida pronto para o motor (mesmo formato do RosterSide de @ego/rules). */
+export interface EventSide {
+  slots: Record<string, RosterData | null>;
+  level: number;
+}
+
+/** Jogador no fim da partida (o que o motor devolve), para virar linha de estatística. */
+export interface FinalPlayer {
+  id: string;
+  team: 'A' | 'B';
+  name: string;
+  human: string | null;
+  stats: Partial<EventStatLine>;
+}
+
+const LINE_SLOTS = ['1', '2', '3', '4', '5'];
+const ALL_SLOTS = ['G', ...LINE_SLOTS];
+const ACTIVE: EventStatus[] = ['inscricoes', 'grupos', 'mata'];
+
+type Raw = Record<string, unknown>;
+
+function toEvent(r: Raw): EventRow {
+  return {
+    id: Number(r.id),
+    kind: r.kind as EventKind,
+    status: r.status as EventStatus,
+    channelId: (r.channel_id as string) ?? null,
+    messageId: (r.message_id as string) ?? null,
+    closesAt: Number(r.closes_at),
+    cfg: JSON.parse(String(r.cfg)),
+    data: JSON.parse(String(r.data ?? '{}')),
+    createdAt: Number(r.created_at),
+    endedAt: r.ended_at == null ? null : Number(r.ended_at),
+  };
+}
+
+function toMatch(r: Raw): EventMatch {
+  const n = (v: unknown) => (v == null ? null : Number(v));
+  return {
+    id: Number(r.id),
+    eventId: Number(r.event_id),
+    stage: r.stage as EventStage,
+    round: Number(r.round),
+    home: String(r.home),
+    away: String(r.away),
+    scheduledAt: Number(r.scheduled_at),
+    status: r.status as MatchStatus,
+    scoreHome: n(r.score_home),
+    scoreAway: n(r.score_away),
+    pensHome: n(r.pens_home),
+    pensAway: n(r.pens_away),
+    winner: (r.winner as string) ?? null,
+    simulated: !!r.simulated,
+    lines: JSON.parse(String(r.lines ?? '[]')),
+    startedAt: n(r.started_at),
+    endedAt: n(r.ended_at),
+    announced: !!r.announced,
+  };
+}
+
+/** Embaralha com o rng dado (Fisher–Yates). */
+function shuffle<T>(xs: T[], rng: () => number): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+/** Número estável por texto (sorteio do último desempate: o mesmo evento dá sempre a mesma ordem). */
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+export const emptyLine = (): EventStatLine => ({ goals: 0, assists: 0, shots: 0, passesOk: 0, dribblesOk: 0, tacklesOk: 0, interceptions: 0, saves: 0 });
+
+export function createEventStore(d: EventDeps) {
+  const { db, tx, now } = d;
+
+  const get = (id: number): EventRow | null => {
+    const r = db.prepare('SELECT * FROM event WHERE id = ?').get(id) as Raw | undefined;
+    return r ? toEvent(r) : null;
+  };
+  const saveData = (id: number, data: EventData) => db.prepare('UPDATE event SET data = ? WHERE id = ?').run(JSON.stringify(data), id);
+  const setStatus = (id: number, status: EventStatus) => db.prepare('UPDATE event SET status = ? WHERE id = ?').run(status, id);
+
+  function entries(eventId: number): EntryRow[] {
+    const rows = db.prepare('SELECT discord_id, team, joined_at FROM event_entry WHERE event_id = ? ORDER BY joined_at, rowid').all(eventId) as Raw[];
+    return rows.map((r) => {
+      const c = d.getChar(String(r.discord_id));
+      return { discordId: String(r.discord_id), team: String(r.team), joinedAt: Number(r.joined_at), name: c?.name ?? 'Jogador', position: c?.position ?? 'linha', level: c?.level ?? 1 };
+    });
+  }
+
+  function teams(eventId: number): TeamView[] {
+    const ev = get(eventId);
+    const all = entries(eventId);
+    const counts = REGIONAL_TEAMS.map((t) => all.filter((e) => e.team === t.id).length);
+    const min = Math.min(...counts);
+    const maxDiff = ev?.cfg.maxDiff ?? 0;
+    return REGIONAL_TEAMS.map((team, i) => {
+      const members = all.filter((e) => e.team === team.id);
+      return {
+        team,
+        members,
+        captain: members[0] ?? null,
+        full: members.length >= EVENT_RULES.teamMax,
+        locked: maxDiff > 0 && counts[i] - min >= maxDiff,
+      };
+    });
+  }
+
+  function entryOf(eventId: number, discordId: string): EntryRow | null {
+    return entries(eventId).find((e) => e.discordId === discordId) ?? null;
+  }
+
+  // ---------- escalação ----------
+
+  /** Escalação padrão: goleiro no gol, o resto pela ordem de inscrição nas posições de linha. */
+  function autoLineup(members: EntryRow[]): Lineup {
+    const out: Lineup = Object.fromEntries(ALL_SLOTS.map((s) => [s, null]));
+    const gk = members.find((m) => m.position === 'goleiro');
+    if (gk) out.G = gk.discordId;
+    const line = members.filter((m) => m.position === 'linha');
+    LINE_SLOTS.forEach((s, i) => (out[s] = line[i]?.discordId ?? null));
+    return out;
+  }
+
+  function lineupOf(eventId: number, team: string): Lineup {
+    const r = db.prepare('SELECT data FROM event_lineup WHERE event_id = ? AND team = ?').get(eventId, team) as Raw | undefined;
+    const members = entries(eventId).filter((e) => e.team === team);
+    if (!r) return autoLineup(members);
+    // quem saiu da equipe some da escalação
+    const ids = new Set(members.map((m) => m.discordId));
+    const data = JSON.parse(String(r.data)) as Lineup;
+    return Object.fromEntries(ALL_SLOTS.map((s) => [s, data[s] && ids.has(data[s]!) ? data[s] : null]));
+  }
+
+  const saveLineup = (eventId: number, team: string, l: Lineup) =>
+    db.prepare('INSERT INTO event_lineup (event_id, team, data) VALUES (?, ?, ?) ON CONFLICT(event_id, team) DO UPDATE SET data = excluded.data').run(eventId, team, JSON.stringify(l));
+
+  // ---------- partidas ----------
+
+  const matches = (eventId: number): EventMatch[] => (db.prepare('SELECT * FROM event_match WHERE event_id = ? ORDER BY scheduled_at, id').all(eventId) as Raw[]).map(toMatch);
+  const match = (id: number): EventMatch | null => {
+    const r = db.prepare('SELECT * FROM event_match WHERE id = ?').get(id) as Raw | undefined;
+    return r ? toMatch(r) : null;
+  };
+  const insertMatch = (eventId: number, stage: EventStage, round: number, home: string, away: string, at: number) =>
+    Number(db.prepare("INSERT INTO event_match (event_id, stage, round, home, away, scheduled_at, status) VALUES (?, ?, ?, ?, ?, ?, 'agendada')").run(eventId, stage, round, home, away, at).lastInsertRowid);
+
+  function standings(eventId: number, group: 'A' | 'B'): StandingRow[] {
+    const ev = get(eventId);
+    const ids = ev?.data.groups?.[group] ?? [];
+    const done = matches(eventId).filter((m) => m.stage === group && m.status === 'encerrada');
+    const rows = new Map<string, StandingRow>(ids.map((t) => [t, { team: t, played: 0, won: 0, drawn: 0, lost: 0, gf: 0, ga: 0, gd: 0, pts: 0 }]));
+    for (const m of done) {
+      const h = rows.get(m.home)!;
+      const a = rows.get(m.away)!;
+      const sh = m.scoreHome ?? 0;
+      const sa = m.scoreAway ?? 0;
+      for (const [r, f, g] of [[h, sh, sa], [a, sa, sh]] as const) {
+        r.played++;
+        r.gf += f;
+        r.ga += g;
+        r.gd = r.gf - r.ga;
+        if (f > g) (r.won++, (r.pts += 3));
+        else if (f === g) (r.drawn++, (r.pts += 1));
+        else r.lost++;
+      }
+    }
+    // confronto direto: pontos nos jogos entre os dois
+    const h2h = (x: string, y: string) => {
+      let px = 0;
+      let py = 0;
+      for (const m of done.filter((m) => (m.home === x && m.away === y) || (m.home === y && m.away === x))) {
+        const fx = m.home === x ? m.scoreHome! : m.scoreAway!;
+        const fy = m.home === y ? m.scoreHome! : m.scoreAway!;
+        if (fx > fy) px += 3;
+        else if (fy > fx) py += 3;
+        else (px++, py++);
+      }
+      return py - px;
+    };
+    return [...rows.values()].sort(
+      (a, b) => b.pts - a.pts || b.won - a.won || b.gd - a.gd || b.gf - a.gf || h2h(a.team, b.team) || a.ga - b.ga || hash(`${eventId}:${a.team}`) - hash(`${eventId}:${b.team}`),
+    );
+  }
+
+  /** Quem joga ao vivo nesta partida (escalações das duas equipes; null = bot). */
+  function matchLineups(m: EventMatch): { home: Lineup; away: Lineup } {
+    return { home: lineupOf(m.eventId, m.home), away: lineupOf(m.eventId, m.away) };
+  }
+
+  const humansIn = (eventId: number, team: string) => entries(eventId).filter((e) => e.team === team).length;
+
+  // ---------- fim do evento ----------
+
+  function placementsOf(eventId: number): Record<string, Placement> {
+    const all = matches(eventId);
+    const out: Record<string, Placement> = Object.fromEntries(REGIONAL_TEAMS.map((t) => [t.id, 'grupos' as Placement]));
+    for (const m of all.filter((m) => m.stage === 'semi')) {
+      out[m.home] = 'semi';
+      out[m.away] = 'semi';
+    }
+    const final = all.find((m) => m.stage === 'final' && m.status === 'encerrada');
+    if (final?.winner) {
+      out[final.winner] = 'campeao';
+      out[final.winner === final.home ? final.away : final.home] = 'vice';
+    }
+    return out;
+  }
+
+  /** Estatísticas somadas por jogador no evento (todas as partidas encerradas). */
+  function playerTotals(eventId: number, stage?: EventStage): { discordId: string; name: string; team: string; stats: EventStatLine; matches: number }[] {
+    const by = new Map<string, { discordId: string; name: string; team: string; stats: EventStatLine; matches: number }>();
+    for (const m of matches(eventId).filter((m) => m.status === 'encerrada' && (!stage || m.stage === stage))) {
+      for (const l of m.lines) {
+        if (!l.discordId) continue;
+        const t = by.get(l.discordId) ?? { discordId: l.discordId, name: l.name, team: l.team, stats: emptyLine(), matches: 0 };
+        for (const k of Object.keys(t.stats) as (keyof EventStatLine)[]) t.stats[k] += l.stats[k] ?? 0;
+        t.matches++;
+        by.set(l.discordId, t);
+      }
+    }
+    return [...by.values()];
+  }
+
+  /** Prêmios individuais: o melhor em cada critério (só com valor acima de zero). */
+  function computeAwards(eventId: number): { award: AwardId; discordId: string; team: string; value: number }[] {
+    const tot = playerTotals(eventId);
+    const out: { award: AwardId; discordId: string; team: string; value: number }[] = [];
+    const best = (award: AwardId, list: typeof tot, score: (s: EventStatLine) => number, tie: (s: EventStatLine) => number = performanceScore) => {
+      const top = [...list].sort((a, b) => score(b.stats) - score(a.stats) || tie(b.stats) - tie(a.stats) || a.discordId.localeCompare(b.discordId))[0];
+      if (top && score(top.stats) > 0) out.push({ award, discordId: top.discordId, team: top.team, value: Math.round(score(top.stats) * 10) / 10 });
+    };
+    best('artilheiro', tot, (s) => s.goals);
+    best('garcom', tot, (s) => s.assists);
+    best('mvp', tot, performanceScore, (s) => s.goals);
+    best('muralha', tot, defenseScore);
+    best('destaque_final', playerTotals(eventId, 'final'), performanceScore);
+    return out;
+  }
+
+  function rewardOf(r: EventReward, rng: () => number) {
+    const items = r.item ? [rollItem(rng, GEAR_SLOTS[Math.floor(rng() * (GEAR_SLOTS.length - 1))], r.item)] : [];
+    return { coins: r.coins, xp: r.xp, shards: r.shards ?? 0, items };
+  }
+
+  /** Paga colocação + prêmios para cada inscrito (uma vez: só roda na troca de status para encerrado). */
+  function payout(ev: EventRow, rng: () => number): PayoutLine[] {
+    const place = placementsOf(ev.id);
+    const awards = computeAwards(ev.id);
+    const champion = Object.entries(place).find(([, p]) => p === 'campeao')?.[0];
+    const out: PayoutLine[] = [];
+    const t = now();
+    for (const e of entries(ev.id)) {
+      const placement = place[e.team] ?? 'grupos';
+      const mine = awards.filter((a) => a.discordId === e.discordId).map((a) => a.award);
+      if (e.team === champion) mine.unshift('campeao');
+      const parts = [rewardOf(PLACEMENT_REWARD[placement], rng), ...mine.map((a) => rewardOf(AWARDS[a].reward, rng))];
+      const line: PayoutLine = { discordId: e.discordId, team: e.team, placement, awards: mine, coins: 0, xp: 0, shards: 0, items: [] };
+      for (const p of parts) {
+        line.coins += p.coins;
+        line.xp += p.xp;
+        line.shards += p.shards;
+        line.items.push(...p.items);
+      }
+      const why = `Jogos Regionais #${ev.id}`;
+      d.grantGoods(e.discordId, { coins: line.coins, items: line.items }, why);
+      if (line.xp) d.grantXp(e.discordId, line.xp, `evento:${ev.id}:${e.discordId}`, why);
+      if (line.shards) d.grantShards(e.discordId, line.shards, why);
+      d.countOfficial(e.discordId, `regionais-${ev.id}`);
+      for (const a of mine) db.prepare('INSERT OR IGNORE INTO event_award (event_id, discord_id, award, team, created_at) VALUES (?, ?, ?, ?, ?)').run(ev.id, e.discordId, a, e.team, t);
+      out.push(line);
+    }
+    return out;
+  }
+
+  const lastAt = (ms: EventMatch[]) => Math.max(0, ...ms.map((m) => m.scheduledAt));
+  /** Próxima fase: no mínimo 10 minutos (a sala abre na hora) e nunca antes do horário normal da rodada seguinte. */
+  const nextSlot = (ev: EventRow, prev: EventMatch[]) => Math.max(now() + EVENT_RULES.roomOpensMs, lastAt(prev) + ev.cfg.roundGapMin * 60_000);
+
+  const store = {
+    /** Evento em andamento (inscrições, grupos ou mata-mata). */
+    active(): EventRow | null {
+      const r = db.prepare(`SELECT * FROM event WHERE status IN ('inscricoes','grupos','mata') ORDER BY id DESC LIMIT 1`).get() as Raw | undefined;
+      return r ? toEvent(r) : null;
+    },
+    /** Último evento (mesmo encerrado): para a tela depois do fim. */
+    latest(): EventRow | null {
+      const r = db.prepare(`SELECT * FROM event WHERE status != 'cancelado' ORDER BY id DESC LIMIT 1`).get() as Raw | undefined;
+      return r ? toEvent(r) : null;
+    },
+    get,
+
+    create(o: { kind?: EventKind; channelId: string | null; registrationMin: number; firstMatchMin?: number; roundGapMin?: number; maxDiff?: number }): EvResult<{ event: EventRow }> {
+      return tx(() => {
+        if (store.active()) return { ok: false as const, error: 'Já existe um evento em andamento. Encerre ou cancele antes de criar outro.' };
+        const D = EVENT_RULES.defaults;
+        const cfg: EventCfg = {
+          firstMatchMin: Math.max(0, o.firstMatchMin ?? D.firstMatchMin),
+          roundGapMin: Math.max(5, o.roundGapMin ?? D.roundGapMin),
+          maxDiff: Math.max(0, o.maxDiff ?? D.maxDiff),
+          halfMs: EVENT_RULES.halfMs,
+          intervalMs: EVENT_RULES.intervalMs,
+        };
+        const t = now();
+        const id = Number(
+          db.prepare("INSERT INTO event (kind, status, channel_id, closes_at, cfg, data, created_at) VALUES (?, 'inscricoes', ?, ?, ?, '{}', ?)").run(o.kind ?? 'regionais', o.channelId, t + Math.max(1, o.registrationMin) * 60_000, JSON.stringify(cfg), t).lastInsertRowid,
+        );
+        return { ok: true as const, event: get(id)! };
+      });
+    },
+
+    setMessage(id: number, channelId: string, messageId: string) {
+      db.prepare('UPDATE event SET channel_id = ?, message_id = ? WHERE id = ?').run(channelId, messageId, id);
+    },
+
+    patchData(id: number, fn: (d: EventData) => void) {
+      tx(() => {
+        const ev = get(id);
+        if (!ev) return;
+        fn(ev.data);
+        saveData(id, ev.data);
+      });
+    },
+
+    entries,
+    entryOf,
+    teams,
+
+    /** Inscreve (ou troca de equipe). Uma inscrição por evento; trocar faz perder a vez de capitão. */
+    join(eventId: number, discordId: string, teamId: string): EvResult<{ team: RegionalTeam; captain: boolean; from: string | null }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || ev.status !== 'inscricoes' || now() >= ev.closesAt) return { ok: false as const, error: 'As inscrições deste evento estão encerradas.' };
+        if (!d.getChar(discordId)) return { ok: false as const, error: 'Você precisa de uma ficha aprovada para se inscrever.' };
+        const team = getRegionalTeam(teamId);
+        if (!team) return { ok: false as const, error: 'Equipe inválida.' };
+        const cur = entryOf(eventId, discordId);
+        if (cur?.team === teamId) return { ok: false as const, error: `Você já está na ${team.name}.` };
+        // a trava olha a distribuição sem você (trocar não pode furar a trava)
+        if (cur) db.prepare('DELETE FROM event_entry WHERE event_id = ? AND discord_id = ?').run(eventId, discordId);
+        const view = teams(eventId).find((t) => t.team.id === teamId)!;
+        const problem = view.full ? `A ${team.name} já está cheia (${EVENT_RULES.teamMax}/${EVENT_RULES.teamMax}).` : view.locked ? `A ${team.name} está travada pelo balanceamento até as outras equipes encherem um pouco.` : null;
+        if (problem) {
+          if (cur) db.prepare('INSERT INTO event_entry (event_id, discord_id, team, joined_at) VALUES (?, ?, ?, ?)').run(eventId, discordId, cur.team, cur.joinedAt);
+          return { ok: false as const, error: problem };
+        }
+        db.prepare('INSERT INTO event_entry (event_id, discord_id, team, joined_at) VALUES (?, ?, ?, ?)').run(eventId, discordId, teamId, now());
+        return { ok: true as const, team, captain: view.members.length === 0, from: cur?.team ?? null };
+      });
+    },
+
+    leave(eventId: number, discordId: string): EvResult<{ team: string; newCaptain: EntryRow | null }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || ev.status !== 'inscricoes') return { ok: false as const, error: 'Depois do fim das inscrições não dá para sair (um bot assume se você faltar).' };
+        const cur = entryOf(eventId, discordId);
+        if (!cur) return { ok: false as const, error: 'Você não está inscrito.' };
+        db.prepare('DELETE FROM event_entry WHERE event_id = ? AND discord_id = ?').run(eventId, discordId);
+        const view = teams(eventId).find((t) => t.team.id === cur.team)!;
+        return { ok: true as const, team: cur.team, newCaptain: view.captain };
+      });
+    },
+
+    /** Fecha as inscrições: sorteia os grupos, monta a agenda dos grupos e as escalações padrão. */
+    close(eventId: number, rng: () => number = Math.random): EvResult<{ event: EventRow }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || ev.status !== 'inscricoes') return { ok: false as const, error: 'Este evento não está com inscrições abertas.' };
+        const order = shuffle(REGIONAL_TEAMS.map((t) => t.id), rng);
+        const groups = { A: order.slice(0, 4), B: order.slice(4) };
+        const t = now();
+        const first = t + ev.cfg.firstMatchMin * 60_000;
+        GROUP_ROUNDS.forEach((pairs, r) => {
+          const at = first + r * ev.cfg.roundGapMin * 60_000;
+          for (const g of ['A', 'B'] as const) for (const [h, a] of pairs) insertMatch(eventId, g, r + 1, groups[g][h], groups[g][a], at);
+        });
+        for (const tv of teams(eventId)) saveLineup(eventId, tv.team.id, autoLineup(tv.members));
+        db.prepare("UPDATE event SET status = 'grupos', closes_at = MIN(closes_at, ?) WHERE id = ?").run(t, eventId);
+        ev.data.groups = groups;
+        saveData(eventId, ev.data);
+        return { ok: true as const, event: get(eventId)! };
+      });
+    },
+
+    lineupOf,
+    matchLineups,
+
+    /**
+     * Capitão (ou staff) põe alguém numa posição. Goleiro só no gol e o gol só para goleiro. Se a pessoa já
+     * estava em outra posição, troca com quem ocupava a nova (quando cabe) ou deixa a antiga para um bot.
+     */
+    setLineup(eventId: number, teamId: string, slot: string, discordId: string | null, by: string, staff = false): EvResult<{ lineup: Lineup }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'A escalação abre quando as inscrições fecham.' };
+        if (!ALL_SLOTS.includes(slot)) return { ok: false as const, error: 'Posição inválida.' };
+        const tv = teams(eventId).find((t) => t.team.id === teamId);
+        if (!tv) return { ok: false as const, error: 'Equipe inválida.' };
+        if (!staff && tv.captain?.discordId !== by) return { ok: false as const, error: 'Só o capitão mexe na escalação.' };
+        if (matches(eventId).some((m) => m.status === 'jogando' && (m.home === teamId || m.away === teamId))) return { ok: false as const, error: 'A equipe está em campo agora: espere o apito final.' };
+        const l = lineupOf(eventId, teamId);
+        if (discordId) {
+          const who = tv.members.find((m) => m.discordId === discordId);
+          if (!who) return { ok: false as const, error: 'Essa pessoa não é da equipe.' };
+          if ((slot === 'G') !== (who.position === 'goleiro')) return { ok: false as const, error: slot === 'G' ? 'Só goleiro joga no gol.' : 'Goleiro só joga no gol.' };
+          const old = Object.keys(l).find((s) => l[s] === discordId) ?? null;
+          const occupant = l[slot];
+          if (old) l[old] = occupant && old !== 'G' && slot !== 'G' ? occupant : null;
+        }
+        l[slot] = discordId;
+        saveLineup(eventId, teamId, l);
+        return { ok: true as const, lineup: l };
+      });
+    },
+
+    matches,
+    match,
+    standings,
+    humansIn,
+
+    /** Próxima partida (ou a que está rolando) da equipe. */
+    nextMatchOf(eventId: number, team: string): EventMatch | null {
+      return matches(eventId).find((m) => m.status !== 'encerrada' && (m.home === team || m.away === team)) ?? null;
+    },
+
+    /** Quem chegar primeiro (Activity no apito, ou o bot simulando) fica com a partida. */
+    claim(matchId: number): boolean {
+      return db.prepare("UPDATE event_match SET status = 'jogando', started_at = ? WHERE id = ? AND status = 'agendada'").run(now(), matchId).changes === 1;
+    },
+
+    /** Grava o resultado (uma vez). No mata-mata, empate exige pênaltis. */
+    finish(matchId: number, r: { scoreHome: number; scoreAway: number; pens?: { home: number; away: number } | null; lines: PlayerLine[]; simulated: boolean }): EvResult<{ match: EventMatch }> {
+      return tx(() => {
+        const m = match(matchId);
+        if (!m || m.status === 'encerrada') return { ok: false as const, error: 'Partida já encerrada.' };
+        const ko = m.stage === 'semi' || m.stage === 'final';
+        const pens = ko && r.scoreHome === r.scoreAway ? r.pens ?? null : null;
+        if (ko && r.scoreHome === r.scoreAway && (!pens || pens.home === pens.away)) return { ok: false as const, error: 'Mata-mata empatado precisa de pênaltis.' };
+        const winner = r.scoreHome > r.scoreAway ? m.home : r.scoreAway > r.scoreHome ? m.away : pens ? (pens.home > pens.away ? m.home : m.away) : null;
+        db.prepare(
+          "UPDATE event_match SET status = 'encerrada', score_home = ?, score_away = ?, pens_home = ?, pens_away = ?, winner = ?, simulated = ?, lines = ?, started_at = COALESCE(started_at, ?), ended_at = ? WHERE id = ?",
+        ).run(r.scoreHome, r.scoreAway, pens?.home ?? null, pens?.away ?? null, winner, r.simulated ? 1 : 0, JSON.stringify(r.lines), now(), now(), matchId);
+        return { ok: true as const, match: match(matchId)! };
+      });
+    },
+
+    /**
+     * Partidas que o bot deve simular agora: ninguém apareceu até o fim da tolerância, as duas equipes só têm
+     * bots, ou a partida ficou "jogando" tempo demais (servidor caiu). `force` pega todas as agendadas da
+     * próxima rodada.
+     */
+    dueForSim(eventId: number, force: 'nenhum' | 'rodada' | 'todas' = 'nenhum'): EventMatch[] {
+      const t = now();
+      const all = matches(eventId);
+      const pending = all.filter((m) => m.status === 'agendada');
+      if (force === 'todas') return [...pending, ...all.filter((m) => m.status === 'jogando' && (m.startedAt ?? 0) + EVENT_RULES.staleMatchMs <= t)];
+      if (force === 'rodada') {
+        const first = Math.min(...pending.map((m) => m.scheduledAt));
+        return pending.filter((m) => m.scheduledAt === first);
+      }
+      return all.filter(
+        (m) =>
+          (m.status === 'agendada' && (m.scheduledAt + EVENT_RULES.noShowGraceMs <= t || (m.scheduledAt <= t && humansIn(eventId, m.home) + humansIn(eventId, m.away) === 0))) ||
+          (m.status === 'jogando' && (m.startedAt ?? 0) + EVENT_RULES.staleMatchMs <= t),
+      );
+    },
+
+    /** Simulação forçada de uma partida que estava "jogando": libera para o bot reivindicar de novo. */
+    reopen(matchId: number) {
+      db.prepare("UPDATE event_match SET status = 'agendada' WHERE id = ? AND status = 'jogando'").run(matchId);
+    },
+
+    unannounced(eventId: number): EventMatch[] {
+      return matches(eventId).filter((m) => m.status === 'encerrada' && !m.announced);
+    },
+    markAnnounced(matchId: number) {
+      db.prepare('UPDATE event_match SET announced = 1 WHERE id = ?').run(matchId);
+    },
+
+    /** Passo seguinte quando a fase acabou: cria semis, cria a final ou encerra e paga. */
+    advance(eventId: number, rng: () => number = Math.random): { step: AdvanceStep; payout?: PayoutLine[] } {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev) return { step: null };
+        const all = matches(eventId);
+        if (ev.status === 'grupos') {
+          const groupMs = all.filter((m) => m.stage === 'A' || m.stage === 'B');
+          if (!groupMs.length || groupMs.some((m) => m.status !== 'encerrada')) return { step: null };
+          const A = standings(eventId, 'A');
+          const B = standings(eventId, 'B');
+          const at = nextSlot(ev, groupMs);
+          insertMatch(eventId, 'semi', 4, A[0].team, B[1].team, at);
+          insertMatch(eventId, 'semi', 4, B[0].team, A[1].team, at);
+          setStatus(eventId, 'mata');
+          return { step: 'semis' as const };
+        }
+        if (ev.status === 'mata') {
+          const semis = all.filter((m) => m.stage === 'semi');
+          const final = all.find((m) => m.stage === 'final');
+          if (!final) {
+            if (semis.length < 2 || semis.some((m) => m.status !== 'encerrada')) return { step: null };
+            insertMatch(eventId, 'final', 5, semis[0].winner!, semis[1].winner!, nextSlot(ev, semis));
+            return { step: 'final' as const };
+          }
+          if (final.status !== 'encerrada') return { step: null };
+          db.prepare("UPDATE event SET status = 'encerrado', ended_at = ? WHERE id = ?").run(now(), eventId);
+          ev.data.champion = final.winner!;
+          ev.data.vice = final.winner === final.home ? final.away : final.home;
+          ev.data.nextAt = now() + EVENT_RULES.nextStageDelayMs;
+          saveData(eventId, ev.data);
+          return { step: 'encerrado' as const, payout: payout(ev, rng) };
+        }
+        return { step: null };
+      });
+    },
+
+    /**
+     * Força a continuação sem esperar: inscrições → fecha agora; rodada agendada → começa em 1 minuto;
+     * fase terminada → próxima fase; evento encerrado → convite da próxima etapa já.
+     */
+    forceNext(eventId: number): { what: 'fechou' | 'antecipou' | 'avancou' | 'convite' | 'nada'; at?: number; step?: AdvanceStep; payout?: PayoutLine[] } {
+      const ev = get(eventId);
+      if (!ev) return { what: 'nada' };
+      if (ev.status === 'inscricoes') return store.close(eventId).ok ? { what: 'fechou' } : { what: 'nada' };
+      if (ev.status === 'encerrado') {
+        store.patchData(eventId, (d) => (d.nextAt = now()));
+        return { what: 'convite' };
+      }
+      const pending = matches(eventId).filter((m) => m.status === 'agendada');
+      if (pending.length) {
+        const first = Math.min(...pending.map((m) => m.scheduledAt));
+        const at = now() + 60_000;
+        if (first <= at) return { what: 'nada', at: first };
+        tx(() => {
+          // a rodada vem para agora e as seguintes andam junto (mantém o intervalo entre elas)
+          const shift = first - at;
+          db.prepare("UPDATE event_match SET scheduled_at = scheduled_at - ? WHERE event_id = ? AND status = 'agendada'").run(shift, eventId);
+        });
+        return { what: 'antecipou', at };
+      }
+      const r = store.advance(eventId);
+      return r.step ? { what: 'avancou', step: r.step, payout: r.payout } : { what: 'nada' };
+    },
+
+    cancel(eventId: number): boolean {
+      return db.prepare("UPDATE event SET status = 'cancelado', ended_at = ? WHERE id = ? AND status IN ('inscricoes','grupos','mata')").run(now(), eventId).changes === 1;
+    },
+
+    placementsOf,
+    playerTotals,
+    computeAwards,
+
+    awardsOf(discordId: string): { eventId: number; award: AwardId; team: string; createdAt: number }[] {
+      return (db.prepare('SELECT event_id, award, team, created_at FROM event_award WHERE discord_id = ? ORDER BY created_at DESC').all(discordId) as Raw[]).map((r) => ({
+        eventId: Number(r.event_id),
+        award: r.award as AwardId,
+        team: String(r.team),
+        createdAt: Number(r.created_at),
+      }));
+    },
+
+    /** Liga/desliga a pré-inscrição para a próxima etapa. Devolve se ficou inscrito. */
+    toggleInterest(stage: string, discordId: string): boolean {
+      return tx(() => {
+        const had = db.prepare('DELETE FROM event_interest WHERE stage = ? AND discord_id = ?').run(stage, discordId).changes > 0;
+        if (!had) db.prepare('INSERT INTO event_interest (stage, discord_id, created_at) VALUES (?, ?, ?)').run(stage, discordId, now());
+        return !had;
+      });
+    },
+    interestCount(stage: string): number {
+      return Number((db.prepare('SELECT COUNT(*) AS n FROM event_interest WHERE stage = ?').get(stage) as Raw).n);
+    },
+    hasInterest(stage: string, discordId: string): boolean {
+      return !!db.prepare('SELECT 1 FROM event_interest WHERE stage = ? AND discord_id = ?').get(stage, discordId);
+    },
+
+    /** Evento ativo em que o jogador está inscrito, com a equipe. */
+    mine(discordId: string): { event: EventRow; entry: EntryRow } | null {
+      const ev = store.active() ?? store.latest();
+      if (!ev) return null;
+      const entry = entryOf(ev.id, discordId);
+      return entry ? { event: ev, entry } : null;
+    },
+
+    /**
+     * Os dois lados prontos para o motor: ficha de cada escalado (mesmo ausente: a IA joga com a ficha dele)
+     * e o nível dos bots que completam as vagas (média dos inscritos, mínimo 5).
+     */
+    sides(m: EventMatch): { home: EventSide; away: EventSide } {
+      const l = matchLineups(m);
+      const all = entries(m.eventId);
+      const avg = (xs: EntryRow[]) => (xs.length ? Math.round(xs.reduce((n, e) => n + e.level, 0) / xs.length) : 0);
+      const side = (team: string, lineup: Lineup): EventSide => ({
+        slots: Object.fromEntries(Object.entries(lineup).map(([slot, id]) => [slot, id ? d.roster(id) : null])),
+        level: Math.max(5, avg(all.filter((e) => e.team === team)) || avg(all)),
+      });
+      return { home: side(m.home, l.home), away: side(m.away, l.away) };
+    },
+
+    /** Estatísticas do fim da partida por lugar, com o dono de cada lugar (Azul = mandante). */
+    linesFrom(m: EventMatch, players: FinalPlayer[], live: Set<string> = new Set()): PlayerLine[] {
+      const own = store.slotOwners(m);
+      return players.map((p) => {
+        const slot = p.id.slice(1);
+        const discordId = (p.team === 'A' ? own.A : own.B)[slot] ?? null;
+        const stats = emptyLine();
+        for (const k of Object.keys(stats) as (keyof EventStatLine)[]) stats[k] = p.stats[k] ?? 0;
+        return { discordId, name: p.name, team: p.team === 'A' ? m.home : m.away, slot, stats, live: !!discordId && live.has(discordId) };
+      });
+    },
+
+    /** Quem é o dono de cada lugar numa partida (para atribuir as estatísticas). */
+    slotOwners(m: EventMatch): { A: Lineup; B: Lineup } {
+      const l = matchLineups(m);
+      return { A: l.home, B: l.away };
+    },
+  };
+  return store;
+}
+
+export type EventStore = ReturnType<typeof createEventStore>;

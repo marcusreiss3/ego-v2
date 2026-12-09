@@ -9,7 +9,15 @@ import {
   DRILL_DEFS,
   DRILL_LEVEL_AREA,
   DRILLS,
+  EVENT_RULES,
   HUMAN_TURN_MS,
+  LINEUP_LABEL,
+  LINEUP_ORDER,
+  LINEUP_TAG,
+  OFFICIAL_MATCH_COINS,
+  STAGE_LABEL,
+  getMode,
+  getRegionalTeam,
   areaReached,
   friendlyReward,
   getLineage,
@@ -24,9 +32,10 @@ import {
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, openDb, talentFx, type CharacterRow, type Grant } from "@ego/db";
+import { dayKey, openDb, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
+  applyRosterLive,
   applyTurn,
   botTurn,
   createDrill,
@@ -34,10 +43,12 @@ import {
   drillAttempt,
   drillChances,
   drillResult,
-  gearBuffs,
+  forceHalfEnd,
   getPlayer,
   maxFolegoOf,
   quickSetup,
+  rosterSetup,
+  shootout,
   type DrillState,
   type MatchEvent,
   type MatchState,
@@ -58,11 +69,14 @@ if (!CLIENT_ID || !CLIENT_SECRET) {
 }
 
 const root = fileURLToPath(new URL("../client", import.meta.url));
-const MODES: ModeId[] = ["3v3", "4v4", "5v5"];
+const MODES: ModeId[] = ["3v3", "4v4", "5v5", "6v6"];
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
 const repo = openDb(DB_FILE);
 /** Libera todas as dificuldades e níveis de treino (testes; as áreas só avançam com as competições da fase 9). */
 const UNLOCK_ALL = process.env.ACTIVITY_UNLOCK_ALL === "1";
+/** Só para testes: encurta o tempo e o intervalo das partidas oficiais (padrão 10 min e 2 min). */
+const HALF_MS = Number(process.env.EVENT_HALF_MS) || EVENT_RULES.halfMs;
+const INTERVAL_MS = Number(process.env.EVENT_INTERVAL_MS) || EVENT_RULES.intervalMs;
 
 // ---------- Discord ----------
 
@@ -103,7 +117,30 @@ function readJson(req: IncomingMessage): Promise<any> {
 // ---------- Salas (uma por instância da Activity): saguão → partida → saguão ----------
 
 /** `drillLineage`/`drillRef`: linhagem principal e chave do treino, gravadas no INÍCIO do treino. */
-type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null; drillLineage?: string; drillRef?: string };
+/** `home`: sala da instância da Activity (para onde volta ao sair de uma partida oficial). */
+type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null; drillLineage?: string; drillRef?: string; home: string };
+
+/**
+ * Partida oficial de evento: sala global por partida (`ev:<id>`), não por instância — cada jogador pode abrir a
+ * Activity num canal diferente. Antes do apito é o vestiário; depois, relógio de 2 × 10 min com intervalo.
+ */
+type EventRoom = {
+  matchId: number;
+  eventId: number;
+  home: string;
+  away: string;
+  label: string;
+  kickoffAt: number;
+  started: boolean;
+  /** Dono de cada lugar (A = mandante). */
+  owners: { A: Lineup; B: Lineup };
+  clock: { half: 1 | 2; endsAt: number; intervalUntil: number } | null;
+  /** Quem esteve em campo (recebe as recompensas de partida oficial). */
+  live: Set<string>;
+  pens: { A: number; B: number } | null;
+  /** Já simulada/jogada em outro lugar quando tentou começar. */
+  gone: string | null;
+};
 /** Tipo de partida: treino contra bots (com dificuldade e drops) ou entre jogadores (humanos alternando times). */
 type MatchKind = "bots" | "jogadores";
 /** `official`: partida oficial de evento (só o servidor marca; o cliente nunca escolhe). Não conta para missões de Campo. */
@@ -152,6 +189,10 @@ type Room = {
   matchRef: string;
   /** Linhagem principal de cada humano quando entrou em campo nesta partida (recebe a maestria). */
   startLineage: Record<string, string>;
+  /** Turnos perdidos seguidos por jogador; ao chegar em EVENT_RULES.afkTurns a IA assume (AFK). */
+  misses: Record<string, number>;
+  afk: Set<string>;
+  event?: EventRoom;
 };
 const rooms = new Map<string, Room>();
 
@@ -194,7 +235,49 @@ function profile(c: Conn) {
   };
 }
 
+// ---------- eventos (aba Eventos do saguão) ----------
+
+const teamInfo = (id: string) => {
+  const t = getRegionalTeam(id);
+  return { id, name: t?.name ?? id, tag: t?.tag ?? id.slice(0, 3).toUpperCase(), color: `#${(t?.color ?? 0x3b6cff).toString(16).padStart(6, "0")}` };
+};
+const matchLabel = (m: EventMatch) => `${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`;
+/** Dá para entrar: sala aberta (10 min antes) ou partida rolando aqui. */
+const roomOpen = (m: EventMatch) => (m.status === "agendada" && Date.now() >= m.scheduledAt - EVENT_RULES.roomOpensMs) || (m.status === "jogando" && rooms.has(`ev:${m.id}`));
+
+function matchCard(m: EventMatch) {
+  return { id: m.id, label: matchLabel(m), home: teamInfo(m.home), away: teamInfo(m.away), at: m.scheduledAt, status: m.status, open: roomOpen(m), score: m.status === "encerrada" ? [m.scoreHome, m.scoreAway] : null };
+}
+
+/** Tudo que a aba Eventos precisa: minha escola, próxima partida, escalação (editável pelo capitão) e o que está ao vivo. */
+function eventInfo(uid: string) {
+  const ev = repo.events.active() ?? repo.events.latest();
+  if (!ev || (ev.endedAt && Date.now() - ev.endedAt > 48 * 3600_000)) return null;
+  const entry = repo.events.entryOf(ev.id, uid);
+  const ms = repo.events.matches(ev.id);
+  const watch = ms.filter((m) => roomOpen(m)).map(matchCard);
+  let team = null;
+  if (entry) {
+    const tv = repo.events.teams(ev.id).find((t) => t.team.id === entry.team)!;
+    const l = repo.events.lineupOf(ev.id, entry.team);
+    const next = repo.events.nextMatchOf(ev.id, entry.team);
+    const playing = ms.some((m) => m.status === "jogando" && (m.home === entry.team || m.away === entry.team));
+    team = {
+      ...teamInfo(entry.team),
+      captain: tv.captain?.discordId === uid,
+      captainName: tv.captain?.name ?? null,
+      members: tv.members.map((m) => ({ id: m.discordId, name: m.name, position: m.position, level: m.level })),
+      lineup: LINEUP_ORDER.map((slot) => ({ slot, label: LINEUP_LABEL[slot], tag: LINEUP_TAG[slot], id: l[slot] ?? null })),
+      editable: tv.captain?.discordId === uid && (ev.status === "grupos" || ev.status === "mata") && !playing,
+      next: next ? matchCard(next) : null,
+      results: ms.filter((m) => m.status === "encerrada" && (m.home === entry.team || m.away === entry.team)).map(matchCard),
+    };
+  }
+  return { id: ev.id, status: ev.status, closesAt: ev.closesAt, champion: ev.data.champion ? teamInfo(ev.data.champion) : null, team, watch };
+}
+
 function sendLobby(room: Room, ws: WebSocket, c: Conn) {
+  if (room.event) return sendEvRoom(room, ws, c);
   send(ws, {
     type: "lobby",
     phase: room.phase,
@@ -202,6 +285,8 @@ function sendLobby(room: Room, ws: WebSocket, c: Conn) {
     profile: profile(c),
     players: [...new Set([...room.sockets.values()].map((x) => x.name))],
     inMatch: !!room.match?.players.some((p) => p.human === c.userId),
+    event: eventInfo(c.userId),
+    now: Date.now(),
   });
 }
 
@@ -209,11 +294,35 @@ function lobbyAll(room: Room) {
   for (const [ws, c] of room.sockets) sendLobby(room, ws, c);
 }
 
+/** Vestiário da partida oficial: escalações com quem já chegou e a contagem para o apito. */
+function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
+  const ev = room.event!;
+  const present = new Set([...room.sockets.values()].map((x) => x.userId));
+  const side = (team: "A" | "B") => {
+    const l = ev.owners[team];
+    return LINEUP_ORDER.map((slot) => {
+      const id = l[slot] ?? null;
+      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : null, here: !!id && present.has(id) };
+    });
+  };
+  const mine = ev.owners.A && Object.values(ev.owners.A).includes(c.userId) ? "A" : Object.values(ev.owners.B).includes(c.userId) ? "B" : null;
+  send(ws, {
+    type: "evroom",
+    match: { id: ev.matchId, label: ev.label, home: teamInfo(ev.home), away: teamInfo(ev.away) },
+    kickoffAt: ev.kickoffAt,
+    lineups: { A: side("A"), B: side("B") },
+    you: mine,
+    spectators: [...room.sockets.values()].filter((x) => !Object.values(ev.owners.A).includes(x.userId) && !Object.values(ev.owners.B).includes(x.userId)).map((x) => x.name),
+    gone: ev.gone,
+    now: Date.now(),
+  });
+}
+
 // ---------- partida ----------
 
 /** Ordem em que humanos de linha ocupam os lugares. Contra bots: todos no Azul. Entre jogadores: alternando. */
 function humanSlots(mode: ModeId, kind: MatchKind): string[] {
-  const n = mode === "3v3" ? 2 : mode === "4v4" ? 3 : 4;
+  const n = getMode(mode).outfield;
   const out: string[] = [];
   for (let i = 1; i <= n; i++) kind === "bots" ? out.push(`A${i}`) : out.push(`A${i}`, `B${i}`);
   return out;
@@ -237,9 +346,15 @@ function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null
       now: Date.now(),
       cfg: room.cfg,
       progress: room.progress[c.userId] ?? null,
+      afk: room.afk.has(c.userId),
+      clock: room.event?.clock ?? null,
+      ev: room.event ? { label: room.event.label, home: teamInfo(room.event.home), away: teamInfo(room.event.away), pens: room.event.pens } : null,
     });
   }
 }
+
+/** Intervalo do relógio da partida oficial: ninguém joga. */
+const inInterval = (room: Room) => !!room.event?.clock && room.event.clock.intervalUntil > Date.now();
 
 /** Agenda o próximo turno: bot joga sozinho; humano tem HUMAN_TURN_MS (depois disso o bot joga por ele). */
 function schedule(room: Room) {
@@ -250,11 +365,21 @@ function schedule(room: Room) {
     room.deadline = 0;
     return;
   }
+  if (inInterval(room)) {
+    room.deadline = 0;
+    return;
+  }
   const actor = getPlayer(s, s.actor);
   const wait = Math.max(0, room.readyAt - Date.now());
-  if (actor.human) {
+  if (actor.human && !room.afk.has(actor.human)) {
+    const uid = actor.human;
     room.deadline = room.readyAt + HUMAN_TURN_MS;
-    room.timer = setTimeout(() => play(room, botTurn(s)), wait + HUMAN_TURN_MS);
+    room.timer = setTimeout(() => {
+      // perdeu o tempo: a IA joga este turno; seguidas demais, a IA assume até o jogador voltar
+      room.misses[uid] = (room.misses[uid] ?? 0) + 1;
+      if (room.misses[uid] >= EVENT_RULES.afkTurns) room.afk.add(uid);
+      play(room, botTurn(s));
+    }, wait + HUMAN_TURN_MS);
   } else {
     room.deadline = 0;
     room.timer = setTimeout(() => play(room, botTurn(s)), wait + 300);
@@ -292,7 +417,7 @@ function finishMatch(room: Room) {
     if (vsBots) {
       const r = matchReward(Math.random, { difficulty: room.cfg.difficulty, result, goals: p.stats.goals, keeper: p.keeper, matchesToday: count.matchesToday, streak: count.streak, area: UNLOCK_ALL || [...room.sockets.values()].some((c) => c.userId === uid && c.dev) ? "copa" : char.area });
       ({ coins, drops, cards, focus, streakMult } = r);
-    } else coins = friendlyReward(result, p.stats.goals).coins;
+    } else coins = room.cfg.official ? OFFICIAL_MATCH_COINS[result] + p.stats.goals * 10 : friendlyReward(result, p.stats.goals).coins;
     repo.grant(uid, dropsToGrant(drops, coins), `partida ${room.cfg.kind} ${room.cfg.difficulty}`);
     // XP da partida vai para a maestria da linhagem principal do INÍCIO da partida; missões contam pelos dados do motor
     const lineage = room.startLineage[uid] ?? char.lineages[0];
@@ -332,6 +457,27 @@ function finishMatch(room: Room) {
     record.players.push({ discordId: uid, team: p.team, stats: p.stats, xp: ms.gain });
   }
   if (record.players.length) repo.recordMatch(record);
+  if (room.event) finishEventResult(room);
+}
+
+/** Grava o resultado oficial (com pênaltis no mata-mata empatado). O bot publica no canal do evento. */
+function finishEventResult(room: Room) {
+  const ev = room.event!;
+  const s = room.match!;
+  const m = repo.events.match(ev.matchId);
+  if (!m || m.status === "encerrada") return;
+  const ko = m.stage === "semi" || m.stage === "final";
+  ev.pens = ko && s.score.A === s.score.B ? shootout(s, `penaltis-${m.id}`) : null;
+  if (ev.pens) room.feed = [`Pênaltis: ${teamInfo(ev.home).name} ${ev.pens.A} × ${ev.pens.B} ${teamInfo(ev.away).name}`, ...room.feed].slice(0, 6);
+  const r = repo.events.finish(m.id, {
+    scoreHome: s.score.A,
+    scoreAway: s.score.B,
+    pens: ev.pens ? { home: ev.pens.A, away: ev.pens.B } : null,
+    lines: repo.events.linesFrom(m, s.players.map((p) => ({ id: p.id, team: p.team, name: p.name, human: p.human, stats: p.stats })), ev.live),
+    simulated: false,
+  });
+  if (!r.ok) console.error(`[ev:${m.id}] resultado não gravado: ${r.error}`);
+  ev.clock = null;
 }
 
 function play(room: Room, input: TurnInput) {
@@ -344,35 +490,13 @@ function play(room: Room, input: TurnInput) {
   broadcast(room, r.events, r.actor);
 }
 
-/** A ficha entra no lugar do bot: atributos, linhagens, técnicas, perfil de dado e equipamento. */
+/** A ficha entra no lugar do bot: atributos, linhagens, técnicas, perfil de dado, equipamento, traços e Flow. */
 function applyCharacter(p: PlayerState, c: Conn) {
   // a ficha pode ter mudado pelo bot (atributos, linhagens, equipamento)
   c.char = repo.getCharacter(c.userId) ?? c.char;
-  const ch = c.char;
-  const main = getLineage(ch.lineages[0]);
-  const g = repo.gearOf(c.userId);
+  const r = repo.rosterOf(c.userId);
   p.human = c.userId;
-  p.name = c.name;
-  p.attrs = { ...ch.attrs };
-  p.lineages = [...ch.lineages];
-  p.loadout = [...ch.loadout];
-  p.techs = { ...ch.techs };
-  p.variants = { ...ch.variants };
-  p.gear = { ...g.gear };
-  const tal = talentFx(ch);
-  p.gearFx = { folegoRegen: g.folegoRegen + tal.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, cdReduce: tal.cdReduce, uniques: [...g.uniques] };
-  p.buffs = gearBuffs(p);
-  if (g.uniques.includes("fluxo_inicial")) p.fluxo = Math.max(p.fluxo, 25);
-  // traços e Flow da ficha; o fôlego máximo muda com o Físico e os traços
-  p.traits = [...(ch.traits ?? [])];
-  p.flow = ch.flows?.equipped ?? null;
-  const wasFull = p.folego >= p.folegoMax;
-  p.folegoMax = maxFolegoOf(p);
-  p.folego = wasFull ? p.folegoMax : Math.min(p.folego, p.folegoMax);
-  if (main) {
-    p.rarity = main.rarity;
-    p.profile = { ...DICE_BY_RARITY[main.rarity] };
-  }
+  if (r) applyRosterLive(p, { ...r, name: c.name });
 }
 
 /** Devolve o lugar ao bot original. */
@@ -396,9 +520,32 @@ function restoreBot(room: Room, p: PlayerState) {
   p.profile = { ...DICE_BY_RARITY[o.rarity] };
 }
 
+/** Lugar do jogador na partida oficial (pela escalação do capitão); null = assiste. */
+function eventSlotOf(room: Room, uid: string): string | null {
+  const ev = room.event!;
+  for (const team of ["A", "B"] as const) {
+    const slot = Object.entries(ev.owners[team]).find(([, id]) => id === uid)?.[0];
+    if (slot) return `${team}${slot}`;
+  }
+  return null;
+}
+
 function assignSlot(room: Room, c: Conn) {
   const s = room.match;
   if (!s || c.drill || s.players.some((p) => p.human === c.userId)) return;
+  if (room.event) {
+    // a ficha já está em campo (a IA jogava por ela): o jogador só assume o controle
+    const id = eventSlotOf(room, c.userId);
+    const p = id ? s.players.find((x) => x.id === id) : null;
+    if (!p || p.human) return;
+    p.human = c.userId;
+    room.event.live.add(c.userId);
+    room.startLineage[c.userId] ??= c.char.lineages[0];
+    room.afk.delete(c.userId);
+    room.misses[c.userId] = 0;
+    repo.progress.builds.setInMatch(c.userId, room.id);
+    return;
+  }
   const keeper = c.char.position === "goleiro";
   const slots = keeper ? (room.cfg.kind === "bots" ? ["AG"] : ["AG", "BG"]) : humanSlots(room.cfg.mode, room.cfg.kind);
   const free = slots.map((id) => getPlayer(s, id)).find((p) => !p.human);
@@ -413,7 +560,9 @@ function releaseSlot(room: Room, userId: string) {
   if ([...room.sockets.values()].some((c) => c.userId === userId && !c.drill)) return;
   const p = room.match?.players.find((x) => x.human === userId);
   if (!p) return;
-  restoreBot(room, p);
+  // partida oficial: a ficha fica em campo e a IA joga por ela
+  if (room.event) p.human = null;
+  else restoreBot(room, p);
   repo.progress.builds.setInMatch(userId, null);
   if (room.match!.actor === p.id) schedule(room);
 }
@@ -425,6 +574,8 @@ function newMatch(room: Room, cfg: MatchCfg) {
   room.phase = "match";
   room.progress = {};
   room.pending = {};
+  room.afk = new Set();
+  room.misses = {};
   const conns = [...room.sockets.values()].filter((c) => !c.drill);
   // nível dos bots acompanha a média dos humanos (mínimo 5); contra bots, o adversário segue a dificuldade
   const avg = conns.length ? Math.round(conns.reduce((a, c) => a + c.char.level, 0) / conns.length) : 10;
@@ -475,6 +626,134 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
   if (kind === "bots" && !unlocked(c).difficulties[difficulty]) return "Dificuldade ainda trancada";
   return { mode, kind, difficulty };
 }
+
+// ---------- partida oficial de evento ----------
+
+function newRoom(id: string): Room {
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set() };
+}
+
+/** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
+function eventRoomFor(matchId: number): Room | string {
+  const m = repo.events.match(matchId);
+  if (!m) return "Partida não encontrada.";
+  const existing = rooms.get(`ev:${m.id}`);
+  if (existing) return existing;
+  if (m.status === "encerrada") return `Partida encerrada: ${teamInfo(m.home).name} ${m.scoreHome} × ${m.scoreAway} ${teamInfo(m.away).name}.`;
+  if (m.status === "jogando") return "Essa partida está sendo simulada agora.";
+  if (Date.now() < m.scheduledAt - EVENT_RULES.roomOpensMs) return "A sala abre 10 minutos antes do apito.";
+  const room = newRoom(`ev:${m.id}`);
+  room.cfg = { mode: EVENT_RULES.mode, kind: "jogadores", difficulty: "normal", official: true };
+  room.event = {
+    matchId: m.id,
+    eventId: m.eventId,
+    home: m.home,
+    away: m.away,
+    label: `Jogos Regionais · ${matchLabel(m)}`,
+    kickoffAt: m.scheduledAt,
+    started: false,
+    owners: repo.events.slotOwners(m),
+    clock: null,
+    live: new Set(),
+    pens: null,
+    gone: null,
+  };
+  rooms.set(room.id, room);
+  console.log(`[${room.id}] vestiário aberto: ${m.home} × ${m.away}`);
+  return room;
+}
+
+/** Apito inicial: reivindica a partida (o bot desiste de simular) e põe as fichas escaladas em campo. */
+function kickoffEvent(room: Room) {
+  const ev = room.event!;
+  const m = repo.events.match(ev.matchId);
+  ev.started = true;
+  if (!m || m.status !== "agendada" || !repo.events.claim(m.id)) {
+    const done = m ? repo.events.match(m.id) : null;
+    ev.gone = done?.status === "encerrada" ? `Resultado: ${teamInfo(done.home).name} ${done.scoreHome} × ${done.scoreAway} ${teamInfo(done.away).name}` : "A partida já foi simulada pelo bot.";
+    lobbyAll(room);
+    return;
+  }
+  // escalação travada no apito (o capitão pode ter mexido no vestiário)
+  ev.owners = repo.events.slotOwners(m);
+  const sides = repo.events.sides(m);
+  const seed = `evento-${m.id}-${Date.now()}`;
+  room.match = createMatch(rosterSetup(EVENT_RULES.mode, { seed, home: sides.home, away: sides.away, turnsPerHalf: 999 }));
+  room.matchRef = seed;
+  room.phase = "match";
+  room.progress = {};
+  room.pending = {};
+  room.startLineage = {};
+  room.afk = new Set();
+  room.misses = {};
+  for (const c of room.sockets.values()) assignSlot(room, c);
+  const now = Date.now();
+  ev.clock = { half: 1, endsAt: now + HALF_MS, intervalUntil: 0 };
+  room.feed = [`Apito inicial! ${teamInfo(m.home).name} × ${teamInfo(m.away).name}`];
+  room.readyAt = now + 900;
+  schedule(room);
+  broadcast(room, null, null);
+  console.log(`[${room.id}] apito: ${ev.live.size} humano(s) em campo`);
+}
+
+/** Relógio das salas oficiais (1×/s): apito, fim do 1º tempo, intervalo, fim de jogo e limpeza. */
+function eventTick() {
+  const now = Date.now();
+  for (const room of [...rooms.values()]) {
+    const ev = room.event;
+    if (!ev) continue;
+    if (!ev.started) {
+      if (!room.sockets.size) {
+        // vestiário vazio depois da tolerância: o bot simula; a sala some
+        if (now > ev.kickoffAt + EVENT_RULES.noShowGraceMs) rooms.delete(room.id);
+        continue;
+      }
+      const expected = new Set([...Object.values(ev.owners.A), ...Object.values(ev.owners.B)].filter(Boolean) as string[]);
+      const here = new Set([...room.sockets.values()].map((c) => c.userId));
+      // começa no horário, ou antes se toda a escalação humana das duas escolas chegou
+      const all = expected.size > 0 && [...expected].every((id) => here.has(id));
+      if (now >= ev.kickoffAt || all) kickoffEvent(room);
+      continue;
+    }
+    const s = room.match;
+    if (s && !s.finished && ev.clock) {
+      const ck = ev.clock;
+      if (ck.intervalUntil && now >= ck.intervalUntil) {
+        ck.intervalUntil = 0;
+        ck.endsAt = now + HALF_MS;
+        room.feed = ["Começa o 2º tempo!", ...room.feed].slice(0, 6);
+        room.readyAt = now + 600;
+        schedule(room);
+        broadcast(room, null, null);
+      } else if (!ck.intervalUntil && now >= ck.endsAt) {
+        if (room.timer) clearTimeout(room.timer);
+        room.timer = null;
+        const r = forceHalfEnd(s);
+        room.feed = [r.summary, ...room.feed].slice(0, 6);
+        if (s.finished) finishMatch(room);
+        else {
+          ck.half = 2;
+          ck.intervalUntil = now + INTERVAL_MS;
+        }
+        room.readyAt = now + eventsMs(r.events);
+        schedule(room);
+        broadcast(room, r.events, null);
+      }
+    }
+    // partida acabou e todo mundo saiu: fecha a sala
+    if (!room.sockets.size && (!s || s.finished)) {
+      if (room.timer) clearTimeout(room.timer);
+      rooms.delete(room.id);
+      console.log(`[${room.id}] sala oficial fechada`);
+    }
+  }
+}
+setInterval(eventTick, 1000);
+
+// o saguão mostra as salas que abrem e as partidas ao vivo: atualiza quem está nele de vez em quando
+setInterval(() => {
+  for (const room of rooms.values()) if (!room.event && room.phase === "lobby") lobbyAll(room);
+}, 20_000);
 
 // ---------- treino focado ----------
 
@@ -621,10 +900,12 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           send(ws, { type: "noFicha", text: pending ? "Sua ficha está em análise. Assim que for aprovada, abra a atividade de novo." : "Você ainda não tem ficha. Use /ficha no canal de fichas do servidor e espere a aprovação." });
           return ws.close();
         }
-        conn = { userId: u.id, name: display, char, dev, drill: null };
-        room = rooms.get(msg.instanceId) ?? null;
+        // a instância nunca usa o prefixo das salas oficiais
+        const home = String(msg.instanceId).replace(/^ev:/, "inst:");
+        conn = { userId: u.id, name: display, char, dev, drill: null, home };
+        room = rooms.get(home) ?? null;
         if (!room) {
-          room = { id: msg.instanceId, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {} };
+          room = newRoom(home);
           rooms.set(room.id, room);
         }
         room.sockets.set(ws, conn);
@@ -655,19 +936,66 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
     const r = room;
     const c = conn;
 
+    /** Troca a conexão de sala (instância ↔ partida oficial), como se tivesse saído de uma e entrado na outra. */
+    const moveTo = (next: Room) => {
+      if (next === r) return;
+      leaveRoom(r, ws, c);
+      room = next;
+      next.sockets.set(ws, c);
+      if (next.phase === "match" && next.match) {
+        assignSlot(next, c);
+        if (getPlayer(next.match, next.match.actor).human === c.userId) schedule(next);
+        broadcast(next, null, null);
+      }
+      lobbyAll(next);
+    };
+
     switch (msg.type) {
+      case "ev_join": {
+        if (c.drill) return err("Saia do treino primeiro.");
+        if (r.phase === "match" && r.match && !r.match.finished && r.match.players.some((p) => p.human === c.userId)) return err("Termine (ou saia) da partida atual primeiro.");
+        const target = eventRoomFor(Number(msg.matchId));
+        if (typeof target === "string") return err(target);
+        moveTo(target);
+        return;
+      }
+      case "ev_lineup": {
+        const ev = repo.events.active();
+        const entry = ev ? repo.events.entryOf(ev.id, c.userId) : null;
+        if (!ev || !entry) return err("Você não está inscrito no evento.");
+        const res = repo.events.setLineup(ev.id, entry.team, String(msg.slot), msg.id ? String(msg.id) : null, c.userId);
+        if (!res.ok) return err(res.error);
+        // vestiário aberto da escola: escalação nova já aparece lá
+        for (const x of rooms.values()) if (x.event && !x.event.started && (x.event.home === entry.team || x.event.away === entry.team)) {
+          const m = repo.events.match(x.event.matchId);
+          if (m) x.event.owners = repo.events.slotOwners(m);
+          lobbyAll(x);
+        }
+        sendLobby(r, ws, c);
+        return;
+      }
+      case "afk_back": {
+        r.afk.delete(c.userId);
+        r.misses[c.userId] = 0;
+        if (r.match && !r.match.finished && getPlayer(r.match, r.match.actor).human === c.userId) schedule(r);
+        broadcast(r, null, null);
+        return;
+      }
       case "turn": {
         const s = r.match;
-        if (!s || c.drill) return;
+        if (!s || c.drill || inInterval(r)) return;
         const actor = getPlayer(s, s.actor);
         if (s.finished || actor.human !== c.userId) return;
         if (Date.now() < r.readyAt - 150) return;
         if (!msg.input || typeof msg.input !== "object" || !msg.input.action) return;
+        r.misses[c.userId] = 0;
+        r.afk.delete(c.userId);
         // o motor valida tudo (partes inválidas viram "ficar parado")
         play(r, msg.input as TurnInput);
         return;
       }
       case "start": {
+        if (r.event) return;
         if (r.phase === "match" && r.match && !r.match.finished) return;
         const cfg = parseCfg(msg.cfg ?? msg, c, r.cfg);
         if (typeof cfg === "string") return err(cfg);
@@ -677,6 +1005,13 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
       case "lobby": {
+        // na sala oficial, "saguão" = voltar para a sala da instância (a partida segue com a IA)
+        if (r.event) {
+          const home = rooms.get(c.home) ?? newRoom(c.home);
+          rooms.set(home.id, home);
+          moveTo(home);
+          return;
+        }
         if (r.match && !r.match.finished) return;
         toLobby(r);
         return;
@@ -694,7 +1029,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
       case "drill_start": {
-        if (c.drill) return;
+        if (c.drill || r.event) return;
         const st = startDrill(c, msg);
         if (typeof st === "string") return err(st);
         c.drill = st;
@@ -726,18 +1061,23 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
 
   ws.on("close", () => {
     if (!room || !conn) return;
-    room.sockets.delete(ws);
-    if (room.sockets.size === 0) {
-      if (room.timer) clearTimeout(room.timer);
-      rooms.delete(room.id);
-      console.log(`[${room.id}] sala fechada`);
-      return;
-    }
-    releaseSlot(room, conn.userId);
-    broadcast(room, null, null);
-    lobbyAll(room);
+    leaveRoom(room, ws, conn);
   });
 });
+
+/** Conexão sai da sala. Sala de instância vazia fecha; sala oficial segue com a IA até o fim (o relógio limpa). */
+function leaveRoom(room: Room, ws: WebSocket, conn: Conn) {
+  room.sockets.delete(ws);
+  if (room.sockets.size === 0 && !room.event) {
+    if (room.timer) clearTimeout(room.timer);
+    rooms.delete(room.id);
+    console.log(`[${room.id}] sala fechada`);
+    return;
+  }
+  releaseSlot(room, conn.userId);
+  broadcast(room, null, null);
+  lobbyAll(room);
+}
 
 httpServer.listen(PORT, () => {
   console.log(`Activity rodando em http://localhost:${PORT} · banco: ${DB_FILE}${UNLOCK_ALL ? " · tudo liberado" : ""}`);

@@ -18,7 +18,7 @@ export const ATTR_LABEL: Record<AttrKey, string> = {
 export type Rarity = 'comum' | 'rara' | 'epica' | 'lendaria' | 'mitica';
 export const RARITIES: Rarity[] = ['comum', 'rara', 'epica', 'lendaria', 'mitica'];
 
-export type ModeId = '3v3' | '4v4' | '5v5';
+export type ModeId = '3v3' | '4v4' | '5v5' | '6v6';
 
 export type Role = 'atacante' | 'ponta' | 'meia' | 'zagueiro' | 'goleiro';
 

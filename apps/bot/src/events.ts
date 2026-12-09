@@ -1,0 +1,459 @@
+// Eventos competitivos no bot: /evento (jogador), /eventoadm (staff), botões do anúncio e o relógio que conduz o
+// evento sozinho (fecha inscrições, chama as rodadas, simula ausências, publica resultados, cria semis e final,
+// paga os prêmios e solta o convite da próxima etapa). As partidas ao vivo rodam na Activity.
+
+import { fileURLToPath } from "node:url";
+import { EVENT_RULES, getRegionalTeam } from "@ego/content";
+import type { EventMatch, EventRow, Repo } from "@ego/db";
+import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
+import {
+  ApplicationCommandOptionType,
+  AttachmentBuilder,
+  ChannelType,
+  MessageFlags,
+  type ButtonInteraction,
+  type ChatInputCommandInteraction,
+  type Client,
+  type RESTPostAPIChatInputApplicationCommandsJSONBody,
+  type StringSelectMenuInteraction,
+} from "discord.js";
+import {
+  BANNER,
+  EVENT_COLOR,
+  INVITE_COLOR,
+  LIVE_COLOR,
+  adminStatusScreen,
+  announceScreen,
+  championScreen,
+  groupsScreen,
+  inviteScreen,
+  joinConfirm,
+  lineupScreen,
+  myEntryScreen,
+  noticeCard,
+  phaseScreen,
+  resultScreen,
+  roundCallScreen,
+  rulesScreen,
+  scheduleScreen,
+  tableScreen,
+  teamName,
+  ts,
+} from "./event-screens";
+import { isStaff } from "./staff";
+import { BAD, ButtonStyle, OK, btn, card, e, edit, notice, row, text, view, type Part } from "./ui";
+
+const asset = (f: string) => fileURLToPath(new URL(`../assets/${f}`, import.meta.url));
+const file = (f: string) => new AttachmentBuilder(asset(f), { name: f });
+
+export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
+  { name: "evento", description: "Jogos Regionais: sua inscrição, partida, escalação, tabela e agenda" },
+  {
+    name: "eventoadm",
+    description: "[Staff] Eventos competitivos (Jogos Regionais)",
+    options: [
+      {
+        name: "criar",
+        description: "Força a criação dos Jogos Regionais e publica o anúncio com as inscrições",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          { name: "canal", description: "Canal do anúncio (padrão: este)", type: ApplicationCommandOptionType.Channel, channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement] },
+          { name: "inscricoes_min", description: `Minutos de inscrição (padrão ${EVENT_RULES.defaults.registrationMin})`, type: ApplicationCommandOptionType.Integer, min_value: 1, max_value: 20160 },
+          { name: "primeira_partida_min", description: `Minutos entre o fim das inscrições e a 1ª rodada (padrão ${EVENT_RULES.defaults.firstMatchMin})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 10080 },
+          { name: "intervalo_min", description: `Minutos entre rodadas (padrão ${EVENT_RULES.defaults.roundGapMin})`, type: ApplicationCommandOptionType.Integer, min_value: 5, max_value: 1440 },
+          { name: "diferenca_max", description: "Trava de balanceamento: diferença máxima entre escolas (0 = desligada, bots completam)", type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 5 },
+        ],
+      },
+      { name: "avancar", description: "Força a continuação já: fecha inscrições, traz a próxima rodada para agora ou abre a próxima fase", type: ApplicationCommandOptionType.Subcommand },
+      {
+        name: "simular",
+        description: "Simula partidas pendentes com as fichas (a IA joga por todos)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          {
+            name: "escopo",
+            description: "O que simular",
+            type: ApplicationCommandOptionType.String,
+            choices: [
+              { name: "Próxima rodada", value: "rodada" },
+              { name: "Todas as agendadas da fase", value: "todas" },
+              { name: "O evento inteiro até o campeão", value: "tudo" },
+            ],
+          },
+        ],
+      },
+      { name: "status", description: "Situação do evento, partidas e próximo passo", type: ApplicationCommandOptionType.Subcommand },
+      { name: "cancelar", description: "Cancela o evento em andamento (sem prêmios), com confirmação", type: ApplicationCommandOptionType.Subcommand },
+    ],
+  },
+];
+
+type Comp = ButtonInteraction | StringSelectMenuInteraction;
+
+export function setupEvents(repo: Repo, client: Client) {
+  const current = (): EventRow | null => repo.events.active() ?? repo.events.latest();
+
+  // ---------- canal ----------
+
+  async function post(ev: EventRow, parts: Part[], color: number, opts: { files?: string[]; mentions?: string[] } = {}) {
+    if (!ev.channelId) return null;
+    const ch = await client.channels.fetch(ev.channelId).catch(() => null);
+    if (!ch || !ch.isSendable()) return null;
+    return ch
+      .send({ ...edit(card(color, parts)), files: (opts.files ?? []).map(file), allowedMentions: { users: opts.mentions ?? [] } })
+      .catch((err) => (console.error("evento:", err), null));
+  }
+
+  /** Reescreve o anúncio (contagem por escola, estado das inscrições). No máximo a cada 3 s. */
+  const refreshTimers = new Map<number, NodeJS.Timeout>();
+  function refreshAnnouncement(eventId: number) {
+    if (refreshTimers.has(eventId)) return;
+    refreshTimers.set(
+      eventId,
+      setTimeout(async () => {
+        refreshTimers.delete(eventId);
+        const ev = repo.events.get(eventId);
+        if (!ev?.channelId || !ev.messageId) return;
+        const ch = await client.channels.fetch(ev.channelId).catch(() => null);
+        if (!ch?.isTextBased()) return;
+        const msg = await ch.messages.fetch(ev.messageId).catch(() => null);
+        await msg?.edit({ ...edit(card(EVENT_COLOR, announceScreen(repo, ev))), files: [file(BANNER.regionais)], attachments: [] }).catch((err) => console.error("anúncio do evento:", err));
+      }, 3000),
+    );
+  }
+
+  // ---------- simulação ----------
+
+  /** Joga a partida inteira com a IA (cada escalado com a sua ficha) e grava o resultado. */
+  function simulate(m: EventMatch): EventMatch | null {
+    const stale = m.status === "jogando" && (m.startedAt ?? 0) + EVENT_RULES.staleMatchMs <= Date.now();
+    if (m.status === "agendada" && !repo.events.claim(m.id)) return null;
+    if (m.status === "jogando" && !stale) return null;
+    if (m.status === "encerrada") return null;
+    const sides = repo.events.sides(m);
+    const s = simulateMatch(rosterSetup(EVENT_RULES.mode, { seed: `evento-${m.id}`, home: sides.home, away: sides.away }));
+    const ko = m.stage === "semi" || m.stage === "final";
+    const pens = ko && s.score.A === s.score.B ? shootout(s, `penaltis-${m.id}`) : null;
+    const r = repo.events.finish(m.id, {
+      scoreHome: s.score.A,
+      scoreAway: s.score.B,
+      pens: pens ? { home: pens.A, away: pens.B } : null,
+      lines: repo.events.linesFrom(
+        m,
+        s.players.map((p) => ({ id: p.id, team: p.team, name: p.name, human: null, stats: p.stats })),
+      ),
+      simulated: true,
+    });
+    return r.ok ? r.match : null;
+  }
+
+  // ---------- relógio do evento ----------
+
+  async function onClosed(ev: EventRow) {
+    refreshAnnouncement(ev.id);
+    await post(ev, groupsScreen(repo, ev), LIVE_COLOR, { files: [BANNER.tabela] });
+  }
+
+  async function onAdvance(ev: EventRow, step: "semis" | "final" | "encerrado", payout?: Parameters<typeof championScreen>[2]) {
+    const fresh = repo.events.get(ev.id)!;
+    if (step === "encerrado") {
+      await post(fresh, championScreen(repo, fresh, payout ?? []), getRegionalTeam(fresh.data.champion ?? "")?.color ?? EVENT_COLOR, { files: [BANNER.campeao] });
+      refreshAnnouncement(ev.id);
+    } else await post(fresh, phaseScreen(repo, fresh, step), EVENT_COLOR);
+  }
+
+  let busy = false;
+  async function tick() {
+    if (busy) return;
+    busy = true;
+    try {
+      let ev = repo.events.active();
+      if (ev) {
+        if (ev.status === "inscricoes" && Date.now() >= ev.closesAt) {
+          if (repo.events.close(ev.id).ok) await onClosed(repo.events.get(ev.id)!);
+          ev = repo.events.get(ev.id)!;
+        }
+        if (ev.status === "grupos" || ev.status === "mata") {
+          // chamada da rodada: quando a sala abre
+          const pending = repo.events.matches(ev.id).filter((m) => m.status === "agendada");
+          const times = [...new Set(pending.map((m) => m.scheduledAt))].filter((t) => t - EVENT_RULES.roomOpensMs <= Date.now() && !(ev!.data.pinged ?? []).includes(t));
+          for (const t of times) {
+            repo.events.patchData(ev.id, (d) => (d.pinged = [...(d.pinged ?? []), t]));
+            const call = roundCallScreen(repo, ev, pending.filter((m) => m.scheduledAt === t));
+            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions });
+          }
+          for (const m of repo.events.dueForSim(ev.id)) simulate(m);
+          await announceResults(ev);
+          const adv = repo.events.advance(ev.id);
+          if (adv.step) await onAdvance(ev, adv.step, adv.payout);
+        }
+      }
+      // convite da próxima etapa (até 24h depois do fim)
+      const last = repo.events.latest();
+      if (last?.status === "encerrado" && !last.data.posted?.convite && (last.data.nextAt ?? 0) <= Date.now()) {
+        repo.events.patchData(last.id, (d) => (d.posted = { ...d.posted, convite: true }));
+        await post(last, inviteScreen(repo), INVITE_COLOR, { files: [BANNER.bluelock] });
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function announceResults(ev: EventRow) {
+    for (const m of repo.events.unannounced(ev.id)) {
+      repo.events.markAnnounced(m.id);
+      await post(ev, resultScreen(m), getRegionalTeam(m.winner ?? "")?.color ?? LIVE_COLOR);
+    }
+    // tabela depois de cada rodada de grupos completa
+    const fresh = repo.events.get(ev.id)!;
+    const groups = repo.events.matches(ev.id).filter((m) => m.stage === "A" || m.stage === "B");
+    for (const round of [1, 2, 3]) {
+      const list = groups.filter((m) => m.round === round);
+      if (!list.length || list.some((m) => m.status !== "encerrada") || (fresh.data.tables ?? []).includes(round)) continue;
+      repo.events.patchData(ev.id, (d) => (d.tables = [...(d.tables ?? []), round]));
+      await post(fresh, tableScreen(repo, fresh), LIVE_COLOR);
+    }
+  }
+
+  function start() {
+    setInterval(() => void tick().catch((err) => console.error("evento:", err)), 10_000);
+    void tick().catch((err) => console.error("evento:", err));
+  }
+
+  // ---------- /evento ----------
+
+  async function onCommand(i: ChatInputCommandInteraction) {
+    if (i.commandName === "evento") {
+      const ev = current();
+      if (!ev) return i.reply(notice(`${e("calendario-evento")} Nenhum evento agora. Fique de olho no canal de anúncios: os Jogos Regionais abrem a progressão.`, EVENT_COLOR));
+      const s = myEntryScreen(repo, ev, i.user.id);
+      return i.reply(view(card(s.color, s.parts), { ephemeral: true }));
+    }
+    if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
+    return onAdmin(i);
+  }
+
+  async function onAdmin(i: ChatInputCommandInteraction) {
+    const sub = i.options.getSubcommand();
+    const staff = i.user.id;
+    const audit = (action: string, data: unknown) => repo.progress.audit(staff, `evento-${action}`, null, data);
+    if (sub === "status") return i.reply(view(card(EVENT_COLOR, adminStatusScreen(repo, repo.events.active() ?? repo.events.latest())), { ephemeral: true }));
+
+    if (sub === "criar") {
+      if (repo.events.active()) return i.reply(notice("Já existe um evento em andamento. Use **/eventoadm status**, **avancar** ou **cancelar**."));
+      const ch = i.options.getChannel("canal")?.id ?? i.channelId;
+      const D = EVENT_RULES.defaults;
+      const reg = i.options.getInteger("inscricoes_min") ?? D.registrationMin;
+      const first = i.options.getInteger("primeira_partida_min") ?? D.firstMatchMin;
+      const gap = i.options.getInteger("intervalo_min") ?? D.roundGapMin;
+      const diff = i.options.getInteger("diferenca_max") ?? D.maxDiff;
+      const closes = Date.now() + reg * 60_000;
+      const md =
+        `## ${e("trofeu-regional")} Publicar os Jogos Regionais?\n-# Confira antes: o anúncio sai em <#${ch}> para todo mundo\n` +
+        `${e("calendario-evento")} Inscrições até ${ts(closes, "f")} (${ts(closes, "R")})\n` +
+        `${e("apito")} 1ª rodada **${first} min** depois · rodadas a cada **${gap} min** · 5 rodadas no total (3 de grupos, semis, final)\n` +
+        `${e("area-trancada")} Trava de balanceamento: **${diff ? `diferença máx. ${diff}` : "desligada (bots completam)"}**`;
+      return i.reply(
+        view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${reg}|${first}|${gap}|${diff}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),
+      );
+    }
+
+    const ev = repo.events.active() ?? repo.events.latest();
+    if (!ev) return i.reply(notice("Nenhum evento. Crie com **/eventoadm criar**."));
+
+    if (sub === "cancelar") {
+      if (!repo.events.active()) return i.reply(notice("Não há evento em andamento para cancelar."));
+      return i.reply(
+        view(
+          card(BAD, [
+            text(`## ${e("area-trancada")} Cancelar os Jogos Regionais #${ev.id}?\nAs partidas param, **ninguém recebe prêmio** e o anúncio vira "cancelado".\n-# Não dá para desfazer.`),
+            row(btn(`eva|${staff}|cancelar1|${ev.id}`, "Cancelar evento", { style: ButtonStyle.Danger }), btn(`eva|${staff}|x`, "Voltar")),
+          ]),
+          { ephemeral: true },
+        ),
+      );
+    }
+
+    if (sub === "avancar") {
+      const r = repo.events.forceNext(ev.id);
+      audit("avancar", { event: ev.id, what: r.what });
+      const msg =
+        r.what === "fechou"
+          ? "Inscrições encerradas agora. Grupos e agenda publicados."
+          : r.what === "antecipou"
+            ? `Próxima rodada antecipada para ${ts(r.at!, "t")} (${ts(r.at!, "R")}); as seguintes andaram junto. A sala já abriu.`
+            : r.what === "avancou"
+              ? r.step === "semis"
+                ? "Fase de grupos fechada: semifinais criadas."
+                : r.step === "final"
+                  ? "Semifinais fechadas: final criada."
+                  : "Final concluída: evento encerrado e prêmios pagos."
+              : r.what === "convite"
+                ? "Convite da próxima etapa liberado agora."
+                : r.at
+                  ? `A próxima rodada já é ${ts(r.at, "R")}. Para não esperar, use **/eventoadm simular**.`
+                  : "Nada para avançar: há partidas rolando ao vivo. Espere o apito final ou simule.";
+      if (r.what === "fechou") await onClosed(repo.events.get(ev.id)!);
+      if (r.what === "avancou" && r.step) await onAdvance(ev, r.step, r.payout);
+      await i.reply(notice(`${e("escada")} ${msg}`, OK));
+      void tick();
+      return;
+    }
+
+    if (sub === "simular") {
+      const escopo = (i.options.getString("escopo") ?? "rodada") as "rodada" | "todas" | "tudo";
+      if (ev.status === "inscricoes") return i.reply(notice("As inscrições ainda estão abertas. Use **/eventoadm avancar** para fechar e sortear."));
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const done: EventMatch[] = [];
+      const run = (scope: "rodada" | "todas") => {
+        for (const m of repo.events.dueForSim(ev.id, scope)) {
+          const r = simulate(m);
+          if (r) done.push(r);
+        }
+      };
+      if (escopo === "tudo") {
+        for (let guard = 0; guard < 6; guard++) {
+          run("todas");
+          await announceResults(ev);
+          const adv = repo.events.advance(ev.id);
+          if (adv.step) await onAdvance(ev, adv.step, adv.payout);
+          if (!adv.step || adv.step === "encerrado") break;
+        }
+      } else run(escopo);
+      audit("simular", { event: ev.id, escopo, partidas: done.map((m) => m.id) });
+      await announceResults(ev);
+      const adv = repo.events.advance(ev.id);
+      if (adv.step) await onAdvance(ev, adv.step, adv.payout);
+      const lines = done.map((m) => `${teamName(m.home)} **${m.scoreHome}×${m.scoreAway}** ${teamName(m.away)}${m.pensHome != null ? ` (${m.pensHome}×${m.pensAway} pên.)` : ""}`);
+      const live = repo.events.matches(ev.id).filter((m) => m.status === "jogando").length;
+      await i.editReply(
+        edit(card(OK, [text(`## ${e("apito")} ${done.length} partida(s) simulada(s)\n${lines.join("\n").slice(0, 3000) || "-# Nada pendente para simular."}${live ? `\n-# ${live} partida(s) ao vivo não foram tocadas.` : ""}\n-# Resultados e tabela publicados no canal do evento.`)])),
+      );
+      void tick();
+      return;
+    }
+  }
+
+  // ---------- botões e menus ----------
+
+  async function onComponent(i: Comp) {
+    const [cmd, owner, action, ...args] = i.customId.split("|");
+    if (owner !== "-" && owner !== i.user.id) return i.reply(notice("Esse painel é de outra pessoa. Use **/evento** você mesmo."));
+    const uid = i.user.id;
+    if (cmd === "eva") return onAdminComponent(i, action, args);
+    const ev = current();
+    if (!ev) return i.reply(notice("Esse evento não existe mais."));
+    const ephemeral = i.message.flags.has(MessageFlags.Ephemeral);
+    const show = (parts: Part[], color: number) => (ephemeral ? i.update(edit(card(color, parts))) : i.reply(view(card(color, parts), { ephemeral: true })));
+
+    switch (action) {
+      case "jogar":
+        return i.launchActivity().catch(() => i.reply(notice(`${e("bola")} Não deu para abrir a Activity aqui. Use **/jogar** num canal de texto do servidor.`, EVENT_COLOR)));
+      case "regras":
+        return show(rulesScreen(), EVENT_COLOR);
+      case "tabela":
+        return show(tableScreen(repo, ev), LIVE_COLOR);
+      case "agenda":
+        return show(scheduleScreen(repo, ev), LIVE_COLOR);
+      case "minha": {
+        const s = myEntryScreen(repo, ev, uid);
+        return show(s.parts, s.color);
+      }
+      case "interesse": {
+        if (!repo.getCharacter(uid)) return i.reply(notice("Você precisa de uma ficha aprovada para a próxima etapa. Use **/ficha**.", EVENT_COLOR));
+        const on = repo.events.toggleInterest("bluelock", uid);
+        await i.reply(notice(on ? `${e("trofeu-bluelock")} Pré-inscrição no **Blue Lock** confirmada. Você recebe o aviso quando as regras saírem.` : "Pré-inscrição retirada.", on ? OK : EVENT_COLOR));
+        await i.message.edit({ ...edit(card(INVITE_COLOR, inviteScreen(repo))), files: [file(BANNER.bluelock)], attachments: [] }).catch(() => {});
+        return;
+      }
+      case "pick": {
+        if (!i.isStringSelectMenu()) return;
+        if (ev.status !== "inscricoes") return i.reply(notice("As inscrições já fecharam."));
+        if (!repo.getCharacter(uid)) return i.reply(notice(`${e("check-in")} Você precisa de uma ficha aprovada para se inscrever. Use **/ficha**.`, EVENT_COLOR));
+        const t = repo.events.teams(ev.id).find((x) => x.team.id === i.values[0])!;
+        const cur = repo.events.entryOf(ev.id, uid);
+        if (cur?.team === t.team.id) return i.reply(notice(`Você já está na **${t.team.name}**.`, EVENT_COLOR));
+        if (t.full || t.locked) return i.reply(notice(`${e("area-trancada")} A **${t.team.name}** está ${t.full ? "cheia" : "travada pelo balanceamento"}. Escolha outra escola.`));
+        const wasCaptain = !!cur && repo.events.teams(ev.id).find((x) => x.team.id === cur.team)?.captain?.discordId === uid;
+        // o menu do anúncio fica como estava (sem seleção marcada)
+        return i.reply(view(card(t.team.color, joinConfirm(uid, t, cur, wasCaptain)), { ephemeral: true }));
+      }
+      case "ok": {
+        const r = repo.events.join(ev.id, uid, args[0]);
+        if (!r.ok) return i.update(edit(card(BAD, noticeCard("Inscrição não feita", r.error, "area-trancada"))));
+        refreshAnnouncement(ev.id);
+        const s = myEntryScreen(repo, ev, uid, `${e("check-in")} **Inscrição confirmada${r.captain ? " · você é o capitão!" : ""}**`);
+        return i.update(edit(card(s.color, s.parts)));
+      }
+      case "x":
+        return i.update(edit(card(EVENT_COLOR, noticeCard("Tudo bem", "Nada mudou. Quando quiser, escolha uma escola no anúncio.", "calendario-evento"))));
+      case "sair": {
+        const entry = repo.events.entryOf(ev.id, uid);
+        if (!entry) return show(myEntryScreen(repo, ev, uid).parts, EVENT_COLOR);
+        return i.update(
+          edit(
+            card(BAD, [
+              text(`## ${e("area-trancada")} Sair da ${teamName(entry.team)}?\nVocê perde a vaga${repo.events.teams(ev.id).find((t) => t.team.id === entry.team)?.captain?.discordId === uid ? " e a capitania passa para o próximo inscrito" : ""}.\n-# Dá para se inscrever de novo enquanto as inscrições estiverem abertas.`),
+              row(btn(`ev|${uid}|sair1`, "Sair da escola", { style: ButtonStyle.Danger }), btn(`ev|${uid}|minha`, "Voltar")),
+            ]),
+          ),
+        );
+      }
+      case "sair1": {
+        const r = repo.events.leave(ev.id, uid);
+        if (r.ok) refreshAnnouncement(ev.id);
+        const body = r.ok ? `Você saiu da **${teamName(r.team)}**.${r.newCaptain ? ` ${r.newCaptain.name} agora é o capitão.` : ""}` : r.error;
+        return i.update(edit(card(r.ok ? OK : BAD, noticeCard(r.ok ? "Inscrição cancelada" : "Não deu", body))));
+      }
+      case "esc": {
+        const s = lineupScreen(repo, ev, uid);
+        if (!s) return i.reply(notice("Você não está inscrito."));
+        return show(s.parts, s.color);
+      }
+      case "pos": {
+        if (!i.isStringSelectMenu()) return;
+        const entry = repo.events.entryOf(ev.id, uid);
+        if (!entry) return i.reply(notice("Você não está inscrito."));
+        const v = i.values[0];
+        const r = repo.events.setLineup(ev.id, entry.team, args[0], v === "-" ? null : v, uid, isStaff(i));
+        const s = lineupScreen(repo, ev, uid, r.ok ? `${e("check-in")} Escalação salva.` : `${e("area-trancada")} ${r.error}`)!;
+        return i.update(edit(card(s.color, s.parts)));
+      }
+    }
+  }
+
+  async function onAdminComponent(i: Comp, action: string, args: string[]) {
+    if (!isStaff(i)) return i.reply(notice("Só a staff."));
+    if (action === "x") return i.update(edit(card(EVENT_COLOR, noticeCard("Nada feito", "Comando cancelado.", "calendario-evento"))));
+    if (action === "criar") {
+      const [ch, reg, first, gap, diff] = args;
+      const r = repo.events.create({ channelId: ch, registrationMin: Number(reg), firstMatchMin: Number(first), roundGapMin: Number(gap), maxDiff: Number(diff) });
+      if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
+      repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff });
+      const msg = await post(r.event, announceScreen(repo, r.event), EVENT_COLOR, { files: [BANNER.regionais] });
+      if (msg) repo.events.setMessage(r.event.id, ch, msg.id);
+      return i.update(
+        edit(
+          card(OK, [
+            text(
+              `## ${e("trofeu-regional")} Jogos Regionais #${r.event.id} publicados\n${msg ? `Anúncio em <#${ch}>.` : `${e("area-trancada")} Não consegui postar em <#${ch}> (permissão?). O evento existe; use **/eventoadm cancelar** e tente outro canal.`}\n-# Inscrições fecham ${ts(r.event.closesAt, "R")}. **/eventoadm avancar** fecha antes.`,
+            ),
+          ]),
+        ),
+      );
+    }
+    if (action === "cancelar1") {
+      const id = Number(args[0]);
+      const ok = repo.events.cancel(id);
+      repo.progress.audit(i.user.id, "evento-cancelar", null, { event: id, ok });
+      if (ok) {
+        refreshAnnouncement(id);
+        const ev = repo.events.get(id)!;
+        await post(ev, noticeCard("Jogos Regionais cancelados", "A staff cancelou o evento. Fique de olho: um novo anúncio sai em breve.", "area-trancada"), BAD);
+      }
+      return i.update(edit(card(ok ? OK : BAD, noticeCard(ok ? "Evento cancelado" : "Não deu", ok ? "Partidas paradas e anúncio atualizado." : "O evento já tinha acabado."))));
+    }
+  }
+
+  return { commands: EVENT_COMMANDS, onCommand, onComponent, start, tick };
+}

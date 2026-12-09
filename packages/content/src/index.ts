@@ -13,3 +13,4 @@ export * from './tree';
 export * from './progress';
 export * from './traits';
 export * from './flows';
+export * from './events';

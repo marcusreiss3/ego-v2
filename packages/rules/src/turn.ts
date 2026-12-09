@@ -483,6 +483,33 @@ function keepersTrack(ctx: Ctx): void {
   }
 }
 
+/** Fim do tempo: no 1º vai para o intervalo e a saída do Vermelho; no 2º encerra a partida. */
+function endHalf(s: MatchState, ctx: Ctx): void {
+  if (s.half === 1) {
+    s.half = 2;
+    s.teamTurns = { A: 0, B: 0 };
+    // intervalo: recupera metade do que falta
+    for (const x of s.players) x.folego = clampFolego(x, x.folego + Math.ceil(((x.folegoMax ?? STAMINA.max) - x.folego) * STAMINA.halftimeRecover));
+    ctx.ev.push({ t: 'halftime' });
+    ctx.ev.push({ t: 'text', text: 'Intervalo', tone: 'info' });
+    kickoff(s, 'B');
+    return;
+  }
+  finish(s, ctx);
+}
+
+/**
+ * Encerra o tempo atual pelo relógio (partida oficial com tempo real: 2 × 10 min). Devolve os eventos para a
+ * tela, como um turno.
+ */
+export function forceHalfEnd(s: MatchState): TurnResult {
+  if (s.finished) return { actor: s.actor, events: [], summary: 'Partida encerrada' };
+  const ctx: Ctx = { s, m: modeOf(s), rng: rngOf(s), ev: [], goal: null, ok: null };
+  const first = s.half === 1;
+  endHalf(s, ctx);
+  return { actor: s.actor, events: ctx.ev, summary: first ? 'Fim do 1º tempo' : 'Fim de jogo' };
+}
+
 function finish(s: MatchState, ctx: Ctx): void {
   s.finished = true;
   s.winner = s.score.A > s.score.B ? 'A' : s.score.B > s.score.A ? 'B' : 'draw';
@@ -563,18 +590,9 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
     for (const x of s.players) x.folego = clampFolego(x, x.folego + STAMINA.goalRecover);
   } else keepersTrack(ctx);
 
-  if (s.teamTurns.A >= m.turnsPerHalf && s.teamTurns.B >= m.turnsPerHalf) {
-    if (s.half === 1) {
-      s.half = 2;
-      s.teamTurns = { A: 0, B: 0 };
-      // intervalo: recupera metade do que falta
-      for (const x of s.players) x.folego = clampFolego(x, x.folego + Math.ceil(((x.folegoMax ?? STAMINA.max) - x.folego) * STAMINA.halftimeRecover));
-      ctx.ev.push({ t: 'halftime' });
-      ctx.ev.push({ t: 'text', text: 'Intervalo', tone: 'info' });
-      kickoff(s, 'B');
-      return { actor: p.id, events: ctx.ev, summary };
-    }
-    finish(s, ctx);
+  const perHalf = s.setup.turnsPerHalf ?? m.turnsPerHalf;
+  if (s.teamTurns.A >= perHalf && s.teamTurns.B >= perHalf) {
+    endHalf(s, ctx);
     return { actor: p.id, events: ctx.ev, summary };
   }
   if (!ctx.goal) advanceActor(s);

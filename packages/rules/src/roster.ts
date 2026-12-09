@@ -1,0 +1,116 @@
+// Escalação com fichas (partidas oficiais de evento): cada lugar do campo pode levar a ficha de um jogador
+// inscrito. Quem não está conectado continua em campo com a própria ficha, jogado pela IA; lugar sem ninguém
+// fica com um bot comum. Também simula partidas inteiras (sem humanos) e decide pênaltis no mata-mata.
+
+import { DICE_BY_RARITY, getMode, type ModeId } from '@ego/content';
+import { botTurn } from './ai';
+import { quickSetup } from './bots';
+import { rngFrom, seedFrom } from './rng';
+import { createMatch, gearBuffs, maxFolegoOf } from './state';
+import { applyTurn } from './turn';
+import type { Attrs, GearFx, MatchSetup, MatchState, PlayerSetup, PlayerState, Rarity, Team } from './types';
+
+/** O que a ficha leva para o campo. */
+export interface RosterData {
+  name: string;
+  attrs: Attrs;
+  lineages: string[];
+  loadout: string[];
+  techs: Record<string, number>;
+  variants: Record<string, 'A' | 'B'>;
+  gear: Partial<Record<keyof Attrs, number>>;
+  gearFx: GearFx;
+  traits: string[];
+  flow: string | null;
+  /** Raridade da linhagem principal (perfil do dado). */
+  rarity: Rarity | null;
+}
+
+/** Põe a ficha num lugar da montagem (antes de criar a partida). */
+export function applyRosterSetup(p: PlayerSetup, r: RosterData): void {
+  p.name = r.name;
+  p.attrs = { ...r.attrs };
+  p.lineages = [...r.lineages];
+  p.loadout = [...r.loadout];
+  p.techs = { ...r.techs };
+  p.variants = { ...r.variants };
+  p.gear = { ...r.gear };
+  p.gearFx = { ...r.gearFx, uniques: [...(r.gearFx.uniques ?? [])] };
+  p.traits = [...r.traits];
+  p.flow = r.flow;
+  if (r.rarity) p.rarity = r.rarity;
+}
+
+/** Põe a ficha num jogador já em campo (alguém entra no lugar de um bot no meio da partida). */
+export function applyRosterLive(p: PlayerState, r: RosterData): void {
+  applyRosterSetup(p, r);
+  p.buffs = gearBuffs(p);
+  if (p.gearFx?.uniques?.includes('fluxo_inicial')) p.fluxo = Math.max(p.fluxo, 25);
+  const wasFull = p.folego >= p.folegoMax;
+  p.folegoMax = maxFolegoOf(p);
+  p.folego = wasFull ? p.folegoMax : Math.min(p.folego, p.folegoMax);
+  p.profile = { ...DICE_BY_RARITY[p.rarity] };
+}
+
+export interface RosterSide {
+  /** Ficha por lugar ('G', '1'…'5'); lugar ausente ou null = bot comum. */
+  slots: Record<string, RosterData | null | undefined>;
+  /** Nível dos bots comuns deste time. */
+  level: number;
+}
+
+/** Montagem de uma partida oficial: mandante no Azul (A), visitante no Vermelho (B). */
+export function rosterSetup(mode: ModeId, o: { seed: string; home: RosterSide; away: RosterSide; turnsPerHalf?: number }): MatchSetup {
+  const setup = quickSetup(mode, {
+    seed: o.seed,
+    teams: { A: { level: o.home.level, rarity: 'epica', difficulty: 'normal' }, B: { level: o.away.level, rarity: 'epica', difficulty: 'normal' } },
+  });
+  for (const p of setup.players) {
+    const side = p.team === 'A' ? o.home : o.away;
+    const r = side.slots[p.id.slice(1)];
+    if (r) applyRosterSetup(p, r);
+  }
+  if (o.turnsPerHalf) setup.turnsPerHalf = o.turnsPerHalf;
+  return setup;
+}
+
+/** Lugares de uma escalação no modo: goleiro + os de linha, na ordem da formação. */
+export function rosterSlots(mode: ModeId): { slot: string; role: string; number: number }[] {
+  const m = getMode(mode);
+  return [{ slot: 'G', role: 'goleiro', number: 1 }, ...m.formation.map((f) => ({ slot: f.slot, role: f.role, number: f.number }))];
+}
+
+/** Joga a partida inteira só com a IA (cada um com a sua ficha). */
+export function simulateMatch(setup: MatchSetup, maxTurns = 2000): MatchState {
+  const s = createMatch(setup);
+  for (let i = 0; i < maxTurns && !s.finished; i++) applyTurn(s, botTurn(s));
+  return s;
+}
+
+/**
+ * Disputa de pênaltis (mata-mata empatado): 5 cobranças de cada lado, depois alternadas até alguém errar.
+ * Cobrador com mais Chute converte mais; goleiro com mais Reflexo defende mais.
+ */
+export function shootout(s: MatchState, seed: string): Record<Team, number> {
+  const rng = rngFrom({ s: seedFrom(seed) });
+  const kickers = (t: Team) => s.players.filter((p) => p.team === t && !p.keeper).sort((a, b) => b.attrs.finalizacao - a.attrs.finalizacao);
+  const keeper = (t: Team) => s.players.find((p) => p.team === t && p.keeper);
+  const chance = (shooter: PlayerState, gk: PlayerState | undefined) => Math.max(0.55, Math.min(0.9, 0.75 + (shooter.attrs.finalizacao - (gk?.attrs.reflexo ?? 10)) * 0.012));
+  const score: Record<Team, number> = { A: 0, B: 0 };
+  const kick = (t: Team, i: number) => {
+    const list = kickers(t);
+    const shooter = list[i % list.length];
+    if (rng() < chance(shooter, keeper(t === 'A' ? 'B' : 'A'))) score[t]++;
+  };
+  for (let i = 0; i < 5; i++) {
+    kick('A', i);
+    kick('B', i);
+  }
+  for (let i = 5; score.A === score.B && i < 40; i++) {
+    kick('A', i);
+    kick('B', i);
+  }
+  // sorte pura se ninguém errar em 40 rodadas
+  if (score.A === score.B) score[rng() < 0.5 ? 'A' : 'B']++;
+  return score;
+}

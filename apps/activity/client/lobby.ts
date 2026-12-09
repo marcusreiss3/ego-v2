@@ -59,6 +59,124 @@ export interface LobbyMsg {
   profile: Profile;
   players: string[];
   inMatch: boolean;
+  event?: EventInfo | null;
+  now?: number;
+}
+
+// ---------- eventos ----------
+
+export interface TeamInfo { id: string; name: string; tag: string; color: string }
+export interface MatchCard { id: number; label: string; home: TeamInfo; away: TeamInfo; at: number; status: "agendada" | "jogando" | "encerrada"; open: boolean; score: [number, number] | null }
+export interface EventInfo {
+  id: number;
+  status: "inscricoes" | "grupos" | "mata" | "encerrado" | "cancelado";
+  closesAt: number;
+  champion: TeamInfo | null;
+  team: (TeamInfo & {
+    captain: boolean;
+    captainName: string | null;
+    members: { id: string; name: string; position: "linha" | "goleiro"; level: number }[];
+    lineup: { slot: string; label: string; tag: string; id: string | null }[];
+    editable: boolean;
+    next: MatchCard | null;
+    results: MatchCard[];
+  }) | null;
+  watch: MatchCard[];
+}
+export interface EvRoomMsg {
+  type: "evroom";
+  match: { id: number; label: string; home: TeamInfo; away: TeamInfo };
+  kickoffAt: number;
+  lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; here: boolean }[]>;
+  you: "A" | "B" | null;
+  spectators: string[];
+  gone: string | null;
+  now: number;
+}
+
+/** Diferença entre o relógio do servidor e o daqui (as contagens usam o horário do servidor). */
+let skew = 0;
+export const setSkew = (serverNow: number | undefined) => { if (serverNow) skew = serverNow - Date.now(); };
+
+function countdown(at: number): string {
+  const ms = at - (Date.now() + skew);
+  if (ms <= 0) return "agora";
+  const s = Math.ceil(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `em ${h}h ${String(m).padStart(2, "0")}min` : `em ${m}:${String(s % 60).padStart(2, "0")}`;
+}
+// contagens regressivas vivas (qualquer elemento com data-at)
+setInterval(() => document.querySelectorAll<HTMLElement>("[data-at]").forEach((el) => (el.textContent = countdown(Number(el.dataset.at)))), 1000);
+
+const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${esc(t.tag)}</span>`;
+const ROOM_OPENS_MS = 10 * 60_000;
+
+function eventHtml(ev: EventInfo): string {
+  const head = `<h3>${icon("trofeu-regional")}Jogos Regionais <small>${ev.status === "inscricoes" ? "inscrições abertas" : ev.status === "grupos" ? "fase de grupos" : ev.status === "mata" ? "mata-mata" : ev.status === "encerrado" ? "encerrado" : "cancelado"}</small></h3>`;
+  const watch = ev.watch.filter((m) => !ev.team || (m.home.id !== ev.team.id && m.away.id !== ev.team.id));
+  const watchHtml = watch.length
+    ? `<div class="ev-watch"><div class="note">${icon("apito", "ico sm")}Ao vivo e salas abertas</div>${watch
+        .map((m) => `<div class="ev-row">${crest(m.home)}<span>${esc(m.home.name)} × ${esc(m.away.name)}</span>${crest(m.away)}<small>${m.status === "jogando" ? "ao vivo" : `apito <b data-at="${m.at}">${countdown(m.at)}</b>`}</small><button class="seg" data-evjoin="${m.id}">Assistir</button></div>`)
+        .join("")}</div>`
+    : "";
+  const champ = ev.champion ? `<div class="ev-champ">${crest(ev.champion, true)}<b>${esc(ev.champion.name)}</b> é campeã dos Regionais!</div>` : "";
+  const t = ev.team;
+  if (!t) {
+    const body =
+      ev.status === "inscricoes"
+        ? `<div class="note">Inscreva-se pelo Discord: escolha sua escola no anúncio do evento ou use <b>/evento</b>. Fecham <b data-at="${ev.closesAt}">${countdown(ev.closesAt)}</b>.</div>`
+        : `<div class="note">Você não se inscreveu nestes Regionais — dá para assistir às partidas ao vivo. Todo mundo entra na próxima etapa.</div>`;
+    return `<div class="sec ev">${head}${champ}${body}${watchHtml}</div>`;
+  }
+  const n = t.next;
+  const canEnter = !!n && (n.open || n.status === "jogando" || n.at - ROOM_OPENS_MS <= Date.now() + skew);
+  const nextHtml = n
+    ? `<div class="ev-next">
+        <div class="ev-vs">${crest(n.home, true)}<b>${esc(n.home.name)}</b><span class="x">×</span><b>${esc(n.away.name)}</b>${crest(n.away, true)}</div>
+        <div class="ev-when">${esc(n.label)} · ${n.status === "jogando" ? `<b class="live">ao vivo</b>` : `apito <b data-at="${n.at}">${countdown(n.at)}</b>`}</div>
+        <button class="play" data-evjoin="${n.id}" ${canEnter ? "" : "disabled"}>${icon(ACTION_ICON.confirmar)}${canEnter ? "Entrar na partida" : "Sala abre 10 min antes"}</button>
+      </div>`
+    : ev.status === "inscricoes"
+      ? `<div class="note">Inscrições fecham <b data-at="${ev.closesAt}">${countdown(ev.closesAt)}</b>. Depois disso saem os grupos e os horários.</div>`
+      : `<div class="note">Sem partida marcada agora${ev.status === "encerrado" ? " — campanha encerrada" : ": aguarde a próxima fase"}.</div>`;
+  const nameOf = (id: string | null) => (id ? t.members.find((m) => m.id === id)?.name ?? "?" : null);
+  const lineup = ev.status === "inscricoes"
+    ? `<div class="ev-members">${t.members.map((m, i) => `<span class="badge${i === 0 ? " on" : ""}">${i === 0 ? icon("chefe", "ico sm") : ""}${esc(m.name)}${m.position === "goleiro" ? " · GOL" : ""}</span>`).join("")}<small class="note">${5 - t.members.length} vaga(s) viram bots</small></div>`
+    : `<div class="ev-lineup">${t.lineup
+        .map((s) => {
+          if (!t.editable) return `<div class="ev-slot"><b>${s.tag}</b><span>${s.id ? esc(nameOf(s.id) ?? "?") : `<i class="muted">bot</i>`}</span></div>`;
+          const pool = t.members.filter((m) => (s.slot === "G") === (m.position === "goleiro"));
+          return `<label class="ev-slot"><b>${s.tag}</b><select data-slot="${s.slot}"><option value="">Bot</option>${pool.map((m) => `<option value="${m.id}" ${m.id === s.id ? "selected" : ""} title="Nível ${m.level}">${esc(m.name)}</option>`).join("")}</select></label>`;
+        })
+        .join("")}</div>${t.editable ? `<small class="note">${icon("chefe", "ico sm")}Você é o capitão: a escalação vale até o apito. Ausentes jogam com a IA.</small>` : `<small class="note">Escalação do capitão ${esc(t.captainName ?? "")}.</small>`}`;
+  const results = t.results.length ? `<div class="ev-results">${t.results.map((m) => `<span class="badge">${esc(m.home.tag)} ${m.score![0]}×${m.score![1]} ${esc(m.away.tag)}</span>`).join("")}</div>` : "";
+  return `<div class="sec ev" style="--team:${t.color}">${head}${champ}
+    <div class="ev-team">${crest(t, true)}<div><b>${esc(t.name)}</b><small>${t.captain ? `${icon("chefe", "ico xs")}Você é o capitão` : `Capitão: ${esc(t.captainName ?? "—")}`}</small></div></div>
+    ${nextHtml}${lineup}${results}${watchHtml}</div>`;
+}
+
+/** Vestiário da partida oficial (antes do apito). */
+export function renderEvRoom(msg: EvRoomMsg, send: Send) {
+  setSkew(msg.now);
+  const root = $("lobby");
+  const row = (team: "A" | "B") =>
+    msg.lineups[team]
+      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}"><b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.here ? "chegou" : "IA joga com a ficha") : ""}</small></div>`)
+      .join("");
+  const you = msg.you ? `Você joga pela <b>${esc(msg.you === "A" ? msg.match.home.name : msg.match.away.name)}</b>` : "Você está assistindo";
+  root.innerHTML = `
+    <div class="lobby-card panel evroom">
+      <div class="note">${icon("trofeu-regional", "ico sm")}${esc(msg.match.label)}</div>
+      <div class="ev-vs big">${crest(msg.match.home, true)}<b>${esc(msg.match.home.name)}</b><span class="x">×</span><b>${esc(msg.match.away.name)}</b>${crest(msg.match.away, true)}</div>
+      ${msg.gone ? `<div class="ev-gone">${esc(msg.gone)}</div>` : `<div class="ev-count">${icon("apito")}Apito <b data-at="${msg.kickoffAt}">${countdown(msg.kickoffAt)}</b><small>começa antes se as duas escalações chegarem</small></div>`}
+      <div class="ev-cols"><div style="--team:${msg.match.home.color}">${row("A")}</div><div style="--team:${msg.match.away.color}">${row("B")}</div></div>
+      <div class="note">${you} · 5 na linha + goleiro · 2 × 10 min, intervalo de 2${msg.spectators.length ? ` · assistindo: ${msg.spectators.map(esc).join(", ")}` : ""}</div>
+      <button class="seg" data-evleave>Voltar ao saguão</button>
+    </div>`;
+  root.classList.add("show");
+  document.body.classList.add("in-lobby");
+  root.querySelector<HTMLButtonElement>("[data-evleave]")!.onclick = () => send({ type: "lobby" });
 }
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -103,6 +221,10 @@ export function profileHtml(p: Profile): string {
 
 export function renderLobby(msg: LobbyMsg, send: Send) {
   lastLobby = msg;
+  setSkew(msg.now);
+  // atualização periódica não fecha o menu da escalação no meio da escolha
+  const focused = document.activeElement;
+  if (focused instanceof HTMLSelectElement && $("lobby").contains(focused)) return;
   if (!pick.init) {
     Object.assign(pick, { mode: msg.cfg.mode, kind: msg.cfg.kind, difficulty: msg.cfg.difficulty, init: true });
     if (!msg.profile.unlocked.difficulties[pick.difficulty]) pick.difficulty = "normal";
@@ -110,7 +232,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   const p = msg.profile;
   const root = $("lobby");
   const busy = msg.phase === "match";
-  const modeBtn = (m: ModeId) => `<button class="seg${pick.mode === m ? " on" : ""}" data-mode="${m}">${m}</button>`;
+  const modeBtn = (m: ModeId) => `<button class="seg${pick.mode === m ? " on" : ""}" data-mode="${m}" ${m === "6v6" ? `title="5 na linha + goleiro · campo oficial dos eventos (17×13)"` : ""}>${m === "6v6" ? "5+G" : m}</button>`;
   const kindBtn = (k: "bots" | "jogadores", label: string) => `<button class="seg${pick.kind === k ? " on" : ""}" data-kind="${k}">${label}</button>`;
   const diffBtn = (d: BotDifficulty) => {
     const open = p.unlocked.difficulties[d];
@@ -126,10 +248,11 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   root.innerHTML = `
     <div class="lobby-card panel">
       <div class="prof">${profileHtml(p)}</div>
+      ${msg.event ? eventHtml(msg.event) : ""}
       <div class="sec">
         <h3>${icon("apito")}Partida</h3>
         <div class="segs">${kindBtn("bots", "Contra bots")}${kindBtn("jogadores", "Entre jogadores")}</div>
-        <div class="segs">${modeBtn("3v3")}${modeBtn("4v4")}${modeBtn("5v5")}</div>
+        <div class="segs">${modeBtn("3v3")}${modeBtn("4v4")}${modeBtn("5v5")}${modeBtn("6v6")}</div>
         ${pick.kind === "bots" ? `<div class="diffs">${DIFFICULTIES.map(diffBtn).join("")}</div>` : `<div class="note">Humanos alternam entre Azul e Vermelho · sem equipamento, só moedas e XP</div>`}
         <button class="play" id="lobbyPlay" ${busy ? "disabled" : ""}>${icon(ACTION_ICON.confirmar)}${busy ? (msg.inMatch ? "Partida em andamento" : "Partida em andamento (assistindo)") : "Jogar"}</button>
       </div>
@@ -154,6 +277,8 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   root.querySelectorAll<HTMLButtonElement>("[data-lvl]").forEach((b) => (b.onclick = () => { pick.drillLevel = Number(b.dataset.lvl) as 1; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-drill]").forEach((b) => (b.onclick = () => send({ type: "drill_start", drill: b.dataset.drill, level: pick.drillLevel })));
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty } });
+  root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
+  root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));
 }
 
 export function hideLobby() {

@@ -107,6 +107,31 @@ export const MODES: Record<ModeId, ModeConfig> = {
       { slot: '4', role: 'zagueiro', pos: { x: 3, y: 5 }, number: 4 },
     ],
   },
+  // campo oficial dos eventos: 5 na linha + goleiro (até 10 jogadores de linha humanos), proporcionalmente maior
+  '6v6': {
+    id: '6v6',
+    outfield: 5,
+    width: 17,
+    height: 13,
+    goalRows: [5, 6, 7],
+    areaDepth: 3,
+    areaRows: [3, 9],
+    wingLanes: 3,
+    shotMax: 9,
+    moveCap: 7,
+    turnsPerHalf: 28,
+    rarityBudget: 19,
+    flowGain: 1,
+    keeperBonus: 0,
+    adjacentInterceptPenalty: -4,
+    formation: [
+      { slot: '1', role: 'atacante', pos: { x: 7, y: 6 }, kickoff: { x: 8, y: 6 }, number: 9 },
+      { slot: '2', role: 'ponta', pos: { x: 6, y: 2 }, number: 11 },
+      { slot: '3', role: 'ponta', pos: { x: 6, y: 10 }, number: 7 },
+      { slot: '4', role: 'meia', pos: { x: 4, y: 6 }, number: 8 },
+      { slot: '5', role: 'zagueiro', pos: { x: 3, y: 6 }, number: 4 },
+    ],
+  },
 };
 
 export function getMode(id: ModeId): ModeConfig {

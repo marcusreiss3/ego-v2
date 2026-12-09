@@ -77,6 +77,7 @@ import {
   syncDerived,
   totalPoints,
   zeroAttrs,
+  talentFx,
   type CharacterProfile,
   type CharacterRow,
 } from './character';
@@ -84,11 +85,28 @@ import { createFichaStore, type FichaStore } from './ficha';
 import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './progress/index';
 import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
+import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
 
 export * from './ficha';
 export * from './character';
 export * from './time';
 export * from './progress/index';
+export * from './events';
+
+/** O que a ficha leva para o campo (mesmo formato do RosterData do motor). */
+export interface RosterData {
+  name: string;
+  attrs: Record<AttrKey, number>;
+  lineages: string[];
+  loadout: string[];
+  techs: Record<string, number>;
+  variants: Record<string, 'A' | 'B'>;
+  gear: Partial<Record<AttrKey, number>>;
+  gearFx: { folegoRegen: number; fluxoGanho: number; sprintCusto: number; cdReduce: number; uniques: string[] };
+  traits: string[];
+  flow: string | null;
+  rarity: Rarity | null;
+}
 
 export interface MatchRecord {
   mode: string;
@@ -164,6 +182,7 @@ const MIGRATIONS = [
      created_at INTEGER NOT NULL
    )`,
   ...PROGRESS_MIGRATIONS,
+  ...EVENT_MIGRATIONS,
 ];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
@@ -265,6 +284,10 @@ export interface Repo {
   fichas: FichaStore;
   /** XP, RP, missões, treinamento especializado, maestria e builds. */
   progress: ProgressService;
+  /** Eventos competitivos (Jogos Regionais): inscrições, escalação, partidas, tabela e prêmios. */
+  events: EventStore;
+  /** O que a ficha leva para o campo (atributos, linhagens, técnicas, equipamento, traços, Flow). */
+  rosterOf(discordId: string): RosterData | null;
   close(): void;
 }
 
@@ -1026,6 +1049,27 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
 
     fichas: null as unknown as FichaStore,
     progress: null as unknown as ProgressService,
+    events: null as unknown as EventStore,
+
+    rosterOf(discordId) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return null;
+      const g = repo.gearOf(discordId);
+      const tal = talentFx(c);
+      return {
+        name: c.name,
+        attrs: { ...c.attrs },
+        lineages: [...c.lineages],
+        loadout: [...c.loadout],
+        techs: { ...c.techs },
+        variants: { ...c.variants },
+        gear: { ...g.gear },
+        gearFx: { folegoRegen: g.folegoRegen + tal.folegoRegen, fluxoGanho: g.fluxoGanho, sprintCusto: g.sprintCusto, cdReduce: tal.cdReduce, uniques: [...g.uniques] },
+        traits: [...(c.traits ?? [])],
+        flow: c.flows?.equipped ?? null,
+        rarity: getLineage(c.lineages[0])?.rarity ?? null,
+      };
+    },
 
     close() {
       db.close();
@@ -1043,6 +1087,18 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     setting: (key) => repo.getSetting(key),
   };
   repo.progress = createProgress(ctx);
+
+  repo.events = createEventStore({
+    db,
+    tx,
+    now,
+    getChar: (id) => repo.getCharacter(id),
+    grantGoods: (id, g, reason) => void repo.grant(id, { coins: g.coins, items: g.items }, reason),
+    grantXp: (id, xp, ref, reason) => void repo.grantXp(id, xp, { ref, reason, source: 'evento' }),
+    grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),
+    countOfficial: (id, ev) => void repo.progress.recordOfficialEvent(id, ev, 'sistema'),
+    roster: (id) => repo.rosterOf(id),
+  });
 
   repo.fichas = createFichaStore(db, {
     onApprove(discordId, data, pity) {

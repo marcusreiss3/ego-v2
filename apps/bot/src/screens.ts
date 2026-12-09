@@ -2,6 +2,8 @@
 
 import {
   ATTR_LABEL,
+  AWARDS,
+  type AwardId,
   FOCUS_MATCHES_PER_DAY,
   GACHA_ODDS,
   MATERIAL_LABEL,
@@ -142,6 +144,14 @@ export function traitsScreen(c: CharacterRow, msg = ""): Part[] {
   return parts;
 }
 
+/** Títulos dos eventos (Campeão Regional, Artilheiro, MVP…), com a contagem de cada um. */
+function titlesLine(repo: Repo, discordId: string): string[] {
+  const count = new Map<AwardId, number>();
+  for (const a of repo.events.awardsOf(discordId)) count.set(a.award, (count.get(a.award) ?? 0) + 1);
+  if (!count.size) return [];
+  return [[...count].map(([a, n]) => `${e(AWARDS[a].icon)} **${AWARDS[a].name}**${n > 1 ? ` ×${n}` : ""}`).join("  ·  ")];
+}
+
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {
   const c = repo.getCharacter(who.id)!;
   const l = getLineage(c.lineages[0]);
@@ -159,6 +169,7 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
     xpLine,
     `-# XP acumulado: ${num(lv.xpTotal)}${lv.prestige.xp && lv.need > 0 ? ` · prestígio ${lv.prestige.level}` : ""}`,
     `${e("moeda-jogo")} **${num(c.coins)}**  ·  ${e("bau")} Foco ${focus}/${FOCUS_MATCHES_PER_DAY}${c.streak ? `  ·  ${e("trofeu-regional")} ${c.streak} seguidas` : ""}`,
+    ...titlesLine(repo, c.discordId),
   ].join("\n");
   const br = s.attrs.byAttr;
   const attrs = attrsOf(c)

@@ -72,6 +72,9 @@ importers:
       '@ego/db':
         specifier: workspace:*
         version: link:../../packages/db
+      '@ego/rules':
+        specifier: workspace:*
+        version: link:../../packages/rules
       discord.js:
         specifier: 14.28.1
         version: 14.28.1

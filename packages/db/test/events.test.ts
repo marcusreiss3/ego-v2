@@ -1,0 +1,234 @@
+import { EVENT_RULES, REGIONAL_TEAMS } from '@ego/content';
+import { describe, expect, it } from 'vitest';
+import { emptyLine, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
+
+function setup() {
+  let t = 1_000_000;
+  const clock = { now: () => t, advance: (ms: number) => (t += ms) };
+  const repo = openDb(':memory:', { now: clock.now });
+  const char = (id: string, position: 'linha' | 'goleiro' = 'linha') => repo.createCharacter({ discordId: id, name: id.toUpperCase(), position, lineage: position === 'goleiro' ? undefined : 'isagi' });
+  return { repo, clock, char };
+}
+
+/** Resultado de mentira: o mandante vence por 2×0 com gol de quem estiver no lugar 1. */
+function homeWins(repo: Repo, m: EventMatch, scorer?: string): PlayerLine[] {
+  const own = repo.events.slotOwners(m);
+  const line = (team: string, slot: string, id: string | null, goals = 0): PlayerLine => ({ discordId: id, name: id ?? 'Bot', team, slot, stats: { ...emptyLine(), goals, tacklesOk: goals ? 0 : 1 } });
+  return [line(m.home, '1', scorer ?? own.A['1'], 2), line(m.away, '1', own.B['1'])];
+}
+
+describe('eventos: Jogos Regionais', () => {
+  it('inscrição: capitão é o primeiro, troca de equipe, saída passa a capitania', () => {
+    const { repo, char } = setup();
+    for (const id of ['a', 'b', 'c']) char(id);
+    const ev = repo.events.create({ channelId: 'canal', registrationMin: 60 });
+    expect(ev.ok).toBe(true);
+    const id = ev.ok ? ev.event.id : 0;
+    // só um evento ativo por vez
+    expect(repo.events.create({ channelId: 'canal', registrationMin: 60 }).ok).toBe(false);
+
+    const j1 = repo.events.join(id, 'a', 'akudo');
+    expect(j1.ok && j1.captain).toBe(true);
+    const j2 = repo.events.join(id, 'b', 'akudo');
+    expect(j2.ok && !j2.captain).toBe(true);
+    expect(repo.events.join(id, 'a', 'akudo').ok).toBe(false); // já está
+    expect(repo.events.join(id, 'semficha', 'akudo').ok).toBe(false);
+
+    // o capitão troca de equipe: o próximo inscrito assume
+    const sw = repo.events.join(id, 'a', 'kanau');
+    expect(sw.ok && sw.from).toBe('akudo');
+    const akudo = repo.events.teams(id).find((t) => t.team.id === 'akudo')!;
+    expect(akudo.captain?.discordId).toBe('b');
+    expect(repo.events.entries(id)).toHaveLength(2);
+
+    const out = repo.events.leave(id, 'b');
+    expect(out.ok && out.newCaptain).toBeNull();
+  });
+
+  it('equipe cheia e trava de balanceamento', () => {
+    const { repo, char } = setup();
+    for (let i = 0; i < 8; i++) char(`p${i}`);
+    const ev = repo.events.create({ channelId: null, registrationMin: 60, maxDiff: 2 });
+    const id = ev.ok ? ev.event.id : 0;
+    expect(repo.events.join(id, 'p0', 'akudo').ok).toBe(true);
+    expect(repo.events.join(id, 'p1', 'akudo').ok).toBe(true);
+    // diferença 2 entre a mais cheia e a mais vazia: Akudo trava
+    const lock = repo.events.join(id, 'p2', 'akudo');
+    expect(lock.ok).toBe(false);
+    expect(repo.events.teams(id).find((t) => t.team.id === 'akudo')!.locked).toBe(true);
+
+    // sem trava (padrão 0), o limite é o teto da equipe
+    const { repo: r2, char: c2 } = setup();
+    for (let i = 0; i < 7; i++) c2(`q${i}`);
+    const e2 = r2.events.create({ channelId: null, registrationMin: 60 });
+    const id2 = e2.ok ? e2.event.id : 0;
+    for (let i = 0; i < EVENT_RULES.teamMax; i++) expect(r2.events.join(id2, `q${i}`, 'daruma').ok).toBe(true);
+    expect(r2.events.join(id2, 'q5', 'daruma').ok).toBe(false);
+  });
+
+  it('inscrição fecha no horário e o sorteio monta 2 grupos, 12 jogos e escalações', () => {
+    const { repo, clock, char } = setup();
+    char('gk', 'goleiro');
+    char('l1');
+    char('l2');
+    const ev = repo.events.create({ channelId: null, registrationMin: 10, firstMatchMin: 30, roundGapMin: 30 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.join(id, 'l1', 'hakuho');
+    repo.events.join(id, 'gk', 'hakuho');
+    repo.events.join(id, 'l2', 'hakuho');
+    clock.advance(11 * 60_000);
+    expect(repo.events.join(id, 'l1', 'aomori').ok).toBe(false);
+
+    const c = repo.events.close(id, () => 0.3);
+    expect(c.ok).toBe(true);
+    const e = repo.events.get(id)!;
+    expect(e.status).toBe('grupos');
+    expect(new Set([...e.data.groups!.A, ...e.data.groups!.B]).size).toBe(8);
+    const ms = repo.events.matches(id);
+    expect(ms).toHaveLength(12);
+    // 3 rodadas de 30 em 30 minutos; ninguém joga duas vezes na mesma rodada
+    const times = [...new Set(ms.map((m) => m.scheduledAt))];
+    expect(times).toHaveLength(3);
+    expect(times[1] - times[0]).toBe(30 * 60_000);
+    for (const at of times) {
+      const teams = ms.filter((m) => m.scheduledAt === at).flatMap((m) => [m.home, m.away]);
+      expect(new Set(teams).size).toBe(8);
+    }
+    // goleiro no gol, linha pela ordem de inscrição
+    const l = repo.events.lineupOf(id, 'hakuho');
+    expect(l.G).toBe('gk');
+    expect(l['1']).toBe('l1');
+    expect(l['2']).toBe('l2');
+  });
+
+  it('escalação: só o capitão, goleiro só no gol, troca de posição', () => {
+    const { repo, char } = setup();
+    char('cap');
+    char('x');
+    char('gk', 'goleiro');
+    const ev = repo.events.create({ channelId: null, registrationMin: 10 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const p of ['cap', 'x', 'gk']) repo.events.join(id, p, 'kanau');
+    expect(repo.events.setLineup(id, 'kanau', '1', 'x', 'cap').ok).toBe(false); // ainda nas inscrições
+    repo.events.close(id);
+    expect(repo.events.setLineup(id, 'kanau', '1', 'x', 'x').ok).toBe(false); // não é capitão
+    expect(repo.events.setLineup(id, 'kanau', 'G', 'x', 'cap').ok).toBe(false); // linha no gol
+    expect(repo.events.setLineup(id, 'kanau', '3', 'gk', 'cap').ok).toBe(false); // goleiro na linha
+    const r = repo.events.setLineup(id, 'kanau', '1', 'x', 'cap');
+    expect(r.ok).toBe(true);
+    const l = repo.events.lineupOf(id, 'kanau');
+    // cap estava no 1 e x no 2: trocaram
+    expect(l['1']).toBe('x');
+    expect(l['2']).toBe('cap');
+    expect(repo.events.setLineup(id, 'kanau', '4', null, 'cap').ok).toBe(true);
+  });
+
+  it('reivindicação da partida: só um processo fica com ela; simulação por ausência', () => {
+    const { repo, clock, char } = setup();
+    char('a');
+    const ev = repo.events.create({ channelId: null, registrationMin: 1, firstMatchMin: 10 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.join(id, 'a', 'akudo');
+    repo.events.close(id);
+    const first = repo.events.matches(id)[0];
+    // jogos só de bots entram na fila de simulação no horário; com humano, só depois da tolerância
+    clock.advance(10 * 60_000);
+    const due = repo.events.dueForSim(id);
+    const akudoMatch = repo.events.matches(id).find((m) => m.scheduledAt === first.scheduledAt && (m.home === 'akudo' || m.away === 'akudo'))!;
+    expect(due.some((m) => m.id === akudoMatch.id)).toBe(false);
+    expect(due.length).toBe(3);
+    clock.advance(EVENT_RULES.noShowGraceMs);
+    expect(repo.events.dueForSim(id).some((m) => m.id === akudoMatch.id)).toBe(true);
+
+    expect(repo.events.claim(akudoMatch.id)).toBe(true);
+    expect(repo.events.claim(akudoMatch.id)).toBe(false);
+    expect(repo.events.finish(akudoMatch.id, { scoreHome: 1, scoreAway: 1, lines: [], simulated: false }).ok).toBe(true);
+    expect(repo.events.finish(akudoMatch.id, { scoreHome: 3, scoreAway: 1, lines: [], simulated: false }).ok).toBe(false);
+  });
+
+  it('tabela com desempate e evento completo: semis, final, prêmios, convite', () => {
+    const { repo, clock, char } = setup();
+    const players = REGIONAL_TEAMS.map((t) => t.id);
+    players.forEach((team) => char(`j-${team}`));
+    const ev = repo.events.create({ channelId: null, registrationMin: 5, firstMatchMin: 5, roundGapMin: 20 });
+    const id = ev.ok ? ev.event.id : 0;
+    players.forEach((team) => repo.events.join(id, `j-${team}`, team));
+    repo.events.close(id, () => 0.5);
+    const groups = repo.events.get(id)!.data.groups!;
+
+    // grupos: o mandante sempre vence
+    for (const m of repo.events.matches(id)) {
+      expect(repo.events.claim(m.id)).toBe(true);
+      expect(repo.events.finish(m.id, { scoreHome: 2, scoreAway: 0, lines: homeWins(repo, m), simulated: true }).ok).toBe(true);
+    }
+    const A = repo.events.standings(id, 'A');
+    expect(A).toHaveLength(4);
+    expect(A[0].pts).toBeGreaterThanOrEqual(A[1].pts);
+    expect(A.reduce((n, r) => n + r.played, 0)).toBe(12);
+
+    clock.advance(60_000);
+    expect(repo.events.advance(id).step).toBe('semis');
+    expect(repo.events.get(id)!.status).toBe('mata');
+    const semis = repo.events.matches(id).filter((m) => m.stage === 'semi');
+    expect(semis).toHaveLength(2);
+    const B = repo.events.standings(id, 'B');
+    expect([semis[0].home, semis[0].away]).toEqual([A[0].team, B[1].team]);
+    expect([semis[1].home, semis[1].away]).toEqual([B[0].team, A[1].team]);
+    expect(groups.A).toContain(A[0].team);
+
+    // semi empatada sem pênaltis é recusada
+    expect(repo.events.finish(semis[0].id, { scoreHome: 1, scoreAway: 1, lines: [], simulated: true }).ok).toBe(false);
+    const p = repo.events.finish(semis[0].id, { scoreHome: 1, scoreAway: 1, pens: { home: 3, away: 4 }, lines: [], simulated: true });
+    expect(p.ok && p.match.winner).toBe(semis[0].away);
+    repo.events.finish(semis[1].id, { scoreHome: 2, scoreAway: 0, lines: homeWins(repo, semis[1]), simulated: true });
+    expect(repo.events.advance(id).step).toBe('final');
+    const final = repo.events.matches(id).find((m) => m.stage === 'final')!;
+    expect([final.home, final.away]).toEqual([semis[0].away, semis[1].home]);
+
+    const coinsBefore = repo.getCharacter(`j-${final.home}`)!.coins;
+    repo.events.finish(final.id, { scoreHome: 3, scoreAway: 0, lines: homeWins(repo, final), simulated: false });
+    const end = repo.events.advance(id);
+    expect(end.step).toBe('encerrado');
+    expect(end.payout).toHaveLength(8);
+    const champ = end.payout!.find((l) => l.team === final.home)!;
+    expect(champ.placement).toBe('campeao');
+    expect(champ.awards).toContain('campeao');
+    expect(repo.getCharacter(`j-${final.home}`)!.coins).toBeGreaterThan(coinsBefore);
+    expect(repo.events.awardsOf(`j-${final.home}`).some((a) => a.award === 'campeao')).toBe(true);
+    // artilheiro existe (gols nas linhas)
+    expect(repo.events.computeAwards(id).some((a) => a.award === 'artilheiro')).toBe(true);
+    const e = repo.events.get(id)!;
+    expect(e.status).toBe('encerrado');
+    expect(e.data.champion).toBe(final.home);
+    expect(e.data.nextAt).toBeGreaterThan(clock.now());
+    // paga uma vez só
+    expect(repo.events.advance(id).step).toBeNull();
+    // um evento novo pode começar
+    expect(repo.events.create({ channelId: null, registrationMin: 5 }).ok).toBe(true);
+  });
+
+  it('forçar continuação: fecha inscrições, antecipa a rodada e mantém o intervalo', () => {
+    const { repo, clock } = setup();
+    const ev = repo.events.create({ channelId: null, registrationMin: 600, firstMatchMin: 60, roundGapMin: 30 });
+    const id = ev.ok ? ev.event.id : 0;
+    expect(repo.events.forceNext(id).what).toBe('fechou');
+    const before = repo.events.matches(id).map((m) => m.scheduledAt);
+    const r = repo.events.forceNext(id);
+    expect(r.what).toBe('antecipou');
+    const after = repo.events.matches(id).map((m) => m.scheduledAt);
+    expect(after[0]).toBe(clock.now() + 60_000);
+    expect(after[after.length - 1] - after[0]).toBe(before[before.length - 1] - before[0]);
+    // simular a rodada: pega as 4 primeiras
+    expect(repo.events.dueForSim(id, 'rodada')).toHaveLength(4);
+    expect(repo.events.dueForSim(id, 'todas')).toHaveLength(12);
+  });
+
+  it('pré-inscrição da próxima etapa liga e desliga', () => {
+    const { repo } = setup();
+    expect(repo.events.toggleInterest('bluelock', 'a')).toBe(true);
+    expect(repo.events.interestCount('bluelock')).toBe(1);
+    expect(repo.events.hasInterest('bluelock', 'a')).toBe(true);
+    expect(repo.events.toggleInterest('bluelock', 'a')).toBe(false);
+    expect(repo.events.interestCount('bluelock')).toBe(0);
+  });
+});

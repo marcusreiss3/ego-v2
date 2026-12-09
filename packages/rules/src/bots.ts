@@ -70,8 +70,9 @@ export function botLoadout(l: LineageDef | undefined, level: number): { loadout:
 }
 
 const NAMES: Record<Team, string[]> = {
-  A: ['Isagi', 'Bachira', 'Chigiri', 'Kunigami', 'Gagamaru'],
-  B: ['Rin', 'Nagi', 'Reo', 'Barou', 'Aiku'],
+  // o 5º nome é do goleiro; o 6º só entra no 6v6 (5 na linha)
+  A: ['Isagi', 'Bachira', 'Chigiri', 'Kunigami', 'Gagamaru', 'Hiori'],
+  B: ['Rin', 'Nagi', 'Reo', 'Barou', 'Aiku', 'Otoya'],
 };
 
 export interface TeamOpts {
@@ -119,7 +120,7 @@ export function quickSetup(mode: ModeId, o: QuickOpts = {}): MatchSetup {
   const players: PlayerSetup[] = [];
   for (const team of ['A', 'B'] as Team[]) {
     const t = { level: o.level ?? 20, rarity: o.rarity ?? 'epica', difficulty: o.difficulty ?? 'normal', lineage: o.lineage, plain: o.plain, ...o.teams?.[team] } as Required<Pick<TeamOpts, 'level' | 'rarity' | 'difficulty'>> & TeamOpts;
-    m.formation.forEach((f, i) => players.push(botPlayer(team, f.slot, f.role, NAMES[team][i] ?? `${team}${f.slot}`, f.number, false, t, i)));
+    m.formation.forEach((f, i) => players.push(botPlayer(team, f.slot, f.role, NAMES[team][i < 4 ? i : i + 1] ?? `${team}${f.slot}`, f.number, false, t, i)));
     players.push(botPlayer(team, 'G', 'goleiro', NAMES[team][4], 1, true, t, 0));
   }
   return { id: `quick-${mode}`, seed: o.seed ?? `${mode}-${Math.random()}`, mode, ranked: false, firstTo: o.firstTo ?? null, players };

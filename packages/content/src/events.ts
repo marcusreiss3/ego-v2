@@ -1,0 +1,146 @@
+// Eventos competitivos (progressão linear): Jogos Regionais → Blue Lock → Sub-20 → Neo Egoist League.
+// Aqui ficam só dados e regras puras; inscrições, tabela e partidas estão no banco (packages/db/src/events.ts).
+
+import type { ItemRarity } from './items';
+import type { ModeId } from './types';
+
+export type EventKind = 'regionais';
+export type EventStatus = 'inscricoes' | 'grupos' | 'mata' | 'encerrado' | 'cancelado';
+export type EventStage = 'A' | 'B' | 'semi' | 'final';
+
+/** As etapas da progressão, na ordem da obra. Só os Regionais têm mecânica pronta; o resto é convite/pré-inscrição. */
+export const EVENT_PATH = [
+  { id: 'regionais', name: 'Jogos Regionais', icon: 'trofeu-regional' },
+  { id: 'bluelock', name: 'Blue Lock', icon: 'trofeu-bluelock' },
+  { id: 'sub20', name: 'Seleção Sub-20', icon: 'trofeu-copa' },
+  { id: 'nel', name: 'Neo Egoist League', icon: 'trofeu-liga-neo' },
+] as const;
+export type PathStage = (typeof EVENT_PATH)[number]['id'];
+
+export interface RegionalTeam {
+  id: string;
+  name: string;
+  /** Sigla de 3 letras (placar, tabela). */
+  tag: string;
+  /** Cor da escola (barra do container, camisa na Activity). */
+  color: number;
+  /** Lema curto, só sabor. */
+  motto: string;
+}
+
+export const REGIONAL_TEAMS: RegionalTeam[] = [
+  { id: 'akudo', name: 'Akudo', tag: 'AKU', color: 0xe11d48, motto: 'Ataque sem freio' },
+  { id: 'aomori', name: 'Aomori', tag: 'AOM', color: 0x0ea5e9, motto: 'Frio no gol, quente no peito' },
+  { id: 'ichigan', name: 'Ichigan', tag: 'ICH', color: 0xf59e0b, motto: 'Um time, um gol' },
+  { id: 'hakuho', name: 'Hakuho', tag: 'HAK', color: 0xf8fafc, motto: 'Disciplina vence talento' },
+  { id: 'daruma', name: 'Daruma', tag: 'DAR', color: 0xdc2626, motto: 'Cai sete, levanta oito' },
+  { id: 'kanau', name: 'Kanau', tag: 'KAN', color: 0x22c55e, motto: 'Sonho que vira placar' },
+  { id: 'ikarigaoka', name: 'Ikarigaoka', tag: 'IKA', color: 0x8b5cf6, motto: 'A colina não recua' },
+  { id: 'matsukaze', name: 'Matsukaze', tag: 'MAT', color: 0x14b8a6, motto: 'Vento entre os pinheiros' },
+];
+
+export const getRegionalTeam = (id: string) => REGIONAL_TEAMS.find((t) => t.id === id);
+
+export const EVENT_RULES = {
+  /** Modo das partidas oficiais: 5 na linha + goleiro, campo 17×13. */
+  mode: '6v6' as ModeId,
+  /** Jogadores por equipe (lugares do 6v6: goleiro + 5 de linha; sobra vaga, um bot completa). */
+  teamMax: 5,
+  /** Cada tempo dura 10 minutos de relógio, com 2 minutos de intervalo (20 min + 2). */
+  halfMs: 10 * 60_000,
+  intervalMs: 2 * 60_000,
+  /** A sala da partida abre antes do apito (aquecimento, escalação, chegada). */
+  roomOpensMs: 10 * 60_000,
+  /** Sem ninguém na sala até X depois do horário, a partida é simulada (fichas jogadas pela IA). */
+  noShowGraceMs: 3 * 60_000,
+  /** Turnos humanos perdidos seguidos até a IA assumir (o jogador volta com um clique). */
+  afkTurns: 2,
+  /** Partida "jogando" sem resultado depois disso (servidor caiu): é simulada. */
+  staleMatchMs: 45 * 60_000,
+  /** Convite da próxima etapa: sai até 24h depois do fim (padrão: 10 min). */
+  nextStageDelayMs: 10 * 60_000,
+  /** Padrões do /eventoadm criar. */
+  defaults: { registrationMin: 24 * 60, firstMatchMin: 30, roundGapMin: 30, maxDiff: 0 },
+} as const;
+
+/** Critérios de desempate na fase de grupos, na ordem. */
+export const TIEBREAKERS = ['Pontos', 'Vitórias', 'Saldo de gols', 'Gols marcados', 'Confronto direto', 'Menos gols sofridos', 'Sorteio'] as const;
+
+/** Rodadas da fase de grupos (4 equipes, todos contra todos): pares por índice do grupo. */
+export const GROUP_ROUNDS: [number, number][][] = [
+  [
+    [0, 1],
+    [2, 3],
+  ],
+  [
+    [0, 2],
+    [3, 1],
+  ],
+  [
+    [3, 0],
+    [1, 2],
+  ],
+];
+
+export const STAGE_LABEL: Record<EventStage, string> = { A: 'Grupo A', B: 'Grupo B', semi: 'Semifinal', final: 'Final' };
+
+// ---------- recompensas ----------
+
+export interface EventReward {
+  coins: number;
+  xp: number;
+  shards?: number;
+  /** Item sorteado de um espaço aleatório. */
+  item?: ItemRarity;
+}
+
+export type Placement = 'campeao' | 'vice' | 'semi' | 'grupos';
+export const PLACEMENT_LABEL: Record<Placement, string> = { campeao: 'Campeão', vice: 'Vice-campeão', semi: 'Semifinalista', grupos: 'Fase de grupos' };
+
+/** Por colocação da equipe (todo inscrito recebe a da sua equipe; ninguém fica de fora da próxima etapa). */
+export const PLACEMENT_REWARD: Record<Placement, EventReward> = {
+  campeao: { coins: 2500, xp: 900, shards: 30, item: 'epica' },
+  vice: { coins: 1600, xp: 650, shards: 15, item: 'rara' },
+  semi: { coins: 1100, xp: 450 },
+  grupos: { coins: 600, xp: 300 },
+};
+
+/** Por partida oficial jogada (quem esteve em campo), além da maestria normal. */
+export const OFFICIAL_MATCH_COINS = { win: 150, draw: 90, loss: 60 } as const;
+
+export type AwardId = 'campeao' | 'artilheiro' | 'garcom' | 'mvp' | 'muralha' | 'destaque_final';
+
+export const AWARDS: Record<AwardId, { name: string; icon: string; desc: string; reward: EventReward }> = {
+  campeao: { name: 'Campeão Regional', icon: 'trofeu-regional', desc: 'Levantou a taça dos Regionais', reward: { coins: 0, xp: 0 } },
+  artilheiro: { name: 'Artilheiro', icon: 'acao-chute', desc: 'Mais gols no campeonato', reward: { coins: 800, xp: 300, item: 'epica' } },
+  garcom: { name: 'Garçom', icon: 'acao-passe', desc: 'Mais assistências', reward: { coins: 600, xp: 250 } },
+  mvp: { name: 'MVP', icon: 'despertar', desc: 'Melhor jogador do campeonato', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
+  muralha: { name: 'Muralha', icon: 'acao-defesa', desc: 'Melhor desempenho defensivo', reward: { coins: 600, xp: 250 } },
+  destaque_final: { name: 'Destaque da Final', icon: 'trofeu-copa', desc: 'Melhor em campo na final', reward: { coins: 500, xp: 200 } },
+};
+
+export interface EventStatLine {
+  goals: number;
+  assists: number;
+  shots: number;
+  passesOk: number;
+  dribblesOk: number;
+  tacklesOk: number;
+  interceptions: number;
+  saves: number;
+}
+
+/** Nota do jogador (MVP, destaque): gol vale mais, defesa conta. */
+export function performanceScore(s: EventStatLine): number {
+  return s.goals * 10 + s.assists * 6 + s.shots + s.passesOk * 0.6 + s.dribblesOk * 1.5 + s.tacklesOk * 2 + s.interceptions * 2 + s.saves * 2.5;
+}
+
+/** Nota defensiva (Muralha). */
+export function defenseScore(s: EventStatLine): number {
+  return s.tacklesOk * 2 + s.interceptions * 2 + s.saves * 2.5;
+}
+
+/** Nomes das posições da escalação oficial (lugares do 6v6). */
+export const LINEUP_LABEL: Record<string, string> = { G: 'Goleiro', '1': 'Atacante', '2': 'Ponta esquerda', '3': 'Ponta direita', '4': 'Meia', '5': 'Zagueiro' };
+export const LINEUP_TAG: Record<string, string> = { G: 'GOL', '1': 'ATA', '2': 'PE', '3': 'PD', '4': 'MEI', '5': 'ZAG' };
+export const LINEUP_ORDER = ['G', '5', '4', '2', '3', '1'] as const;

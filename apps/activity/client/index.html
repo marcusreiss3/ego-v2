@@ -271,6 +271,43 @@
         .card { width: 88px; height: 124px; }
         .btn-ico { width: 20px; height: 20px; }
       }
+      /* eventos: aba do saguão, vestiário, relógio e AFK */
+      .sec.ev { border-top: 2px solid var(--team, var(--you)); }
+      .crest { display: inline-grid; place-items: center; min-width: 34px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .5px; color: #0b0f1c; background: var(--team, #3b6cff); box-shadow: 0 0 0 1px #0006 inset; }
+      .crest.big { min-width: 46px; height: 30px; font-size: 13px; border-radius: 8px; }
+      .ev-team { display: flex; align-items: center; gap: 10px; }
+      .ev-team div { display: grid; }
+      .ev-team small { color: var(--muted); display: flex; align-items: center; gap: 4px; }
+      .ev-next { display: grid; gap: 8px; padding: 10px 12px; border-radius: 12px; background: #141a2b; border: 1px solid var(--line); }
+      .ev-vs { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; flex-wrap: wrap; }
+      .ev-vs.big { font-size: 20px; }
+      .ev-vs .x { color: var(--muted); font-weight: 800; }
+      .ev-when { text-align: center; color: var(--muted); font-size: 12.5px; }
+      .ev-when b, .ev-count b { color: var(--text); font-variant-numeric: tabular-nums; }
+      .live { color: var(--ok) !important; }
+      .ev-lineup { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+      .ev-slot { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 9px; background: #161c2e; border: 1px solid var(--line); font-size: 12.5px; }
+      .ev-slot b { min-width: 30px; font-size: 11px; color: var(--team, var(--you)); }
+      .ev-slot select { flex: 1; min-width: 0; background: #0f1422; color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 4px; font: inherit; }
+      .ev-slot small { margin-left: auto; color: var(--muted); font-size: 10.5px; }
+      .ev-slot.here { border-color: var(--ok); }
+      .ev-slot.here small { color: var(--ok); }
+      .ev-slot.bot span { color: var(--muted); font-style: italic; }
+      .ev-members, .ev-results { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .ev-watch { display: grid; gap: 6px; }
+      .ev-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+      .ev-row small { margin-left: auto; color: var(--muted); }
+      .ev-champ { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: #2a2410; border: 1px solid #f5c54266; }
+      .evroom { width: min(640px, 100%); }
+      .ev-count { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 15px; flex-wrap: wrap; }
+      .ev-count small { width: 100%; text-align: center; color: var(--muted); font-size: 11px; }
+      .ev-gone { text-align: center; padding: 10px; border-radius: 10px; background: #2b1418; border: 1px solid #ff4d5e66; }
+      .ev-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .ev-cols > div { display: grid; gap: 5px; padding-top: 6px; border-top: 3px solid var(--team); }
+      #clock.live { color: var(--text); font-weight: 700; font-variant-numeric: tabular-nums; }
+      #afk { top: 92px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 10px; padding: 8px 12px; z-index: 7; pointer-events: auto; border-color: #f5c542; }
+      #afk.show { display: flex; }
+      #afk button { font-weight: 700; color: #111; background: #f5c542; border: 0; border-radius: 8px; padding: 7px 12px; cursor: pointer; }
     </style>
   </head>
   <body>
@@ -278,9 +315,9 @@
 
     <div id="top" class="hud">
       <div id="score" class="panel">
-        <span class="team"><span class="dot" style="background:var(--a)"></span>AZUL</span>
+        <span class="team" id="ta"><span class="dot" style="background:var(--a)"></span>AZUL</span>
         <span class="num" id="sa">0</span><span>–</span><span class="num" id="sb">0</span>
-        <span class="team">VERMELHO<span class="dot" style="background:var(--b)"></span></span>
+        <span class="team" id="tb">VERMELHO<span class="dot" style="background:var(--b)"></span></span>
       </div>
       <div id="clock"></div>
       <div id="turn" class="panel"><span id="turnText">…</span><div id="timer"><div></div></div></div>
@@ -295,6 +332,7 @@
     </div>
 
     <div id="banner" class="hud panel"></div>
+    <div id="afk" class="hud panel"><span>Você ficou ausente: a IA está jogando por você.</span><button id="afkBack">Voltar ao jogo</button></div>
     <div id="hint" class="hud panel"></div>
     <div id="plan" class="hud panel">
       <div class="steps" id="steps"></div>

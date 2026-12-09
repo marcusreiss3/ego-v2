@@ -11,6 +11,7 @@
   "dependencies": {
     "@ego/content": "workspace:*",
     "@ego/db": "workspace:*",
+    "@ego/rules": "workspace:*",
     "discord.js": "14.28.1",
     "sharp": "0.34.4"
   },

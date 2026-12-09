@@ -57,6 +57,7 @@ import {
 } from "./screens";
 import { FICHA_CFG, setupFicha } from "./ficha";
 import { isStaff } from "./staff";
+import { EVENT_COMMANDS, setupEvents } from "./events";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -243,6 +244,8 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
 const RP_ON = process.env.EGO_RP !== "0";
 const client = new Client({ intents: RP_ON ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [GatewayIntentBits.Guilds] });
 const ficha = setupFicha(repo, client);
+const events = setupEvents(repo, client);
+COMMANDS.push(...EVENT_COMMANDS);
 
 client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
@@ -254,6 +257,7 @@ client.once(Events.ClientReady, async (c) => {
   console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${DB_FILE} · fichas em #${FICHA_CFG.channel}`);
   startAnnouncements();
   startNotifications();
+  events.start();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
 });
 
@@ -362,6 +366,9 @@ async function onCommand(i: ChatInputCommandInteraction) {
       repo.progress.audit(i.user.id, "resetar", u.id, { manterGiros: !!i.options.getBoolean("manter_giros") });
       return doReset(i, u, !i.options.getBoolean("manter_giros"));
     }
+    case "evento":
+    case "eventoadm":
+      return events.onCommand(i);
     case "admin":
       if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
       return onAdmin(i);
@@ -528,6 +535,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   const [cmd, owner, action, ...args] = i.customId.split("|");
   if (cmd === "fc") return ficha.onComponent(i);
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
+  if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";
