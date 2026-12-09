@@ -54,6 +54,7 @@ import {
 } from "@ego/content";
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon, slotIcon } from "../icons";
 import { ATTR_COLOR, ATTR_GLYPH, glyph } from "./glyphs";
+import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
 
 type Char = {
   discordId: string;
@@ -116,9 +117,12 @@ const ATTR_ICON: Record<AttrKey, string> = { finalizacao: "acao-chute", passe: "
 const RVAR = (r: string) => `--rar: var(--${r})`;
 
 let S: State | null = null;
-type Tab = "perfil" | "tracos" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards";
+type Tab = "perfil" | "tracos" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards" | "guias";
 const initialHash = location.hash.slice(1) || "perfil";
-let tab: Tab = (initialHash === "missoes" ? "perfil" : initialHash) as Tab;
+let tab: Tab = (initialHash === "missoes" ? "perfil" : isGuideHash(initialHash) ? "guias" : initialHash) as Tab;
+if (tab === "guias") setGuideRoute(initialHash);
+/** Exercício "ver a árvore" do /tutorial já enviado nesta visita. */
+let tutorialArvoreSent = false;
 let profSub: "geral" | "missoes" = initialHash === "missoes" ? "missoes" : "geral";
 let flowOpen = false;
 /** Resultado de giro para revelar (traço ou Flow). */
@@ -157,7 +161,8 @@ function fatal(msg: string) {
 async function load() {
   try {
     const r = await fetch("/api/site/state", { cache: "no-store" });
-    if (r.status === 401) return loginScreen();
+    // os guias são públicos: sem login, abre direto neles
+    if (r.status === 401) return tab === "guias" ? anonGuides() : loginScreen();
     if (!r.ok) return fatal(`O servidor respondeu com erro (${r.status}).`);
     S = normalize((await r.json()) as State);
     render();
@@ -211,10 +216,21 @@ function loginScreen() {
       <h2 style="justify-content:center">Entrar no portal</h2>
       ${err ? `<p style="color:var(--bad)">O link expirou ou já foi usado. Peça outro.</p>` : ""}
       <p class="muted">No Discord, use o comando <code>/site</code> e clique em <b>Abrir o portal</b>. O link é pessoal e vale por 10 minutos.</p>
+      <p><a class="btn" href="#guias" style="text-decoration:none">${glyph("guia", "gl sm")}Ver os guias sem entrar</a></p>
       ${local ? `<form id="dev" class="row" style="justify-content:center"><input name="nome" placeholder="Nome de teste" style="background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;color:var(--text)"><button class="btn">Entrar (teste local)</button></form>` : ""}
     </div>`;
   const f = document.getElementById("dev") as HTMLFormElement | null;
   if (f) f.onsubmit = (e) => { e.preventDefault(); location.href = `/site/dev?nome=${encodeURIComponent(new FormData(f).get("nome") as string || "Dev")}`; };
+}
+
+/** Guias sem login: cabeçalho mínimo (logo, aba Guias e Entrar) e a central. */
+function anonGuides() {
+  S = null;
+  $("#logo").innerHTML = `${glyph("bola", "gl")}E<span>G</span>O`;
+  $("#nav").innerHTML = `<button class="on">${glyph("guia", "gl sm")}Guias</button>`;
+  $("#me").innerHTML = `<button class="ghost" data-anon="entrar">Entrar</button>`;
+  setBg("guias", 0);
+  $("#app").innerHTML = guidesTab();
 }
 
 // ---------- textos de regra ----------
@@ -268,6 +284,7 @@ const TABS: [Tab, string, string][] = [
   ["linhagens", "Linhagens", "linhagem"],
   ["mochila", "Mochila", "mochila"],
   ["shards", "Shards", "shard"],
+  ["guias", "Guias", "guia"],
 ];
 
 /** Foto: imagem da ficha; sem ela, o avatar do Discord (o servidor redireciona). Servidor antigo: tenta mesmo assim. */
@@ -284,6 +301,7 @@ const BG_SETS: Record<string, [string[], string[]]> = {
   linhagens: [["nagi", "kunigami", "gagamaru"], ["bachira", "aiku"]],
   mochila: [["chigiri", "barou", "rin"], ["isagi", "kunigami"]],
   shards: [["reo", "aiku", "bachira"], ["barou", "gagamaru"]],
+  guias: [["isagi", "nagi", "chigiri"], ["rin", "kunigami"]],
 };
 function setBg(t: string, lv: number) {
   if (bgTab === t) return;
@@ -311,6 +329,10 @@ function header(c: Char) {
 // ---------- telas ----------
 
 function render() {
+  if (S && !S.char && tab === "guias") {
+    $("#app").innerHTML = guidesTab();
+    return;
+  }
   if (!S?.char) {
     $("#app").innerHTML = `<div class="login card">${icon("check-in", "ico xl")}<p>Você ainda não tem ficha. Use <b>/ficha</b> no Discord.</p></div>`;
     return;
@@ -321,7 +343,12 @@ function render() {
   const stale = S.api === undefined
     ? `<div class="stale">${glyph("alvo", "gl sm")}<span>O servidor do portal está numa versão antiga (foto, Traços e Flow não aparecem). Pare e rode de novo <code>corepack pnpm dev</code>.</span></div>`
     : "";
-  const html = tab === "perfil" ? profile(c) : tab === "tracos" ? tracosTab(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
+  // exercício "Explore sua build" do /tutorial: abrir a Árvore aqui conta (uma vez por visita, sem recarregar a tela)
+  if (tab === "arvore" && !tutorialArvoreSent) {
+    tutorialArvoreSent = true;
+    void fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify({ type: "tutorialMark", check: "arvore" }) }).catch(() => {});
+  }
+  const html = tab === "guias" ? guidesTab() : tab === "perfil" ? profile(c) : tab === "tracos" ? tracosTab(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
   $("#app").innerHTML = stale + html + (reveal ? revealModal() : "");
   // foto quebrada (ficha sem imagem válida): cai para o desenho e não tenta de novo
   document.querySelectorAll<HTMLImageElement>("img[data-photo]").forEach((img) =>
@@ -1048,8 +1075,22 @@ document.addEventListener("click", (ev) => {
 
 addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
+  if (isGuideHash(h)) {
+    setGuideRoute(h);
+    tab = "guias";
+    if (S) render();
+    else anonGuides();
+    window.scrollTo({ top: 0 });
+    return;
+  }
+  if (!S) { if (tab === "guias") { tab = "perfil"; loginScreen(); } return; }
   if (h === "missoes") { if (tab !== "perfil" || profSub !== "missoes") { tab = "perfil"; profSub = "missoes"; render(); } return; }
   if (TABS.some(([k]) => k === h) && (h !== tab || (h === "perfil" && profSub !== "geral"))) { tab = h as Tab; profSub = "geral"; render(); }
+});
+
+bindGuides(toast);
+document.addEventListener("click", (ev) => {
+  if ((ev.target as HTMLElement).closest("[data-anon='entrar']")) { tab = "perfil"; window.history.replaceState(null, "", "#perfil"); loginScreen(); }
 });
 
 addEventListener("keydown", (e) => {

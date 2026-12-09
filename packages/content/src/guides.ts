@@ -1,0 +1,866 @@
+// Central de guias do site (aba Guias) e referência de comandos. Os números vêm das mesmas constantes que o
+// jogo usa: mudar uma regra aqui no pacote de conteúdo atualiza o guia junto. O bot usa os slugs para mandar o
+// jogador direto ao artigo (`guideUrl`).
+//
+// Texto: **negrito** e `código` (o site converte). Nada de HTML aqui.
+
+import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, STAMINA } from './rules';
+import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
+import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
+import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
+import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COST } from './traits';
+import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, SCENE_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
+import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
+import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
+import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
+import { techPointsAt } from './tree';
+import { OFFICIAL_MATCH_COINS } from './events';
+import { TUTORIAL_REWARD_DEFAULT } from './tutorial';
+import { ATTR_LABEL, type Rarity } from './types';
+
+// ---------- formato ----------
+
+/** Situação do sistema descrito: valendo, valendo em parte, ou ainda em definição. */
+export type GuideStatus = 'ativo' | 'parcial' | 'futuro';
+export const GUIDE_STATUS_LABEL: Record<GuideStatus, string> = { ativo: 'No jogo', parcial: 'Em parte', futuro: 'Em breve' };
+
+export type GuideBlock =
+  | { t: 'h'; text: string }
+  | { t: 'p'; text: string }
+  | { t: 'list'; items: string[] }
+  | { t: 'steps'; items: string[] }
+  | { t: 'table'; head: string[]; rows: string[][] }
+  | { t: 'tip'; text: string }
+  | { t: 'example'; title: string; text: string }
+  /** Tabela da referência de comandos (todos, ou só os nomes listados). */
+  | { t: 'commands'; names?: string[]; staff?: boolean };
+
+export type GuideCategoryId = 'inicio' | 'personagem' | 'progressao' | 'partidas' | 'habilidades' | 'economia' | 'comandos';
+
+export interface GuideCategory {
+  id: GuideCategoryId;
+  title: string;
+  /** Ícone do portal (glyphs.ts). */
+  glyph: string;
+  blurb: string;
+}
+
+export interface Guide {
+  slug: string;
+  cat: GuideCategoryId;
+  title: string;
+  /** O que o sistema faz, em uma frase. */
+  summary: string;
+  status: GuideStatus;
+  /** Onde acessar. */
+  where: string;
+  /** Requisitos para usar. */
+  reqs: string[];
+  /** Palavras extras para a busca (comandos, apelidos). */
+  tags: string[];
+  body: GuideBlock[];
+  related?: string[];
+}
+
+export const GUIDE_CATEGORIES: GuideCategory[] = [
+  { id: 'inicio', title: 'Primeiros passos', glyph: 'bola', blurb: 'Criação e aprovação da ficha, comandos e tutorial.' },
+  { id: 'personagem', title: 'Personagem', glyph: 'linhagem', blurb: 'Atributos, linhagens, raridades, giros, traços e árvore.' },
+  { id: 'progressao', title: 'Progressão', glyph: 'nivel', blurb: 'XP, níveis, RP, treino, missões, maestria e recompensas.' },
+  { id: 'partidas', title: 'Partidas', glyph: 'alvo', blurb: 'Activity, controles, ações com e sem bola, goleiro e eventos.' },
+  { id: 'habilidades', title: 'Habilidades e Flow', glyph: 'flow', blurb: 'Técnicas, Fluxo, Despertar e Flow.' },
+  { id: 'economia', title: 'Inventário e economia', glyph: 'mochila', blurb: 'Mochila, equipamentos, moedas, Ego Shards e cosméticos.' },
+  { id: 'comandos', title: 'Referência de comandos', glyph: 'montagem', blurb: 'Cada comando, o que faz e o que precisa.' },
+];
+
+// ---------- comandos ----------
+
+export interface CommandRef {
+  name: string;
+  what: string;
+  reqs: string;
+  /** Guia com mais detalhes. */
+  guide: string;
+  staff?: boolean;
+}
+
+export const COMMAND_REFERENCE: CommandRef[] = [
+  { name: '/ficha', what: 'Cria sua ficha num chat privado, passo a passo, e envia para a análise. Com ficha aprovada, mostra o perfil.', reqs: 'Só no canal de fichas.', guide: 'criar-ficha' },
+  { name: '/tutorial', what: 'Tutorial interativo com exercícios e a recompensa inicial.', reqs: 'Ficha aprovada.', guide: 'tutorial' },
+  { name: '/guias', what: 'Link para um artigo desta central.', reqs: 'Nenhum.', guide: 'primeiros-passos' },
+  { name: '/perfil [usuario]', what: 'Cartão do jogador: nível, XP, atributos, linhagens, traço, Flow, equipamento e partidas.', reqs: 'Ficha aprovada (a sua ou a de quem você escolher).', guide: 'atributos' },
+  { name: '/atributos', what: 'Distribui pontos de atributo, liga o automático ou redistribui.', reqs: 'Ficha aprovada.', guide: 'atributos' },
+  { name: '/giro', what: `Gira uma linhagem nova (${SPIN_COST} moedas, 10× por ${n(SPIN10_COST)}).`, reqs: 'Ficha aprovada e moedas.', guide: 'giros' },
+  { name: '/linhagens', what: 'Sua coleção e os espaços de linhagem (principal e secundárias).', reqs: 'Ficha aprovada. 2ª linhagem no nível 10, 3ª no 30.', guide: 'linhagens' },
+  { name: '/mochila', what: 'Equipar, aprimorar, reforjar e desmontar equipamentos.', reqs: 'Ficha aprovada.', guide: 'mochila' },
+  { name: '/missoes', what: 'Missões diárias e semanais, com o check-in do dia.', reqs: 'Ficha aprovada.', guide: 'missoes' },
+  { name: '/treino', what: 'Treinamento especializado: escolhe o atributo em foco e mostra o ciclo.', reqs: 'Ficha aprovada.', guide: 'treino' },
+  { name: '/build', what: 'Salva e troca a configuração da build.', reqs: 'Ficha aprovada. 2º espaço no nível 40.', guide: 'builds' },
+  { name: '/ranking [tipo]', what: 'Ranking do servidor por nível, vitórias ou gols.', reqs: 'Nenhum.', guide: 'xp-e-niveis' },
+  { name: '/jogar', what: 'Abre a Activity (partidas, treinos focados e eventos).', reqs: 'Ficha aprovada para entrar em campo.', guide: 'activity' },
+  { name: '/site', what: 'Link pessoal do portal (árvore, montagem, traços, mochila). Vale 10 minutos e uma vez.', reqs: 'Ficha aprovada.', guide: 'arvore' },
+  { name: '/evento', what: 'Jogos Regionais: inscrição, próxima partida, escalação, tabela e agenda.', reqs: 'Ficha aprovada e um evento aberto.', guide: 'eventos' },
+  { name: '/admin', what: 'Ferramentas da staff: dar itens e XP, canais de RP, consultas, missões, tutorial, modo teste.', reqs: 'Staff.', guide: 'comandos', staff: true },
+  { name: '/eventoadm', what: 'Cria, avança, simula e cancela os Jogos Regionais.', reqs: 'Staff.', guide: 'eventos', staff: true },
+  { name: '/resetar', what: 'Apaga a ficha de um jogador para recomeçar (testes).', reqs: 'Staff.', guide: 'comandos', staff: true },
+];
+
+// ---------- ajudas ----------
+
+function n(x: number): string {
+  return x.toLocaleString('pt-BR');
+}
+const pct = (x: number) => `${n(Math.round(x * 1000) / 10)}%`;
+const RAR: Record<Rarity, string> = { comum: 'Comum', rara: 'Rara', epica: 'Épica', lendaria: 'Lendária', mitica: 'Mítica' };
+const RARITIES: Rarity[] = ['comum', 'rara', 'epica', 'lendaria', 'mitica'];
+const weights = (w: Record<Rarity, number>) => {
+  const total = RARITIES.reduce((a, r) => a + w[r], 0);
+  return RARITIES.map((r) => `${RAR[r]} ${pct(w[r] / total)}`).join(' · ');
+};
+const reward = (m: { xp: number; coins: number }) => `${m.xp} XP · ${m.coins} moedas`;
+const tut = TUTORIAL_REWARD_DEFAULT;
+const fieldMove = MOVE_BY_SPEED.slice()
+  .reverse()
+  .map(([min, cells], i, all) => `Velocidade ${min}${i < all.length - 1 ? `–${all[i + 1][0] - 1}` : '+'}: **${cells} casas**`);
+
+// ---------- artigos ----------
+
+export const GUIDES: Guide[] = [
+  // ===== Primeiros passos =====
+  {
+    slug: 'primeiros-passos',
+    cat: 'inicio',
+    title: 'Comece por aqui',
+    summary: 'O caminho do jogador novo: ficha, aprovação, tutorial e primeira partida.',
+    status: 'ativo',
+    where: 'Discord (canal de fichas, comandos) · Activity · este portal',
+    reqs: ['Estar no servidor do EGO Project.'],
+    tags: ['começar', 'novo', 'iniciante', 'boas-vindas'],
+    body: [
+      { t: 'steps', items: [
+        'No **canal de fichas**, use `/ficha`. O bot abre um chat privado e guia você por nome, idade, sexo, linhagem, traço e aparência.',
+        'Envie a ficha para a análise. A staff aprova ou recusa com o motivo; o resultado chega por mensagem direta.',
+        'Com a ficha aprovada, use `/tutorial`. São 5 etapas curtas, com exercícios conferidos pelo próprio sistema.',
+        'Abra a Activity com `/jogar` e faça um treino focado ou uma partida contra bots.',
+        'Use `/site` para abrir o portal: árvore de habilidades, montagem, traços e mochila.',
+      ] },
+      { t: 'tip', text: `O tutorial dá uma recompensa inicial uma única vez por conta (hoje: ${tut.xp} XP e ${tut.coins} moedas — o suficiente para o primeiro \`/giro\`).` },
+      { t: 'h', text: 'Onde está cada coisa' },
+      { t: 'table', head: ['Quero…', 'Onde'], rows: [
+        ['Criar ou ver minha ficha', '`/ficha` · `/perfil`'],
+        ['Jogar partidas e treinos', 'Activity (`/jogar`)'],
+        ['Distribuir atributos', '`/atributos` ou portal → Perfil'],
+        ['Comprar técnicas', 'Portal → Árvore'],
+        ['Escolher as técnicas da partida', 'Portal → Montagem'],
+        ['Ver missões', '`/missoes` ou portal → Perfil → Missões'],
+        ['Equipamentos', '`/mochila` ou portal → Mochila'],
+      ] },
+    ],
+    related: ['criar-ficha', 'tutorial', 'comandos'],
+  },
+  {
+    slug: 'criar-ficha',
+    cat: 'inicio',
+    title: 'Criação e aprovação da ficha',
+    summary: 'Como funciona o /ficha, o que cada etapa pede e o que acontece na análise.',
+    status: 'ativo',
+    where: 'Discord → canal de fichas → `/ficha` (abre um chat privado só seu)',
+    reqs: ['Usar no canal de fichas.', 'Uma ficha em análise por vez.'],
+    tags: ['/ficha', 'ficha', 'aprovação', 'análise', 'recusada', 'aparência'],
+    body: [
+      { t: 'h', text: 'Etapas' },
+      { t: 'table', head: ['Etapa', 'O que pede'], rows: [
+        ['Nome', 'De 2 a 30 caracteres, sem nome de linhagem (Isagi, Nagi, Bachira…).'],
+        ['Idade', 'De 12 a 16 anos.'],
+        ['Sexo', 'Masculino ou feminino.'],
+        ['Linhagem', '**3 giros iniciais**, com as mesmas chances do `/giro`. Você escolhe girar como linha ou goleiro e segue com o resultado que quiser.'],
+        ['Traço', '**1 giro**. Na Mítica você escolhe 1 entre 3 Traços Míticos.'],
+        ['Aparência', 'Imagem (PNG, JPG, WEBP ou GIF, até 8 MB) + personagem e obra. Cada personagem só pode estar em uma ficha.'],
+        ['Revisão', 'Prévia completa; dá para voltar e corrigir qualquer etapa antes de enviar.'],
+      ] },
+      { t: 'p', text: 'O progresso fica salvo a cada passo. Se sair, use `/ficha` de novo no canal de fichas para continuar de onde parou.' },
+      { t: 'tip', text: 'Giros usados (de linhagem e de traço) não voltam, nem cancelando a ficha.' },
+      { t: 'h', text: 'Análise' },
+      { t: 'list', items: [
+        '**Aprovada:** sua ficha de jogo é criada, você recebe uma DM e a ficha final aparece no canal de fichas aprovadas. Próximo passo: `/tutorial`.',
+        '**Recusada:** a DM traz o motivo. Seus dados ficam guardados; use `/ficha` para ajustar e reenviar.',
+        'Enquanto está em análise, a aparência fica reservada para você.',
+      ] },
+    ],
+    related: ['primeiros-passos', 'linhagens', 'tracos'],
+  },
+  {
+    slug: 'tutorial',
+    cat: 'inicio',
+    title: 'Tutorial (/tutorial)',
+    summary: 'Cinco etapas curtas com exercícios conferidos pelo sistema e uma recompensa inicial.',
+    status: 'ativo',
+    where: 'Discord → `/tutorial` (painel só seu)',
+    reqs: ['Ficha aprovada.'],
+    tags: ['/tutorial', 'recompensa', 'inicial', 'resgate'],
+    body: [
+      { t: 'table', head: ['Etapa', 'Exercício'], rows: [
+        ['1. Conheça sua ficha', 'Abrir o seu perfil.'],
+        ['2. Aprenda a evoluir', 'Abrir as suas missões.'],
+        ['3. Entre em campo', 'Terminar um treino focado ou uma partida contra bots na Activity.'],
+        ['4. Explore sua build', 'Ver as técnicas que você pode desbloquear (no painel ou na aba Árvore do portal).'],
+        ['5. Conclua o tutorial', 'Resgatar a recompensa.'],
+      ] },
+      { t: 'p', text: 'Nada depende de partida pública ou de outro jogador. Você pode sair e voltar: o tutorial abre na etapa onde parou, e dá para navegar entre as etapas livremente.' },
+      { t: 'p', text: `A recompensa (hoje: **${tut.xp} XP** e **${tut.coins} moedas**) só libera com os 4 exercícios feitos e é paga **uma vez por conta** — refazer a ficha ou clicar de novo não paga outra vez.` },
+      { t: 'tip', text: 'Se você já tinha jogado na Activity antes de abrir o tutorial, a etapa 3 já aparece concluída.' },
+    ],
+    related: ['primeiros-passos', 'recompensas'],
+  },
+
+  // ===== Personagem =====
+  {
+    slug: 'atributos',
+    cat: 'personagem',
+    title: 'Atributos',
+    summary: 'Os sete números da ficha, de onde vêm os pontos e quais são os tetos.',
+    status: 'ativo',
+    where: '`/perfil` (ver) · `/atributos` ou portal → Perfil (distribuir)',
+    reqs: ['Ficha aprovada.'],
+    tags: ['/atributos', '/perfil', 'teto', 'pontos', 'redistribuir', ...Object.values(ATTR_LABEL)],
+    body: [
+      { t: 'table', head: ['Atributo', 'Usado em'], rows: [
+        [ATTR_LABEL.finalizacao, 'Chutes e cabeçadas.'],
+        [ATTR_LABEL.passe, 'Passes e cruzamentos.'],
+        [ATTR_LABEL.drible, 'Dribles (e contra desarmes).'],
+        [ATTR_LABEL.velocidade, 'Casas de movimento por turno.'],
+        [ATTR_LABEL.defesa, 'Desarmes, interceptações e bloqueios.'],
+        [ATTR_LABEL.fisico, 'Disputas de corpo, proteção, fôlego máximo e recuperação.'],
+        [ATTR_LABEL.reflexo, 'Defesas do goleiro.'],
+      ] },
+      { t: 'h', text: 'Pontos e tetos' },
+      { t: 'list', items: [
+        'Todo atributo começa em **3**.',
+        'Você ganha **1 ponto por nível** e **+1 a cada 5 níveis**, mais os pontos extras da raridade da linhagem principal (liberados aos poucos até o nível 50).',
+        'Cada linhagem tem um **teto** por atributo. Cada linhagem secundária soma +1 no teto da especialidade dela.',
+        'O **automático** (ligado por padrão) põe os pontos nos tetos mais altos da linhagem principal. Distribuir na mão desliga.',
+        'Redistribuir é grátis até o nível 10; depois custa 50 × nível em moedas. Trocar de linhagem devolve os pontos de graça.',
+        'Valor final = mínimo entre o teto e 3 + pontos treinados + pontos distribuídos. O que passar do teto fica guardado.',
+      ] },
+      { t: 'example', title: 'Exemplo', text: 'No nível 10 você tem 9 + 2 = 11 pontos (mais os da raridade). Com teto 12 em Finalização, colocar 9 ali deixa o atributo em 12; o próximo ponto fica guardado até o teto subir.' },
+    ],
+    related: ['linhagens', 'treino', 'raridades'],
+  },
+  {
+    slug: 'linhagens',
+    cat: 'personagem',
+    title: 'Linhagens',
+    summary: 'O estilo de jogo da ficha: tetos de atributo, passivas, técnicas e Despertar.',
+    status: 'ativo',
+    where: '`/linhagens` (coleção e espaços) · portal → Linhagens e Árvore',
+    reqs: ['Ficha aprovada.', '2ª linhagem no nível 10, 3ª no nível 30.'],
+    tags: ['/linhagens', 'principal', 'secundária', 'passiva', 'ressonância'],
+    body: [
+      { t: 'p', text: 'Cada linhagem define os **tetos de atributo**, as **passivas**, as **técnicas** da árvore e, nas lendárias e míticas, um **Despertar**. São 21 no jogo: 18 de linha e 3 de goleiro.' },
+      { t: 'list', items: [
+        'A **principal** define os tetos e o perfil de dado. Linha precisa de principal de linha; goleiro, de goleiro.',
+        'As **secundárias** somam +1 no teto da especialidade delas e liberam a árvore delas.',
+        'Trocar a principal devolve os pontos de atributo de graça. Pontos treinados e maestria ficam.',
+        `Linhagem repetida no giro vira **Ressonância** (até ${MAX_RESONANCE}). Por enquanto ela só fica guardada.`,
+      ] },
+      { t: 'tip', text: 'Goleiro com linhagem secundária de linha (ou o contrário) só aproveita as passivas de passe e físico dela.' },
+    ],
+    related: ['raridades', 'giros', 'arvore'],
+  },
+  {
+    slug: 'raridades',
+    cat: 'personagem',
+    title: 'Raridades',
+    summary: 'O que muda de Comum a Mítica em linhagens, traços, Flows e equipamentos.',
+    status: 'ativo',
+    where: 'Em todo lugar: cor e ícone da raridade',
+    reqs: [],
+    tags: ['comum', 'rara', 'épica', 'lendária', 'mítica', 'crítico', 'dado'],
+    body: [
+      { t: 'table', head: ['Linhagem', 'Pontos extras até o nível 50', 'Dado'], rows: RARITIES.map((r) => [
+        RAR[r],
+        `+${RARITY_EXTRA_POINTS[r]}`,
+        `Crítico em ${DICE_BY_RARITY[r].critMin}${DICE_BY_RARITY[r].critMin < 20 ? '–20' : ''}${DICE_BY_RARITY[r].noFumble ? ' · sem falha crítica' : ''}`,
+      ]) },
+      { t: 'list', items: [
+        'Raridades mais altas têm tetos maiores, árvores maiores e Despertar (lendária e mítica). Goleiro não tem linhagem mítica.',
+        'Equipamentos vão de Comum a Lendária (mítico só existe como material).',
+        'Traços e Flows mais raros têm condições mais difíceis ou efeitos diferentes — não são só número maior.',
+      ] },
+      { t: 'tip', text: `Toda checagem fica entre ${pct(ROLL.minChance)} e ${pct(ROLL.maxChance)}. Bônus somados têm teto de +${MOD_CAPS.total.max}.` },
+    ],
+    related: ['giros', 'linhagens'],
+  },
+  {
+    slug: 'giros',
+    cat: 'personagem',
+    title: 'Giros (linhagem, traço e Flow)',
+    summary: 'Preços, chances e garantias de cada giro.',
+    status: 'ativo',
+    where: '`/giro` (linhagem) · portal → Traços & Flow (traço e Flow)',
+    reqs: ['Ficha aprovada.', `Flow: nível ${FLOW_UNLOCK_LEVEL}.`],
+    tags: ['/giro', 'gacha', 'garantia', 'pity', 'chances'],
+    body: [
+      { t: 'table', head: ['Giro', 'Preço', 'Chances'], rows: [
+        ['Linhagem', `${SPIN_COST} moedas · 10× por ${n(SPIN10_COST)}`, weights(GACHA_ODDS)],
+        ['Traço (espaço extra)', `${TRAIT_SLOT_COST} Ego Shards (já com o giro)`, weights(TRAIT_ODDS)],
+        ['Flow', `${FLOW_ROLL_COST} Ego Shards · 10× por ${n(FLOW_ROLL10_COST)}`, weights(FLOW_ODDS)],
+      ] },
+      { t: 'h', text: 'Garantias do giro de linhagem' },
+      { t: 'list', items: [
+        `Lendária ou melhor garantida no **${PITY.lendaria}º giro** sem uma.`,
+        `Mítica: a chance sobe +${pct(PITY.miticaSoftStep)} por giro a partir do ${PITY.miticaSoftFrom}º e é certa no **${PITY.mitica}º**.`,
+        'Os 3 giros da criação da ficha contam para a garantia.',
+      ] },
+      { t: 'list', items: [
+        `Flow repetido devolve **${FLOW_DUPLICATE_REFUND} Ego Shards**.`,
+        'Traço Mítico: você escolhe 1 entre 3.',
+      ] },
+    ],
+    related: ['raridades', 'tracos', 'flow', 'ego-shards'],
+  },
+  {
+    slug: 'tracos',
+    cat: 'personagem',
+    title: 'Traços',
+    summary: 'Característica nata do personagem, com efeito em campo.',
+    status: 'ativo',
+    where: 'Criação da ficha (1º traço) · portal → Traços & Flow · `/perfil` → Traços',
+    reqs: ['Ficha aprovada.'],
+    tags: ['traço', 'traços', 'espaço de traço', 'mítico'],
+    body: [
+      { t: 'list', items: [
+        'Todo personagem começa com **1 traço**, sorteado na criação da ficha.',
+        `Espaços extras custam **${TRAIT_SLOT_COST} Ego Shards** cada e já vêm com um giro; máximo de **${MAX_TRAIT_SLOTS}** espaços.`,
+        `O bônus de rolagem de todos os traços somados é de no máximo **+${TRAIT_BONUS_CAP}** e não briga com as passivas da linhagem.`,
+        'Alguns traços mexem no fôlego: máximo, recuperação ou custo da corrida.',
+        'Fichas antigas aprovadas sem traço podem girar o primeiro de graça no portal.',
+      ] },
+    ],
+    related: ['giros', 'folego'],
+  },
+  {
+    slug: 'arvore',
+    cat: 'personagem',
+    title: 'Árvore de habilidades',
+    summary: 'Onde você compra técnicas, evoluções, talentos e o Despertar com pontos de técnica.',
+    status: 'ativo',
+    where: 'Portal (`/site`) → Árvore · requisitos também no `/tutorial`, etapa 4',
+    reqs: ['Ficha aprovada.', `Despertar: nível ${AWAKENING_LEVEL}.`],
+    tags: ['árvore', 'técnica', 'evolução', 'talento', 'despertar', 'pontos de técnica', '/site'],
+    body: [
+      { t: 'p', text: `Você tem **nível + 2** pontos de técnica (máximo ${techPointsAt(MAX_LEVEL)}). A árvore tem uma coluna por técnica da linhagem, com as evoluções embaixo, mais talentos e o Despertar.` },
+      { t: 'table', head: ['Nó', 'Custo', 'Requisito'], rows: [
+        ['Técnica', '3', 'Linhagem equipada (principal ou secundária).'],
+        ['Evolução', '2', 'A técnica (ou a evolução anterior) comprada.'],
+        ['Talento', '1', 'Linhagem equipada. Dá teto +1, fôlego por turno ou recarga −1.'],
+        ['Despertar', '5', `Nível ${AWAKENING_LEVEL} e linhagem lendária ou mítica.`],
+      ] },
+      { t: 'list', items: [
+        'Cada nó mostra se está **comprado**, **disponível** ou **trancado**, com o motivo.',
+        'A **compra automática** (ligada por padrão) gasta os pontos sozinha; comprar na mão desliga.',
+        'Refazer a árvore é grátis até o nível 10; depois custa 40 × nível em moedas.',
+      ] },
+      { t: 'example', title: 'Exemplo', text: 'No nível 1 você tem 3 pontos: dá para comprar a primeira técnica. No nível 5 (7 pontos) cabem uma segunda técnica e uma evolução.' },
+    ],
+    related: ['tecnicas', 'builds', 'linhagens'],
+  },
+
+  // ===== Progressão =====
+  {
+    slug: 'xp-e-niveis',
+    cat: 'progressao',
+    title: 'XP e níveis',
+    summary: 'De onde vem o XP de personagem, a curva de níveis e o que cada nível libera.',
+    status: 'ativo',
+    where: '`/perfil` · portal → Perfil',
+    reqs: ['Ficha aprovada.'],
+    tags: ['xp', 'nível', 'level', 'prestígio', 'desbloqueio'],
+    body: [
+      { t: 'p', text: '**XP de personagem** vem de RP nos canais configurados, das missões e de eventos ou staff. Partidas e treinos da Activity dão XP de **maestria** da linhagem, não de personagem.' },
+      { t: 'p', text: `Cada nível pede **400 + 80 × (nível − 1)** XP. O nível máximo é ${MAX_LEVEL} (${n(XP_CAP)} XP acumulados); o que passar disso vira **prestígio**, sem bônus de jogo.` },
+      { t: 'table', head: ['Nível', 'XP para o próximo', 'XP acumulado'], rows: [1, 2, 5, 10, 20, 30, 49].map((lv) => [String(lv), n(xpToNext(lv)), n(xpForLevel(lv))]) },
+      { t: 'h', text: 'Desbloqueios' },
+      { t: 'table', head: ['Nível', 'Libera'], rows: LEVEL_UNLOCKS.map((u) => [String(u.level), u.label]) },
+    ],
+    related: ['rp-automatico', 'missoes', 'maestria'],
+  },
+  {
+    slug: 'rp-automatico',
+    cat: 'progressao',
+    title: 'XP de RP',
+    summary: 'Como as mensagens de roleplay viram XP de personagem.',
+    status: 'ativo',
+    where: 'Canais de RP marcados pela staff (canal, thread ou categoria)',
+    reqs: ['Ficha aprovada.', 'Escrever nos canais de RP.'],
+    tags: ['rp', 'roleplay', 'cena', 'mensagem', 'bloco'],
+    body: [
+      { t: 'list', items: [
+        `Mensagem válida: pelo menos **${RP_CONFIG.minChars} caracteres** de texto e **${RP_CONFIG.minDistinctWords} palavras diferentes**, sem comando, sem repetir mensagens recentes e com ${RP_CONFIG.minIntervalMs / 1000} s desde a última válida.`,
+        `A cada bloco de 10 minutos com pelo menos ${RP_CONFIG.blockMinMessages} mensagens válidas e ${RP_CONFIG.blockMinChars} caracteres, você ganha **${RP_CONFIG.blockXp} XP**.`,
+        `Máximo de ${RP_CONFIG.maxBlocksPerDay} blocos por dia (**${RP_CONFIG.maxBlocksPerDay * RP_CONFIG.blockXp} XP**).`,
+        `**Cena:** mensagens válidas no mesmo canal sem pausa de mais de 30 minutos, com ${SCENE_CONFIG.minParticipants}+ participantes e ${SCENE_CONFIG.minMessages}+ mensagens suas respondendo a outra pessoa. Conta para as missões de Narrativa.`,
+      ] },
+      { t: 'tip', text: 'Bots e webhooks (Tupperbox etc.) não contam. O texto das mensagens não é guardado.' },
+    ],
+    related: ['missoes', 'xp-e-niveis'],
+  },
+  {
+    slug: 'treino',
+    cat: 'progressao',
+    title: 'Treino',
+    summary: 'Treino focado na Activity e treinamento especializado (+1 permanente num atributo).',
+    status: 'ativo',
+    where: 'Activity → Treinos · `/treino` (especializado)',
+    reqs: ['Ficha aprovada.', 'Treinos de nível 2 e 3 dependem da área.'],
+    tags: ['/treino', 'treino focado', 'especializado', 'ciclo', 'sessão'],
+    body: [
+      { t: 'h', text: 'Treino focado (Activity)' },
+      { t: 'p', text: `Solo, ${DRILL_ATTEMPTS} tentativas, cada uma com 3 opções (segura, média e ousada). Rende moedas, material de equipamento e XP de maestria.` },
+      { t: 'table', head: ['Treino', 'Atributo', 'Material'], rows: DRILLS.map((id) => {
+        const d = DRILL_DEFS[id];
+        return [`${d.name}${d.keeperOnly ? ' (goleiro)' : ''}`, ATTR_LABEL[d.attr], MATERIAL_LABEL[d.material]];
+      }) },
+      { t: 'h', text: 'Treinamento especializado (/treino)' },
+      { t: 'list', items: [
+        'Escolha 1 atributo em foco. O ciclo pede **' + TRAINING_CYCLE.sessions + ' sessões em dias diferentes** e dura pelo menos **' + TRAINING_CYCLE.minDays + ' dias**; no fim, +1 permanente nesse atributo.',
+        'Sessão válida: um treino focado do atributo em foco na Activity, ou uma sessão narrada (3 mensagens válidas) num canal de treino.',
+        'Limite total de pontos treinados: nível ÷ 5 (arredondado para baixo). Trocar o foco abandona o ciclo.',
+        'Goleiro treina Reflexo no lugar de Finalização.',
+      ] },
+    ],
+    related: ['activity', 'atributos', 'maestria'],
+  },
+  {
+    slug: 'missoes',
+    cat: 'progressao',
+    title: 'Missões e check-in',
+    summary: 'Objetivos diários e semanais que pagam XP de personagem, moedas e materiais.',
+    status: 'ativo',
+    where: '`/missoes` · portal → Perfil → Missões',
+    reqs: ['Ficha aprovada.'],
+    tags: ['/missoes', 'diária', 'semanal', 'check-in', 'bônus'],
+    body: [
+      { t: 'table', head: ['Período', 'Missão', 'Recompensa'], rows: [
+        ['Diária', `${DAILY_NARRATIVE.name}: ${DAILY_NARRATIVE.desc}`, reward(DAILY_NARRATIVE)],
+        ['Diária', `${DAILY_TRAINING.name}: ${DAILY_TRAINING.desc}`, reward(DAILY_TRAINING)],
+        ['Diária', 'Campo: um objetivo de partida sorteado para você (jogar, vencer, gols, passes…).', '50 XP · 60–100 moedas'],
+        ['Diária', `${DAILY_BONUS.name}: ${DAILY_BONUS.desc}`, reward(DAILY_BONUS)],
+        ['Semanal', `${WEEKLY_NARRATIVE.name}: ${WEEKLY_NARRATIVE.desc}`, reward(WEEKLY_NARRATIVE)],
+        ['Semanal', 'Campo: objetivo semanal de partida ou treino.', '150 XP · 300–400 moedas'],
+        ['Semanal', `${WEEKLY_COMPETITIVE.name}: ${WEEKLY_COMPETITIVE.desc}`, reward(WEEKLY_COMPETITIVE)],
+        ['Semanal', `${WEEKLY_BONUS.name}: ${WEEKLY_BONUS.desc}`, reward(WEEKLY_BONUS)],
+      ] },
+      { t: 'list', items: [
+        'Missões **concluem e pagam sozinhas** — não tem botão de resgate. Você recebe um aviso por DM.',
+        'As diárias reiniciam à meia-noite e as semanais no domingo 00:00 (horário de Brasília).',
+        'Partida oficial de evento não conta para Campo; conta para a Competitiva.',
+        `**Check-in:** botão no \`/missoes\`, uma vez por dia: ${CHECKIN_REWARD.coins} moedas e ${CHECKIN_REWARD.materials.fragmento} fragmentos.`,
+      ] },
+    ],
+    related: ['recompensas', 'rp-automatico'],
+  },
+  {
+    slug: 'maestria',
+    cat: 'progressao',
+    title: 'Maestria de linhagem',
+    summary: 'O XP das partidas e treinos da Activity, guardado por linhagem.',
+    status: 'parcial',
+    where: 'Activity (tela final e saguão) · portal → Perfil',
+    reqs: ['Ficha aprovada.'],
+    tags: ['maestria', 'farm', 'limite diário'],
+    body: [
+      { t: 'p', text: `Partidas e treinos dão XP para a linhagem **principal no início da atividade**. Níveis de 1 a ${MASTERY_MAX} (${n(masteryForLevel(MASTERY_MAX))} XP no ${MASTERY_MAX}).` },
+      { t: 'list', items: [
+        `Atividades 1–${MASTERY_FARM.fullActivities} do dia: XP integral · ${MASTERY_FARM.fullActivities + 1}–${MASTERY_FARM.reducedUntil}: metade · depois: nada.`,
+        `Treinos do ${MASTERY_FARM.fullDrills + 1}º em diante no dia rendem 25%.`,
+        `Teto de ${n(MASTERY_FARM.dailyCap)} XP de maestria por dia (no máximo ${MASTERY_FARM.drillDailyCap} vindos de treinos).`,
+      ] },
+      { t: 'tip', text: 'Os marcos de maestria (molduras, variantes, evoluções) já ficam registrados, mas ainda não têm efeito em jogo.' },
+    ],
+    related: ['treino', 'activity'],
+  },
+  {
+    slug: 'builds',
+    cat: 'progressao',
+    title: 'Builds',
+    summary: 'Salvar e trocar a configuração da ficha.',
+    status: 'ativo',
+    where: '`/build`',
+    reqs: ['Ficha aprovada.', '2º espaço no nível 40.'],
+    tags: ['/build', 'trocar build'],
+    body: [
+      { t: 'list', items: [
+        'Salvar guarda a configuração atual no espaço escolhido.',
+        'Trocar de build: 1 vez por dia. Bloqueado durante partida e quando a staff liga a trava de evento competitivo.',
+      ] },
+    ],
+    related: ['arvore', 'atributos'],
+  },
+  {
+    slug: 'recompensas',
+    cat: 'progressao',
+    title: 'Resgate de recompensas',
+    summary: 'O que paga sozinho, o que precisa de clique e onde ver o que entrou.',
+    status: 'ativo',
+    where: '`/missoes` · `/tutorial` · Activity (tela final) · portal → Shards (movimentações)',
+    reqs: ['Ficha aprovada.'],
+    tags: ['resgatar', 'resgate', 'recompensa', 'prêmio'],
+    body: [
+      { t: 'table', head: ['Recompensa', 'Como recebe'], rows: [
+        ['Missões', 'Automático ao concluir (aviso por DM).'],
+        ['Check-in diário', 'Botão no `/missoes`.'],
+        ['Tutorial', 'Botão na última etapa do `/tutorial`, uma vez por conta.'],
+        ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
+        ['XP de RP', 'Automático a cada bloco válido.'],
+        ['Eventos', 'Automático no fim do evento (colocação e prêmios individuais).'],
+      ] },
+      { t: 'tip', text: 'Toda moeda e todo XP passam por um registro com chave única: o mesmo pagamento nunca acontece duas vezes.' },
+    ],
+    related: ['missoes', 'tutorial', 'moedas'],
+  },
+
+  // ===== Partidas =====
+  {
+    slug: 'activity',
+    cat: 'partidas',
+    title: 'Acesso à Activity',
+    summary: 'Como abrir o jogo e o que tem no saguão.',
+    status: 'ativo',
+    where: '`/jogar` · lançador de Activities do Discord',
+    reqs: ['Ficha aprovada (sem ela a entrada em campo é recusada).'],
+    tags: ['/jogar', 'activity', 'saguão', 'dificuldade', 'modo', 'área'],
+    body: [
+      { t: 'p', text: 'A Activity abre direto no chat, sem precisar de call. No **saguão** você vê seu resumo e escolhe:' },
+      { t: 'list', items: [
+        '**Partida contra bots** — modo (3×3, 4×4, 5×5 ou 5+G) e dificuldade. Você e quem estiver na sala jogam juntos no time azul.',
+        '**Entre jogadores** — humanos em times opostos; rende moedas.',
+        '**Treinos** — treinos focados, solo.',
+        '**Eventos** — sua escola, próxima partida oficial, escalação e partidas ao vivo.',
+      ] },
+      { t: 'table', head: ['Dificuldade', 'Moedas', 'Libera na área'], rows: (Object.keys(DIFFICULTY_REWARDS) as (keyof typeof DIFFICULTY_REWARDS)[]).map((d) => [
+        { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil', infernal: 'Infernal' }[d],
+        String(DIFFICULTY_REWARDS[d].coins),
+        AREA_LABEL[{ facil: 'regional', normal: 'regional', dificil: 'bluelock', infernal: 'liganeo' }[d] as (typeof AREAS)[number]],
+      ]) },
+      { t: 'tip', text: `As ${FOCUS_MATCHES_PER_DAY} primeiras partidas do dia contra bots têm drop em dobro. Para praticar sem pressa, comece por um treino focado ou uma partida no Fácil.` },
+    ],
+    related: ['controles', 'acoes', 'treino'],
+  },
+  {
+    slug: 'controles',
+    cat: 'partidas',
+    title: 'Controles e turno',
+    summary: 'Como montar o seu turno na Activity.',
+    status: 'ativo',
+    where: 'Activity → em campo',
+    reqs: ['Estar numa partida.'],
+    tags: ['turno', 'controles', 'mover', 'confirmar', 'afk'],
+    body: [
+      { t: 'p', text: 'Um jogador age por vez; os times alternam. No seu turno, monte a jogada em passos:' },
+      { t: 'steps', items: [
+        '**Mover** (opcional): clique numa casa ao alcance. Ligue a **Corrida** para +2 casas.',
+        '**Técnica de apoio** (opcional, 1 por turno).',
+        '**Ação**: uma ação básica ou uma técnica de ação. A tela mostra a chance de cada uma antes de confirmar.',
+        '**Reação** (opcional): arme uma técnica de reação para disparar no turno do adversário.',
+        '**Confirmar**. O dado aparece com a conta completa.',
+      ] },
+      { t: 'list', items: [
+        `Você tem **${HUMAN_TURN_MS / 1000} segundos** por turno; sem decisão, a IA joga por você.`,
+        'Perdeu 2 turnos seguidos? A IA assume até você clicar **Voltar ao jogo**.',
+        'Despertar e Estado de Fluxo podem ser ativados no turno se o medidor de Fluxo estiver cheio.',
+      ] },
+      { t: 'example', title: 'Como ler a conta', text: '`d20 14 + Passe 8 + Apoio 1 = 23 vs 19` — rolou 14, somou o atributo e os bônus, e passou da dificuldade.' },
+    ],
+    related: ['acoes', 'folego', 'fluxo-e-despertar'],
+  },
+  {
+    slug: 'acoes',
+    cat: 'partidas',
+    title: 'Ações com e sem bola',
+    summary: 'O que cada ação básica faz e quanto custa de fôlego.',
+    status: 'ativo',
+    where: 'Activity → em campo → Ação',
+    reqs: ['Estar numa partida.'],
+    tags: ['passe', 'chute', 'drible', 'desarme', 'marcar', 'cruzamento', 'proteger', 'corrida'],
+    body: [
+      { t: 'h', text: 'Com bola' },
+      { t: 'table', head: ['Ação', 'Como funciona', 'Fôlego'], rows: [
+        ['Passe rasteiro', 'd20 + Passe contra dificuldade 8 (+1 por casa depois de 3). Adversários na linha podem interceptar.', String(ACTION_STAMINA.passe_rasteiro)],
+        ['Passe alto', 'Dificuldade +3; sem interceptação no caminho, mas tem disputa aérea no destino.', String(ACTION_STAMINA.passe_alto)],
+        ['Passe no espaço', 'Para uma casa vazia; quem chegar primeiro pega.', String(ACTION_STAMINA.passe_espaco)],
+        ['Cruzamento', 'Só pelas faixas de ponta, no terço final, para quem está na área.', String(ACTION_STAMINA.cruzamento)],
+        ['Chute', '6 zonas do gol. Canto é mais difícil; o goleiro pode ler a zona.', String(ACTION_STAMINA.chute)],
+        ['Drible', '6 tipos, contra a Defesa do marcador. Chapéu e arrancada custam mais.', `${ACTION_STAMINA.drible}–${ACTION_STAMINA.drible_forte}`],
+        ['Proteger', '+3 contra desarme até o próximo turno.', String(ACTION_STAMINA.proteger)],
+      ] },
+      { t: 'h', text: 'Sem bola' },
+      { t: 'table', head: ['Ação', 'Como funciona', 'Fôlego'], rows: [
+        ['Desarmar', 'd20 + Defesa contra d20 + Drible do portador (Físico +3 se ele estiver protegendo). Errou: fica Desequilibrado.', String(ACTION_STAMINA.desarme)],
+        ['Marcar', 'O alvo fica Marcado (−1).', `recupera ${-ACTION_STAMINA.marcar}`],
+        ['Pedir bola', 'Próximo passe para você: +1.', `recupera ${-ACTION_STAMINA.pedir}`],
+        ['Ficar parado', 'Sem mover e sem ação: descansa.', `recupera ${STAMINA.restBonus}`],
+        ['Corrida', `+${STAMINA.sprintCells} casas de movimento.`, String(STAMINA.sprintCost)],
+      ] },
+      { t: 'h', text: 'Movimento' },
+      { t: 'list', items: fieldMove },
+    ],
+    related: ['controles', 'goleiro', 'folego'],
+  },
+  {
+    slug: 'goleiro',
+    cat: 'partidas',
+    title: 'Regras de goleiro',
+    summary: 'O que muda para quem joga no gol.',
+    status: 'ativo',
+    where: 'Activity · ficha de goleiro (escolhida no giro da criação)',
+    reqs: ['Linhagem principal de goleiro.'],
+    tags: ['goleiro', 'reflexo', 'luvas', 'repor', 'comandar', 'ler'],
+    body: [
+      { t: 'list', items: [
+        'O goleiro só anda dentro da própria área (exceto com passivas ou técnicas que aumentam a saída).',
+        '**Ler**: marca a zona do chute que você espera. Acertou a zona: +4 na defesa; zona oposta: −4. Sem ler, a leitura é automática.',
+        '**Repor**: passe com +1. **Comandar**: move um defensor 1 casa ou dá +1 na próxima reação dele.',
+        'Na linha do gol, o goleiro tem +2 de base. Ganhou por pouco? Espalma em vez de segurar.',
+        'Goleiro humano entra no rodízio de turnos; goleiro bot só age com a bola nas mãos (e nas reações).',
+        'Só goleiro usa **luvas**. Nos eventos, goleiro só pode ser escalado no gol.',
+        'Linhagem de goleiro não tem mítica.',
+      ] },
+    ],
+    related: ['acoes', 'treino'],
+  },
+  {
+    slug: 'folego',
+    cat: 'partidas',
+    title: 'Fôlego',
+    summary: 'A energia do jogador em campo e as faixas que tiram bônus.',
+    status: 'ativo',
+    where: 'Activity → barra de fôlego',
+    reqs: [],
+    tags: ['fôlego', 'cansado', 'exausto', 'stamina', 'energia'],
+    body: [
+      { t: 'list', items: [
+        `Máximo: **${STAMINA.baseMax} + ${STAMINA.perFisico} × Físico** (mais traços).`,
+        `Recupera no começo do seu turno: **${STAMINA.regenPerTurn} + 1 a cada ${STAMINA.regenFisicoStep} de Físico**, mais equipamento, talentos e traços (esse extra tem teto de +${STAMINA.regenExtraCap}).`,
+        'Andar custa 1 por casa depois da primeira; toda ação gasta; técnicas custam o que dizem.',
+        `Intervalo devolve metade do que falta; depois de gol, todos recuperam ${STAMINA.goalRecover}.`,
+      ] },
+      { t: 'table', head: ['Faixa', 'Quando', 'Efeito'], rows: [
+        ['Descansado', `≥ ${STAMINA.freshRatio * 100}%`, '—'],
+        ['Normal', 'entre as faixas', '—'],
+        ['Cansado', `< ${STAMINA.tiredRatio * 100}%`, '−2 nas rolagens'],
+        ['Exausto', `< ${STAMINA.exhaustedRatio * 100}%`, '−4 nas rolagens, −1 casa de movimento, sem corrida'],
+      ] },
+    ],
+    related: ['acoes', 'atributos'],
+  },
+  {
+    slug: 'eventos',
+    cat: 'partidas',
+    title: 'Jogos Regionais',
+    summary: 'Competição oficial por escola: inscrição, grupos, mata-mata e prêmios.',
+    status: 'parcial',
+    where: '`/evento` · Activity → Eventos · anúncio no canal de eventos',
+    reqs: ['Ficha aprovada.', 'Inscrição aberta.'],
+    tags: ['/evento', 'regionais', 'escola', 'capitão', 'escalação', 'campeonato'],
+    body: [
+      { t: 'list', items: [
+        'Inscreva-se por uma escola (até 5 jogadores por escola). O primeiro inscrito é o **capitão** e monta a escalação.',
+        'Partidas oficiais no campo 5+G (5 na linha + goleiro), 2 tempos de 10 minutos de relógio.',
+        'Dois grupos, 3 rodadas, semifinais e final. Vaga sem jogador é coberta pelo bot da escola.',
+        'Não apareceu? A IA joga com a sua ficha.',
+        `Moedas por partida oficial: vitória ${OFFICIAL_MATCH_COINS.win} · empate ${OFFICIAL_MATCH_COINS.draw} · derrota ${OFFICIAL_MATCH_COINS.loss}, mais prêmios de colocação e individuais.`,
+      ] },
+      { t: 'tip', text: 'Próximas etapas (Blue Lock, Sub-20, NEL) ainda estão em definição: hoje só os Regionais têm partidas.' },
+    ],
+    related: ['activity', 'missoes'],
+  },
+
+  // ===== Habilidades e Flow =====
+  {
+    slug: 'tecnicas',
+    cat: 'habilidades',
+    title: 'Técnicas',
+    summary: 'Os quatro tipos de técnica e como montar as da partida.',
+    status: 'ativo',
+    where: 'Portal → Árvore (comprar) e Montagem (escolher) · Activity (usar)',
+    reqs: ['Técnica comprada na árvore e montada.'],
+    tags: ['técnica', 'ação', 'apoio', 'reação', 'montagem', 'recarga'],
+    body: [
+      { t: 'table', head: ['Tipo', 'Como usa'], rows: [
+        ['Técnica de ação', 'No lugar da ação básica, apoiada numa jogada (chute, passe, cruzamento, drible ou desarme).'],
+        ['Técnica de apoio', 'Junto com a ação; 1 por turno.'],
+        ['Reação armada', 'Arme no seu turno; dispara sozinha no turno do adversário. Se não disparar, devolve metade do fôlego.'],
+        ['Despertar', `Com o Fluxo cheio, 1 por tempo, sem gastar a ação. Nível ${AWAKENING_LEVEL}, linhagens lendária e mítica.`],
+      ] },
+      { t: 'p', text: `Espaços de técnica ativa: ${[1, 5, 15, 25].map((lv) => `${activeSlotsAt(lv)} no nível ${lv}`).join(', ')}, mais o Despertar. Escolha quais levar em Portal → Montagem.` },
+      { t: 'list', items: [
+        'Cada técnica tem custo de fôlego, recarga em turnos, alvo e alcance — o portal mostra tudo no painel da técnica.',
+        'Bônus de técnicas e estados têm teto de +3 (ou 1 vantagem) por rolagem.',
+      ] },
+    ],
+    related: ['arvore', 'fluxo-e-despertar'],
+  },
+  {
+    slug: 'fluxo-e-despertar',
+    cat: 'habilidades',
+    title: 'Fluxo, Estado de Fluxo e Despertar',
+    summary: 'O medidor que enche jogando bem e o que fazer com ele cheio.',
+    status: 'ativo',
+    where: 'Activity → barra de Fluxo',
+    reqs: [`Despertar: nível ${AWAKENING_LEVEL} e linhagem lendária ou mítica.`],
+    tags: ['fluxo', 'estado de fluxo', 'despertar', 'medidor'],
+    body: [
+      { t: 'table', head: ['Lance', 'Fluxo'], rows: [
+        ['Acerto', `+${FLOW.acerto}`],
+        ['Desarme', `+${FLOW.desarme}`],
+        ['Defesa', `+${FLOW.defesa}`],
+        ['Chapéu', `+${FLOW.chapeu}`],
+        ['Crítico', `+${FLOW.critico}`],
+        ['Assistência', `+${FLOW.assistencia}`],
+        ['Gol', `+${FLOW.gol}`],
+      ] },
+      { t: 'p', text: `Com o medidor em ${FLOW.max}, escolha um:` },
+      { t: 'list', items: [
+        `**Estado de Fluxo**: zera o medidor e dá **vantagem** nas próximas ${FLOW.stateActions} ações.`,
+        '**Despertar**: a técnica máxima da linhagem, 1 vez por tempo, sem gastar a ação.',
+      ] },
+      { t: 'tip', text: 'Não confunda: **Fluxo** é o medidor de toda partida; **Flow** é a zona que liga sozinha por condição (nível 15).' },
+    ],
+    related: ['flow', 'tecnicas'],
+  },
+  {
+    slug: 'flow',
+    cat: 'habilidades',
+    title: 'Flow',
+    summary: 'A zona do jogador: liga sozinha quando a condição acontece e reforça um atributo.',
+    status: 'ativo',
+    where: 'Portal → Traços & Flow',
+    reqs: [`Nível ${FLOW_UNLOCK_LEVEL}.`],
+    tags: ['flow', 'zona', 'flow inicial', 'giro de flow'],
+    body: [
+      { t: 'list', items: [
+        `No nível ${FLOW_UNLOCK_LEVEL}, escolha **de graça** 1 Flow inicial (um para cada atributo).`,
+        'Cada Flow tem **1 atributo**, **1 condição** e um reforço por alguns turnos ou rolagens.',
+        'Liga sozinho, **1 vez por tempo**, quando a condição acontece no começo do seu turno.',
+        `Flows novos saem no giro de Flow (${FLOW_ROLL_COST} Ego Shards). Você equipa 1 por vez.`,
+        'Flows do passe de temporada são exclusivos e não saem no giro.',
+      ] },
+      { t: 'example', title: 'Exemplo', text: '**Instinto de Gol** (Finalização): ao começar o turno dentro da área adversária, +2 nos chutes por 2 turnos (até 2 rolagens).' },
+    ],
+    related: ['fluxo-e-despertar', 'giros', 'ego-shards'],
+  },
+
+  // ===== Inventário e economia =====
+  {
+    slug: 'mochila',
+    cat: 'economia',
+    title: 'Mochila e equipamentos',
+    summary: 'Equipar, aprimorar, reforjar e desmontar.',
+    status: 'ativo',
+    where: '`/mochila` · portal → Mochila',
+    reqs: ['Ficha aprovada.'],
+    tags: ['/mochila', 'equipamento', 'item', 'aprimorar', 'reforjar', 'desmontar', 'material'],
+    body: [
+      { t: 'p', text: 'Espaços: **chuteira, caneleira, meião, munhequeira, faixa** e **luvas** (só goleiro). Itens saem nos drops das partidas contra bots e nas cartas do fim de partida.' },
+      { t: 'list', items: [
+        'Bônus de equipamento na rolagem têm teto de +2. Meião e faixa dão fôlego por turno e Fluxo extra.',
+        `**Aprimorar** até +${MAX_PLUS}: +1 a +5 é seguro; depois a chance cai (${[5, 6, 7, 8, 9].map((p) => pct(upgradeChance({ plus: p, fails: 0 }))).join(' → ')}) e sobe 15% a cada falha. A falha gasta só o material.`,
+        '**Reforjar** sorteia de novo um efeito secundário. **Desmontar** devolve material, fragmentos e essência.',
+        'Item lendário pode ter um efeito único (ex.: primeiro chute da partida com vantagem).',
+      ] },
+    ],
+    related: ['moedas', 'treino'],
+  },
+  {
+    slug: 'moedas',
+    cat: 'economia',
+    title: 'Moeda comum',
+    summary: 'A moeda que você ganha jogando e onde ela é gasta.',
+    status: 'ativo',
+    where: '`/perfil` · portal (topo da página)',
+    reqs: [],
+    tags: ['moedas', 'dinheiro', 'economia'],
+    body: [
+      { t: 'table', head: ['Ganha em', 'Gasta em'], rows: [
+        ['Partidas e treinos da Activity', `Giro de linhagem (${SPIN_COST})`],
+        ['Missões e check-in', 'Aprimorar e reforjar equipamento'],
+        ['Eventos oficiais', 'Redistribuir atributos e refazer a árvore (depois do nível 10)'],
+        ['Tutorial (uma vez)', '—'],
+      ] },
+      { t: 'tip', text: 'Contra bots, a sequência de vitórias multiplica as moedas: 1×, 1,5×, 2×, 2,5× até 3×.' },
+    ],
+    related: ['ego-shards', 'mochila'],
+  },
+  {
+    slug: 'ego-shards',
+    cat: 'economia',
+    title: 'Ego Shards',
+    summary: 'A moeda paga do EGO, separada das moedas de jogo.',
+    status: 'parcial',
+    where: 'Portal → Shards (saldo e movimentações) · Traços & Flow (gastar)',
+    reqs: ['Ficha aprovada.'],
+    tags: ['shards', 'ego shards', 'premium', 'loja'],
+    body: [
+      { t: 'list', items: [
+        `Hoje compram **espaço de traço** (${TRAIT_SLOT_COST}) e **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}).`,
+        'Não mudam atributos nem tetos.',
+        'Toda entrada e saída fica registrada em Portal → Shards → Movimentações.',
+      ] },
+      { t: 'tip', text: 'Pacotes de Shards, passe de temporada e loja de visuais estão em definição.' },
+    ],
+    related: ['giros', 'cosmeticos'],
+  },
+  {
+    slug: 'cosmeticos',
+    cat: 'economia',
+    title: 'Cosméticos',
+    summary: 'Visuais para o jogador, sem efeito em campo.',
+    status: 'futuro',
+    where: 'Portal → Shards → Visuais (quando lançar)',
+    reqs: [],
+    tags: ['cosmético', 'visual', 'skin', 'moldura'],
+    body: [
+      { t: 'p', text: 'Ainda não existe loja de cosméticos. As molduras de maestria já ficam registradas e serão os primeiros visuais.' },
+    ],
+    related: ['ego-shards', 'maestria'],
+  },
+
+  // ===== Comandos =====
+  {
+    slug: 'comandos',
+    cat: 'comandos',
+    title: 'Todos os comandos',
+    summary: 'Cada comando do bot, o que faz e o que precisa para usar.',
+    status: 'ativo',
+    where: 'Discord (digite / no chat)',
+    reqs: [],
+    tags: COMMAND_REFERENCE.map((c) => c.name.split(' ')[0]),
+    body: [
+      { t: 'commands' },
+      { t: 'h', text: 'Staff' },
+      { t: 'commands', staff: true },
+    ],
+    related: ['primeiros-passos'],
+  },
+];
+
+const BY_SLUG = new Map(GUIDES.map((g) => [g.slug, g]));
+export const getGuide = (slug: string): Guide | undefined => BY_SLUG.get(slug);
+
+/** Link direto para um guia no portal (`base` = endereço público do servidor). */
+export const guideUrl = (base: string, slug?: string) => `${base.replace(/\/+$/, '')}/site/#guias${slug ? `/${slug}` : ''}`;
+
+/** Texto pesquisável de um guia (sem acento, minúsculo). */
+export function guideSearchText(g: Guide): string {
+  const parts: string[] = [g.title, g.summary, g.where, ...g.reqs, ...g.tags];
+  for (const b of g.body) {
+    if (b.t === 'p' || b.t === 'h' || b.t === 'tip') parts.push(b.text);
+    else if (b.t === 'example') parts.push(b.title, b.text);
+    else if (b.t === 'list' || b.t === 'steps') parts.push(...b.items);
+    else if (b.t === 'table') parts.push(...b.head, ...b.rows.flat());
+    else if (b.t === 'commands') parts.push(...COMMAND_REFERENCE.flatMap((c) => [c.name, c.what]));
+  }
+  return foldText(parts.join(' '));
+}
+
+export const foldText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[*`]/g, '').toLowerCase();

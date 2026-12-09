@@ -12,6 +12,9 @@ if (!process.argv.includes("--sem-emojis")) fakeEmojis(readdirSync(new URL("../.
 import { REGIONAL_TEAMS } from "@ego/content";
 import { emptyLine } from "@ego/db";
 import * as EV from "../src/event-screens";
+import { tutorialPanel } from "../src/tutorial";
+import { fichaPinMessage, welcomeDm } from "../src/welcome";
+import { TUTORIAL_STEPS } from "@ego/content";
 
 const repo = openDb(":memory:");
 const uid = "123456789012345678";
@@ -142,8 +145,29 @@ const screens: Record<string, Part[]> = {
   screens["ev:staff"] = EV.adminStatusScreen(repo, ev());
 }
 
+// tutorial: cada etapa de uma ficha nova (com e sem exercício feito), o resgate e as boas-vindas
+const containers: Record<string, { toJSON(): unknown }> = {};
+{
+  repo.setSetting("public_url", "https://exemplo-de-tunel-bem-comprido.trycloudflare.com");
+  const tu = "323456789012345678";
+  repo.createCharacter({ discordId: tu, name: "Novato", lineage: "isagi" });
+  for (let k = 0; k < TUTORIAL_STEPS.length; k++) {
+    repo.tutorial.setStep(tu, k);
+    containers[`tut:${k + 1}`] = tutorialPanel(repo, repo.getCharacter(tu)!, { showTree: true });
+  }
+  for (const ck of ["perfil", "missoes", "campo", "arvore"] as const) repo.tutorial.mark(tu, ck);
+  containers["tut:5-pronto"] = tutorialPanel(repo, repo.getCharacter(tu)!);
+  repo.tutorial.claim(tu);
+  containers["tut:5-resgatado"] = tutorialPanel(repo, repo.getCharacter(tu)!, { msg: "Recompensa resgatada" });
+  repo.tutorial.setStep(uid, 3);
+  containers["tut:4-nivel50"] = tutorialPanel(repo, repo.getCharacter(uid)!, { showTree: true });
+  containers["boas-vindas:dm"] = welcomeDm(repo).components[0];
+  containers["boas-vindas:fixa"] = fichaPinMessage(repo).components[0];
+}
+
 let bad = 0;
 const all: [string, { components: unknown[] }][] = [
+  ...Object.entries(containers).map(([n, p]) => [n, p.toJSON() as { components: unknown[] }] as [string, { components: unknown[] }]),
   ...Object.entries(screens).map(([n, p]) => [n, card(0x3b6cff, p).toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),
   ...Object.entries(panels).map(([n, p]) => [n, p.container.toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),
 ];
@@ -175,5 +199,6 @@ for (const name of (process.env.PEEK ?? "").split(",").filter(Boolean)) {
   };
   console.log(`=== ${name}`);
   for (const part of screens[name] ?? []) show(part.toJSON());
+  if (containers[name]) show(containers[name].toJSON());
 }
 process.exit(bad ? 1 : 0);

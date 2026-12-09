@@ -717,7 +717,7 @@ export function setupFicha(repo: Repo, client: Client) {
       if (done?.isSendable()) await done.send(msgOf(reviewCard(now, F.image(f.id), 0, "final"))).catch((err) => console.error("ficha confirmada:", err));
       await dm(
         f.discordId,
-        { container: card(OK, [text(`## ✅ Ficha aprovada!\nSua ficha **${f.data.name}** foi aprovada por <@${i.user.id}>. Bem-vindo ao **EGO**!\n-# Use **/perfil** para ver sua ficha e abra a Activity para jogar.`)]), files: [] },
+        { container: card(OK, [text(`## ✅ Ficha aprovada!\nSua ficha **${f.data.name}** foi aprovada por <@${i.user.id}>. Bem-vindo ao **EGO**!\nAgora use **/tutorial** para aprender a jogar e resgatar suas recompensas iniciais.\n-# **/perfil** mostra sua ficha · **/jogar** abre a Activity.`)]), files: [] },
       );
     }
   }

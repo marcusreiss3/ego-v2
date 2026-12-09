@@ -86,8 +86,10 @@ import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './pro
 import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
+import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
 
 export * from './ficha';
+export * from './tutorial';
 export * from './character';
 export * from './time';
 export * from './progress/index';
@@ -185,6 +187,7 @@ const MIGRATIONS = [
    )`,
   ...PROGRESS_MIGRATIONS,
   ...EVENT_MIGRATIONS,
+  ...TUTORIAL_MIGRATIONS,
 ];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
@@ -288,6 +291,8 @@ export interface Repo {
   progress: ProgressService;
   /** Eventos competitivos (Jogos Regionais): inscrições, escalação, partidas, tabela e prêmios. */
   events: EventStore;
+  /** Tutorial de jogador novo (/tutorial): etapas, exercícios e recompensa inicial (uma vez por conta). */
+  tutorial: TutorialStore;
   /** O que a ficha leva para o campo (atributos, linhagens, técnicas, equipamento, traços, Flow). */
   rosterOf(discordId: string): RosterData | null;
   close(): void;
@@ -1058,6 +1063,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     fichas: null as unknown as FichaStore,
     progress: null as unknown as ProgressService,
     events: null as unknown as EventStore,
+    tutorial: null as unknown as TutorialStore,
 
     rosterOf(discordId) {
       const c = repo.getCharacter(discordId);
@@ -1107,6 +1113,22 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),
     countOfficial: (id, ev) => void repo.progress.recordOfficialEvent(id, ev, 'sistema'),
     roster: (id) => repo.rosterOf(id),
+  });
+
+  repo.tutorial = createTutorialStore({
+    db,
+    tx,
+    now,
+    getChar: (id) => repo.getCharacter(id),
+    getSetting: (k) => repo.getSetting(k),
+    setSetting: (k, v) => repo.setSetting(k, v),
+    payCoins: (id, coins, reason) => void repo.grant(id, { coins }, reason),
+    payXp: (id, xp, ref, reason) => void repo.progress.xp.award(id, xp, 'tutorial', ref, reason),
+    payShards: (id, n, reason) => {
+      // dentro da transação do resgate: erro desfaz tudo (nada pago, resgate não marcado)
+      const r = repo.grantShards(id, n, reason);
+      if (!r.ok) throw new Error(r.error);
+    },
   });
 
   repo.fichas = createFichaStore(db, {

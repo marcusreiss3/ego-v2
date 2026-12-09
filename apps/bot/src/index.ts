@@ -58,6 +58,10 @@ import {
 import { FICHA_CFG, setupFicha } from "./ficha";
 import { isStaff } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
+import { setupTutorial } from "./tutorial";
+import { setupWelcome } from "./welcome";
+import { guideButton, guideLink } from "./guides";
+import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
@@ -71,6 +75,12 @@ const userOpt = (required = false) => ({ name: "usuario", description: "Jogador"
 
 const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "ficha", description: "Cria sua ficha (no canal de fichas) ou continua de onde parou" },
+  { name: "tutorial", description: "Tutorial para começar a jogar e resgatar a recompensa inicial (ficha aprovada)" },
+  {
+    name: "guias",
+    description: "Link para um guia do portal (regras, sistemas e comandos)",
+    options: [{ name: "assunto", description: "Sistema ou comando (ex.: giro, goleiro, fôlego)", type: ApplicationCommandOptionType.String, autocomplete: true }],
+  },
   { name: "perfil", description: "Perfil de um jogador", options: [userOpt()] },
   { name: "atributos", description: "Distribui seus pontos de atributo" },
   { name: "giro", description: "Gira uma linhagem nova" },
@@ -227,6 +237,16 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
         options: [userOpt(true), { name: "evento", description: "Identificador do evento", type: ApplicationCommandOptionType.String, required: true, max_length: 60 }],
       },
       {
+        name: "tutorial",
+        description: "Vê ou muda a recompensa inicial do /tutorial (paga uma vez por conta)",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          { name: "xp", description: `XP de personagem (0 a ${TUTORIAL_REWARD_MAX.xp})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: TUTORIAL_REWARD_MAX.xp },
+          { name: "moedas", description: `Moedas (0 a ${TUTORIAL_REWARD_MAX.coins})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: TUTORIAL_REWARD_MAX.coins },
+          { name: "shards", description: `Ego Shards (0 a ${TUTORIAL_REWARD_MAX.shards})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: TUTORIAL_REWARD_MAX.shards },
+        ],
+      },
+      {
         name: "trava-competitiva",
         description: "Liga/desliga a trava de troca de build durante evento competitivo",
         type: ApplicationCommandOptionType.Subcommand,
@@ -242,9 +262,18 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
 // estar ligado no Developer Portal → Bot → Privileged Gateway Intents)
 /** EGO_RP=0 desliga o RP automático (o bot conecta só com o intent Guilds). */
 const RP_ON = process.env.EGO_RP !== "0";
-const client = new Client({ intents: RP_ON ? [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : [GatewayIntentBits.Guilds] });
+/** EGO_WELCOME=0 desliga a DM de boas-vindas (o intent "Server Members" deixa de ser pedido). */
+const WELCOME_ON = process.env.EGO_WELCOME !== "0";
+const client = new Client({
+  intents: [
+    GatewayIntentBits.Guilds,
+    ...(RP_ON ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
+    ...(WELCOME_ON ? [GatewayIntentBits.GuildMembers] : []),
+  ],
+});
 const ficha = setupFicha(repo, client);
 const events = setupEvents(repo, client);
+const welcome = setupWelcome(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
 
 client.once(Events.ClientReady, async (c) => {
@@ -259,13 +288,17 @@ client.once(Events.ClientReady, async (c) => {
   startNotifications();
   events.start();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
+  await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
 });
+
+client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
 
 client.on(Events.GuildCreate, async (g) => {
   await g.commands.set(COMMANDS);
 });
 
 const whoOf = (u: { id: string; displayName?: string; username: string; displayAvatarURL: (o?: { size?: number; extension?: "png" }) => string }): Who => ({ id: u.id, name: u.displayName ?? u.username, avatar: u.displayAvatarURL({ size: 128, extension: "png" }) });
+const tutorial = setupTutorial(repo, whoOf);
 
 function needChar(i: ChatInputCommandInteraction | ButtonInteraction | StringSelectMenuInteraction, uid = i.user.id) {
   const c = repo.getCharacter(uid);
@@ -275,6 +308,12 @@ function needChar(i: ChatInputCommandInteraction | ButtonInteraction | StringSel
 
 client.on(Events.InteractionCreate, async (i) => {
   try {
+    if (i.isAutocomplete()) {
+      if (i.commandName !== "guias") return;
+      const q = foldText(String(i.options.getFocused() ?? "")).trim();
+      const hits = GUIDES.filter((g) => !q || guideSearchText(g).includes(q)).sort((a, b) => Number(foldText(b.title).includes(q)) - Number(foldText(a.title).includes(q)));
+      return await i.respond(hits.slice(0, 25).map((g) => ({ name: g.title.slice(0, 100), value: g.slug })));
+    }
     if (i.isChatInputCommand()) return await onCommand(i);
     if (i.isButton() || i.isStringSelectMenu()) return await onComponent(i);
     if (i.isModalSubmit()) {
@@ -299,10 +338,23 @@ async function onCommand(i: ChatInputCommandInteraction) {
       if (c) return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
       return ficha.onCommand(i);
     }
+    case "tutorial":
+      return tutorial.onCommand(i);
+    case "guias": {
+      const slug = i.options.getString("assunto");
+      const g = slug ? getGuide(slug) : undefined;
+      if (slug && !g) return i.reply(notice("Não achei esse guia. Escolha um da lista ao digitar."));
+      const link = guideLink(repo, g?.slug);
+      if (!link) return i.reply(notice(`${e("missao")} Os guias ficam na aba **Guias** do portal. Ainda não sei o endereço público do portal: abra a Activity uma vez pelo Discord e tente de novo.`, BRAND));
+      const b = guideButton(repo, g?.slug ?? "primeiros-passos", g ? `Abrir: ${g.title}` : "Abrir os Guias")!;
+      const md = g ? `## ${e("missao")} ${g.title}\n${g.summary}\n-# Onde: ${g.where.replace(/`/g, "")}` : `## ${e("missao")} Guias do EGO\nPrimeiros passos, personagem, progressão, partidas, habilidades, economia e comandos — com busca.`;
+      return i.reply(view(card(BRAND, [text(md), row(b)]), { ephemeral: true }));
+    }
     case "perfil": {
       const u = i.options.getUser("usuario") ?? i.user;
       const c = needChar(i, u.id);
       if (!c) return;
+      if (u.id === uid) repo.tutorial.mark(uid, "perfil");
       await i.deferReply();
       return i.editReply(await profileView(repo, whoOf(u), u.id === uid));
     }
@@ -329,6 +381,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "missoes": {
       const c = needChar(i);
       if (!c) return;
+      repo.tutorial.mark(uid, "missoes");
       return i.reply(view(card(OK, missionsScreen(repo, c)), { ephemeral: true, rows: missionsRows(repo, c) }));
     }
     case "treino": {
@@ -437,6 +490,13 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     audit("trava-competitiva", null, { on });
     return i.reply(notice(`${e("trofeu-copa")} Troca de build ${on ? "**bloqueada** (evento competitivo)" : "liberada"}.`, OK));
   }
+  if (sub === "tutorial") {
+    const change = { xp: i.options.getInteger("xp") ?? undefined, coins: i.options.getInteger("moedas") ?? undefined, shards: i.options.getInteger("shards") ?? undefined };
+    const changed = Object.values(change).some((v) => v !== undefined);
+    const r = changed ? repo.tutorial.setReward(change) : repo.tutorial.reward();
+    if (changed) audit("tutorial", null, r);
+    return i.reply(notice(`${e("bau")} Recompensa do **/tutorial**${changed ? " atualizada" : ""}: ${e("xp")} ${r.xp} XP · ${e("moeda-jogo")} ${r.coins} moedas · ${e("moeda-premium")} ${r.shards} Ego Shards\n-# Paga uma vez por conta. Quem já resgatou não recebe a diferença. Cosmético de estreia: quando existirem cosméticos.`, OK));
+  }
   if (sub === "teste") {
     const t = i.options.getUser("usuario") ?? i.user;
     const acao = i.options.getString("acao", true);
@@ -536,6 +596,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "fc") return ficha.onComponent(i);
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
+  if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";
@@ -552,6 +613,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
 
   switch (cmd) {
     case "perfil":
+      repo.tutorial.mark(uid, "perfil");
       return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
 
     case "traco": {
@@ -658,6 +720,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         const r = repo.checkin(uid);
         msg = r.ok ? "Check-in feito!" : r.error;
       }
+      repo.tutorial.mark(uid, "missoes");
       // missões concluem e pagam sozinhas (sem botão de resgate): aqui só mostra o estado do banco
       const tab = args[0] === "semanal" ? "semanal" : "diaria";
       const fresh = repo.getCharacter(uid)!;
@@ -786,8 +849,14 @@ function startAnnouncements() {
 
 void BAD;
 await client.login(TOKEN).catch((err) => {
-  if (RP_ON && /disallowed intents/i.test(String(err?.message ?? err))) {
-    console.error("O Discord recusou o intent MESSAGE CONTENT. Ligue em Developer Portal → Bot → Privileged Gateway Intents → Message Content Intent, ou rode com EGO_RP=0 para desligar o RP automático.");
+  if ((RP_ON || WELCOME_ON) && /disallowed intents/i.test(String(err?.message ?? err))) {
+    console.error(
+      "O Discord recusou um intent privilegiado. Em Developer Portal → Bot → Privileged Gateway Intents, ligue" +
+        (RP_ON ? " Message Content Intent (RP automático; ou EGO_RP=0)" : "") +
+        (RP_ON && WELCOME_ON ? " e" : "") +
+        (WELCOME_ON ? " Server Members Intent (DM de boas-vindas; ou EGO_WELCOME=0)" : "") +
+        ".",
+    );
     process.exit(1);
   }
   throw err;

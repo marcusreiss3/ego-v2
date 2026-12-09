@@ -141,6 +141,10 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.rollFlow(uid, a.count === 10 ? 10 : 1);
     case "flowEquip":
       return repo.equipFlow(uid, a.id === null ? null : s(a.id));
+    case "tutorialMark":
+      // exercícios do /tutorial que também valem pelo portal (abrir o perfil, as missões, a árvore)
+      if (!["perfil", "missoes", "arvore"].includes(a.check)) return { ok: false, error: "Exercício inválido" };
+      return { ok: true, marked: repo.tutorial.mark(uid, a.check) };
     default:
       return { ok: false, error: "Ação desconhecida" };
   }
@@ -174,7 +178,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     if (!repo.getCharacter(id)) repo.createCharacter({ discordId: id, name });
     setSession(req, res, repo.createSession(id), 7 * 86400);
     const tab = url.searchParams.get("aba") ?? "";
-    redirect(res, ["perfil", "missoes", "arvore", "montagem", "linhagens", "mochila", "shards"].includes(tab) ? `/site/#${tab}` : "/site/");
+    redirect(res, ["perfil", "missoes", "arvore", "montagem", "linhagens", "mochila", "shards", "guias"].includes(tab) ? `/site/#${tab}` : "/site/");
     return true;
   }
 

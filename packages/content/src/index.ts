@@ -15,3 +15,5 @@ export * from './traits';
 export * from './flows';
 export * from './events';
 export * from './school-bots';
+export * from './tutorial';
+export * from './guides';

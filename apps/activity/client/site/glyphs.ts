@@ -49,6 +49,10 @@ const P: Record<string, string> = {
   linhagem: `<path d="M7 2c0 5 10 5 10 10S7 17 7 22M17 2c0 5-10 5-10 10s10 5 10 10" stroke-linecap="round"/><path class="f2" d="M8.5 6h7M8.5 18h7M10 12h4" stroke-linecap="round"/>`,
   /** Mochila. */
   mochila: `<path d="M6 8a6 6 0 0112 0v11a2 2 0 01-2 2H8a2 2 0 01-2-2z" stroke-linejoin="round"/><path d="M9 8V5.5a3 3 0 016 0V8"/><path class="f2" d="M8.5 13h7v4h-7z"/>`,
+  /** Guia: livro aberto com marcador. */
+  guia: `<path d="M4 4.5A2.5 2.5 0 016.5 2H20v15.5H6.5A2.5 2.5 0 004 20z" stroke-linejoin="round"/><path d="M4 20a2.5 2.5 0 002.5 2.5H20v-5" stroke-linejoin="round"/><path class="f2" d="M8.5 6.5h7M8.5 10h5" stroke-linecap="round"/>`,
+  /** Lupa (busca). */
+  busca: `<circle cx="10.5" cy="10.5" r="6.5"/><path class="f2" d="M15.5 15.5l6 6" stroke-linecap="round"/>`,
   /** Bola. */
   bola: `<circle cx="12" cy="12" r="9.5"/><path class="f2" d="M12 7.8l3.6 2.6-1.4 4.2H9.8L8.4 10.4z"/><path d="M12 2.5v5.3M15.6 10.4l5-1.8M14.2 14.6l3 4.4M9.8 14.6l-3 4.4M8.4 10.4l-5-1.8" stroke-linecap="round"/>`,
 };
