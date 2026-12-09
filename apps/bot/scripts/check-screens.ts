@@ -13,6 +13,7 @@ import { REGIONAL_TEAMS } from "@ego/content";
 import { emptyLine } from "@ego/db";
 import * as EV from "../src/event-screens";
 import { tutorialPanel } from "../src/tutorial";
+import * as LP from "../src/premium";
 import { fichaPinMessage, welcomeDm } from "../src/welcome";
 import { TUTORIAL_STEPS } from "@ego/content";
 
@@ -161,6 +162,19 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   containers["tut:5-resgatado"] = tutorialPanel(repo, repo.getCharacter(tu)!, { msg: "Recompensa resgatada" });
   repo.tutorial.setStep(uid, 3);
   containers["tut:4-nivel50"] = tutorialPanel(repo, repo.getCharacter(uid)!, { showTree: true });
+  // /loja-premium: catálogo vazio de preços, depois com preços, saldo, compra, pacotes e pedido
+  screens["lp:inicio-vazio"] = LP.home(repo, uid);
+  screens["lp:faq"] = LP.faq(uid);
+  for (const cd of ["aura-rubra", "aura-abissal", "moldura-neon", "moldura-ouro"]) repo.premium.setItem(cd, { price: 250, enabled: true });
+  repo.grantShards(uid, 1200, "apoio");
+  repo.premium.buy(uid, "aura-rubra");
+  for (const k of [1, 2, 3]) repo.premium.setPack({ id: `p${k}`, name: `Pacote ${k}`, base: 100 * k, bonus: 10 * k, priceCents: 990 * k, enabled: true });
+  repo.premium.setFirstPurchase(true, 50);
+  screens["lp:inicio"] = LP.home(repo, uid, "msg");
+  screens["lp:item"] = LP.detail(repo, uid, "aura-abissal");
+  screens["lp:confirmar"] = LP.detail(repo, uid, "aura-abissal", "", true);
+  screens["lp:equipado"] = LP.detail(repo, uid, "aura-rubra", "Visual equipado.");
+  screens["lp:fontes"] = LP.sources(repo, uid);
   containers["boas-vindas:dm"] = welcomeDm(repo).components[0];
   containers["boas-vindas:fixa"] = fichaPinMessage(repo).components[0];
 }

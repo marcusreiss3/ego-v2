@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { STAMINA, type ModeConfig } from "@ego/content";
+import { STAMINA, flowAuraColors, type ModeConfig } from "@ego/content";
 import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
@@ -320,6 +320,25 @@ export class Token {
   }
   glow: THREE.Mesh | null = null;
 
+  /** Aura do Flow: dois anéis em volta do jogador enquanto o Flow equipado está ativo (cores da aura premium). Só visual. */
+  setFlowAura(on: boolean, auraId: string | null) {
+    const key = on ? auraId ?? "padrao" : "";
+    if (key === this.auraKey) return;
+    this.auraKey = key;
+    if (this.aura) { this.group.remove(this.aura); this.aura = null; }
+    if (!on) return;
+    const [c1, c2] = flowAuraColors(auraId);
+    const g = new THREE.Group();
+    const inner = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.06, 10, 64), new THREE.MeshBasicMaterial({ color: c1, transparent: true, opacity: 0.85, depthWrite: false }));
+    const outer = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.035, 8, 64), new THREE.MeshBasicMaterial({ color: c2, transparent: true, opacity: 0.6, depthWrite: false }));
+    for (const m of [inner, outer]) { m.rotation.x = -Math.PI / 2; m.position.y = 0.06; g.add(m); }
+    g.renderOrder = 5;
+    this.aura = g;
+    this.group.add(g);
+  }
+  aura: THREE.Group | null = null;
+  auraKey = "";
+
   face(dir: THREE.Vector3) {
     if (dir.lengthSq() < 1e-6) return;
     this.facing.copy(dir).setY(0).normalize();
@@ -335,6 +354,11 @@ export class Token {
   feet(): THREE.Vector3 {
     return this.group.position.clone().add(this.facing.clone().multiplyScalar(1.08)).setY(0.22);
   }
+}
+
+/** O Flow equipado está valendo agora (buff do Flow ainda não gasto ou casas extras do Flow de Velocidade)? */
+function flowActive(p: PlayerState): boolean {
+  return (p.flags?.flowMoveTurns ?? 0) > 0 || (p.buffs ?? []).some((b) => b.label?.startsWith("Flow:"));
 }
 
 // ---------- palco ----------
@@ -548,6 +572,7 @@ export class Stage {
       if (p.folego < (p.folegoMax || STAMINA.max) * STAMINA.tiredRatio) ids.push("cansado");
       t.setStatuses(ids);
       t.setLegendary(!!p.gearFx?.uniques?.length);
+      t.setFlowAura(flowActive(p), p.cosmetics?.aura ?? null);
     }
   }
 

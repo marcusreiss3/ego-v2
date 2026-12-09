@@ -1,4 +1,4 @@
-// Portal do EGO (fase 10): perfil (visão geral e missões), árvore de habilidades, montagem, linhagens, mochila e Shards.
+// Portal do EGO (fase 10): perfil (visão geral e missões), árvore de habilidades, montagem, linhagens, mochila e Ego Shards (saldo, loja de visuais, pacotes de apoio).
 // Toda mudança vai para /api/site/action e o servidor valida de novo; aqui só mostra.
 
 import {
@@ -51,6 +51,20 @@ import {
   type TechDef,
   type TechLevel,
   type TreeNode,
+  COSMETIC_KINDS,
+  ORDER_STATUS_LABEL,
+  PAYMENT_METHOD_LABEL,
+  SHARD_FAQ,
+  SHARD_SOURCES,
+  brl,
+  getCosmetic,
+  packTotal,
+  type CosmeticDef,
+  type CosmeticKind,
+  type OrderStatus,
+  type PaymentMethod,
+  type ShardPack,
+  type ShardSourceId,
 } from "@ego/content";
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon, slotIcon } from "../icons";
 import { ATTR_COLOR, ATTR_GLYPH, glyph } from "./glyphs";
@@ -97,10 +111,24 @@ type State = {
   shards: { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
   ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean } | null;
   progression: Progression | null;
+  /** Loja de Ego Shards (falta = servidor antigo). */
+  premium: Premium;
   /** Há avatar do Discord guardado (foto de reserva). */
   avatar?: boolean;
   /** Versão da API do site (falta = servidor antigo rodando). */
   api?: number;
+};
+type CatalogEntry = { def: CosmeticDef; price: number | null; onSale: boolean; owned: boolean; equipped: boolean };
+type Premium = {
+  balance: number;
+  history: { delta: number; balance: number; reason: string; createdAt: number }[];
+  catalog: CatalogEntry[];
+  equipped: Partial<Record<CosmeticKind, string>>;
+  packs: ShardPack[];
+  firstPurchase: { enabled: boolean; percent: number; used: boolean };
+  sources: { id: ShardSourceId; active: boolean; amount?: number }[];
+  payments: { enabled: boolean; methods: PaymentMethod[] };
+  orders: { id: string; packName: string; base: number; bonus: number; firstBonus: number; amountCents: number; method: PaymentMethod; status: OrderStatus; createdAt: number; updatedAt: number }[];
 };
 type MissionRow = { missionId: string; goal: number; progress: number; xp: number; coins: number; materials: Partial<Record<MaterialId, number>>; completedAt: number | null; def: MissionDef };
 type MissionPeriodView = { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
@@ -134,6 +162,8 @@ let selNode: string | null = null;
 let selItem: string | null = null;
 let draft: string[] | null = null;
 let confirmDismantle = false;
+/** Visual aguardando confirmação de compra. */
+let shopAsk: string | null = null;
 let attrStep = 1;
 
 // ---------- servidor ----------
@@ -141,6 +171,7 @@ let attrStep = 1;
 /** Campos novos podem faltar se o servidor ainda roda uma versão antiga: completa com o padrão. */
 function normalize(st: State): State {
   st.shards ??= { balance: 0, history: [] };
+  st.premium ??= { balance: st.shards.balance, history: st.shards.history, catalog: [], equipped: {}, packs: [], firstPurchase: { enabled: false, percent: 0, used: false }, sources: [], payments: { enabled: false, methods: [] }, orders: [] };
   st.ficha ??= null;
   st.progression ??= null;
   st.matches ??= [];
@@ -322,7 +353,7 @@ function header(c: Char) {
       <div><b>${esc(c.name)}</b><small>Nível ${c.level}${l ? ` · ${l.name}` : ""}</small></div>
     </div>
     <span class="chip hide-sm" title="Moedas">${icon("moeda-jogo", "ico xs")}${num(c.coins)}</span>
-    <button class="chip prem" data-tab="shards" title="Shards">${icon("moeda-premium", "ico xs")}${num(S!.shards.balance)}</button>
+    <button class="chip prem" data-tab="shards" title="Ego Shards">${icon("moeda-premium", "ico xs")}${num(S!.premium.balance)}</button>
     <button class="ghost" data-act="sair">Sair</button>`;
 }
 
@@ -349,7 +380,7 @@ function render() {
     void fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify({ type: "tutorialMark", check: "arvore" }) }).catch(() => {});
   }
   const html = tab === "guias" ? guidesTab() : tab === "perfil" ? profile(c) : tab === "tracos" ? tracosTab(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
-  $("#app").innerHTML = stale + html + (reveal ? revealModal() : "");
+  $("#app").innerHTML = stale + html + (reveal ? revealModal() : "") + (shopAsk && tab === "shards" ? shopModal() : "");
   // foto quebrada (ficha sem imagem válida): cai para o desenho e não tenta de novo
   document.querySelectorAll<HTMLImageElement>("img[data-photo]").forEach((img) =>
     img.addEventListener("error", () => { if (!photoFailed) { photoFailed = true; render(); } }, { once: true }),
@@ -434,9 +465,10 @@ function overview(c: Char) {
       </div>` : ""}
     </div>`;
 
+  const frame = getCosmetic(s.premium.equipped.moldura);
   const portrait = `
     <div class="p-port">
-      <div class="card portrait" style="${RVAR(l.rarity)}">
+      <div class="card portrait ${frame ? "cframe" : ""}" style="${RVAR(l.rarity)}${frame ? `;--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}">
         <div class="frame ${ph ? "" : "noimg"}">
           ${ph ? `<img class="ph" src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo>` : `<div class="empty-ph">${SILHOUETTE}<span>${f ? "Ficha sem imagem" : "Sem foto de personagem"}<br><small>A imagem vem da aparência da sua ficha (/ficha).</small></span></div>`}
         </div>
@@ -736,34 +768,142 @@ function revealModal() {
 
 // ---------- shards ----------
 
+const oddsLine = (o: Record<Rarity, number>) =>
+  (["comum", "rara", "epica", "lendaria", "mitica"] as Rarity[]).map((r) => `<span style="${RVAR(r)};color:var(--rar)">${RARITY_LABEL[r]} ${(o[r] * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span>`).join("");
+
+/** Prévia do visual: degradê nas cores do item, com o desenho do tipo. */
+function cosPreview(def: CosmeticDef, size = "") {
+  const k = COSMETIC_KINDS.find((x) => x.id === def.kind)!;
+  return `<div class="cos-prev ${def.kind} ${size}" style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${glyph(k.glyph, "gl")}</div>`;
+}
+
+function cosStatus(e: CatalogEntry) {
+  if (e.owned) return e.equipped ? `<span class="cos-st on">${glyph("olho", "gl xs")}Equipado</span>` : `<span class="cos-st own">Na coleção</span>`;
+  if (!e.def.live) return `<span class="cos-st">Em produção</span>`;
+  if (!e.onSale || !e.price) return `<span class="cos-st">Preço a definir</span>`;
+  return `<span class="price">${glyph("shard", "gl sm")}${num(e.price)}</span>`;
+}
+
+function cosCard(e: CatalogEntry, bal: number) {
+  const short = e.onSale && e.price && !e.owned && bal < e.price;
+  const btn = e.owned
+    ? e.equipped
+      ? `<button class="btn" data-shop="unequip" data-kind="${e.def.kind}">Tirar</button>`
+      : `<button class="btn" data-shop="equip" data-id="${e.def.id}">Equipar</button>`
+    : e.onSale && e.price
+      ? `<button class="btn prem" data-shop="ask" data-id="${e.def.id}" ${short ? `disabled title="Faltam ${num(e.price - bal)} Ego Shards"` : ""}>Comprar</button>`
+      : "";
+  return `<div class="cos ${e.owned ? "owned" : ""} ${e.equipped ? "eq" : ""}">
+    ${cosPreview(e.def)}
+    <div class="cos-txt"><b>${esc(e.def.name)}</b><p>${esc(e.def.desc)}</p>${e.def.odds ? `<p class="odds">Chances: ${e.def.odds.map((o) => `${esc(o.label)} ${(o.chance * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`).join(" · ")}</p>` : ""}</div>
+    <div class="cos-foot">${cosStatus(e)}${btn}</div>
+  </div>`;
+}
+
 function shardsTab() {
-  const sh = S!.shards;
-  const OFFERS: [string, string, string][] = [
-    ["moeda-premium", "Pacotes de Shards", "Compre Shards para usar na loja do EGO."],
-    ["passe-temporada", "Passe de temporada", "Recompensas extras ao longo da temporada, com Flows exclusivos."],
-    ["loja", "Visuais", "Itens cosméticos para o seu jogador."],
+  const p = S!.premium;
+  const bal = p.balance;
+  const LIVE: [string, string, string, number, string, Record<Rarity, number>][] = [
+    ["traco", "Espaço de traço", "Mais um espaço de traço, com giro na hora.", TRAIT_SLOT_COST, `até ${MAX_TRAIT_SLOTS} espaços`, traitOdds()],
+    ["flow", "Giro de Flow", `Novos Flows para equipar (nível ${FLOW_UNLOCK_LEVEL}). 10× por ${num(FLOW_ROLL10_COST)}.`, FLOW_ROLL_COST, "repetido devolve parte", flowOdds()],
   ];
-  const LIVE: [string, string, string, number][] = [
-    ["traco", "Espaço de traço", "Mais um espaço de traço, com giro na hora.", TRAIT_SLOT_COST],
-    ["flow", "Giro de Flow", "Novos Flows para equipar (nível 15).", FLOW_ROLL_COST],
-  ];
+  const groups = COSMETIC_KINDS.map((k) => ({ k, items: p.catalog.filter((e) => e.def.kind === k.id) })).filter((g) => g.items.length);
+  const catalog = groups
+    .map(({ k, items }) => `<div class="cos-group">
+      <h3>${glyph(k.glyph, "gl sm")}${k.label} <small>${items.filter((e) => e.owned).length}/${items.length}</small></h3>
+      <p class="dest">${glyph("alvo", "gl xs")}${esc(k.dest)}</p>
+      <div class="cos-grid">${items.map((e) => cosCard(e, bal)).join("")}</div>
+    </div>`)
+    .join("");
+
+  const active = p.sources.filter((s) => s.active);
+  const later = p.sources.filter((s) => !s.active).map((s) => SHARD_SOURCES.find((x) => x.id === s.id)!.name);
+  const sources = `<div class="src-list">${active
+    .map((s) => {
+      const def = SHARD_SOURCES.find((x) => x.id === s.id)!;
+      return `<div class="src">${glyph(def.glyph, "gl md")}<div><b>${def.name}${s.amount ? ` · ${num(s.amount)}` : ""}</b><p>${esc(def.desc)}</p></div></div>`;
+    })
+    .join("")}</div>${later.length ? `<p class="muted" style="font-size:12px;margin:10px 0 0">Em definição: ${later.join(", ").toLowerCase()}.</p>` : ""}`;
+
+  const fp = p.firstPurchase;
+  const packs = p.packs.length
+    ? `<div class="packs">${p.packs
+        .map((k) => {
+          const first = fp.enabled && !fp.used ? Math.floor((k.base * fp.percent) / 100) : 0;
+          return `<div class="pack">
+            <b>${esc(k.name)}</b>
+            <div class="pk-total">${glyph("shard", "gl sm")}${num(packTotal(k) + first)}</div>
+            <small>${num(k.base)} base${k.bonus ? ` + ${num(k.bonus)} bônus` : ""}${first ? ` + ${num(first)} 1ª compra` : ""}</small>
+            <span class="pk-price">${brl(k.priceCents)}</span>
+            <button class="btn prem" disabled title="${p.payments.enabled ? "Em breve" : "Compra de saldo desativada"}">${p.payments.enabled ? "Comprar" : "Em breve"}</button>
+          </div>`;
+        })
+        .join("")}</div>`
+    : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Pacotes em definição</b><p>Quantidades, bônus e preços dos pacotes de apoio ainda não foram definidos.</p></div>`;
+  const payNote = p.payments.enabled
+    ? `Pagamento por ${p.payments.methods.map((m) => PAYMENT_METHOD_LABEL[m]).join(" ou ")} (Mercado Pago). O saldo entra só depois que o pagamento é confirmado.`
+    : "A compra de saldo com dinheiro real ainda não está disponível. Quando abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois da confirmação do pagamento.";
+
+  const orders = p.orders.length
+    ? `<div class="card" style="margin-top:16px"><h2>${icon("calendario-evento", "ico md")}Seus pedidos</h2><div class="ledger">${p.orders
+        .map((o) => `<div><span class="ord ${o.status}">${ORDER_STATUS_LABEL[o.status]}</span><span style="flex:1">${esc(o.packName)} · ${num(o.base + o.bonus + o.firstBonus)} Shards · ${brl(o.amountCents)} · ${PAYMENT_METHOD_LABEL[o.method]}</span><small class="muted">${ago(o.updatedAt)}</small></div>`)
+        .join("")}</div></div>`
+    : "";
+
   return `
     <div class="card shard-hero" style="margin-bottom:16px">
-      <div class="big">${icon("moeda-premium", "ico xl")}<div><small>Seu saldo</small><b>${num(sh.balance)}</b></div></div>
-      <p><b>Ego Shards</b> são a moeda paga do EGO, separada das moedas que você ganha jogando. Compram espaços de traço, giros de Flow, passe e visuais. Não mudam atributos nem tetos.</p>
+      <div class="big">${icon("moeda-premium", "ico xl")}<div><small>Seu saldo</small><b>${num(bal)}</b></div></div>
+      <p><b>Ego Shards</b> são a moeda de apoio do EGO. O saldo é da sua conta do Discord: vale aqui e no bot (<b>/loja-premium</b>) e continua com você se a ficha for recriada. Não expira, não se transfere e não vira moeda comum.</p>
     </div>
-    <div class="grid2" style="grid-template-columns:1fr 360px">
+    <div class="grid2 shard-grid">
       <div class="card">
-        <h2>${icon("loja", "ico md")}Loja de Shards <small>em breve</small></h2>
-        <div class="shop">${LIVE.map(([g, t, d, p]) => `<div class="offer live" data-tab="tracos">${glyph(g, "gl lg")}<b>${t}</b><p>${d}</p><span class="price">${glyph("shard", "gl sm")}${num(p)}</span></div>`).join("")}${OFFERS.map(([ic, t, d]) => `<div class="offer"><span class="soon">Em breve</span>${icon(ic, "ico lg")}<b>${t}</b><p>${d}</p></div>`).join("")}</div>
+        <h2>${icon("loja", "ico md")}Catálogo <small>visuais · não mudam nada em campo</small></h2>
+        <div class="shop" style="margin-bottom:18px">${LIVE.map(([g, t, d, pr, note, odds]) => `<div class="offer live" data-tab="tracos">${glyph(g, "gl lg")}<b>${t}</b><p>${d}</p><p class="odds"><span>Chances:</span>${oddsLine(odds)}</p><span class="price">${glyph("shard", "gl sm")}${num(pr)} <small class="muted" style="font-size:11px">${note}</small></span></div>`).join("")}</div>
+        ${catalog}
       </div>
-      <div class="card">
-        <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
-        ${sh.history.length
-          ? `<div class="ledger">${sh.history.map((h) => `<div><span class="${h.delta >= 0 ? "pos" : "neg"}">${h.delta >= 0 ? "+" : ""}${num(h.delta)}</span><span style="flex:1">${esc(h.reason)}</span><small class="muted">${ago(h.createdAt)}</small></div>`).join("")}</div>`
-          : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Nenhuma movimentação</b><p>Quando você receber ou gastar Shards, aparece aqui.</p></div>`}
+      <div class="side-col">
+        <div class="card">
+          <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
+          ${p.history.length
+            ? `<div class="ledger">${p.history.map((h) => `<div><span class="${h.delta >= 0 ? "pos" : "neg"}">${h.delta >= 0 ? "+" : ""}${num(h.delta)}</span><span style="flex:1">${esc(h.reason)}</span><small class="muted">${ago(h.createdAt)}</small></div>`).join("")}</div>`
+            : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Nenhuma movimentação</b><p>Quando você receber ou gastar Shards, aparece aqui.</p></div>`}
+        </div>
+        <div class="card">
+          <h2>${glyph("mais", "gl md")}Como conseguir</h2>
+          ${sources}
+        </div>
       </div>
+    </div>
+    <div class="card" style="margin-top:16px">
+      <h2>${icon("moeda-premium", "ico md")}Pacotes de apoio ${fp.enabled && !fp.used ? `<small>1ª compra: +${fp.percent}% da base</small>` : ""}</h2>
+      ${packs}
+      <p class="muted" style="font-size:12.5px;margin:12px 0 0">${payNote}</p>
+    </div>
+    ${orders}
+    <div class="card" style="margin-top:16px">
+      <h2>${glyph("guia", "gl md")}Perguntas frequentes</h2>
+      <div class="faq">${SHARD_FAQ.map((f) => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join("")}</div>
     </div>`;
+}
+
+/** Confirmação de compra: prévia, preço, destino e saldo depois. */
+function shopModal() {
+  const p = S!.premium;
+  const e = p.catalog.find((x) => x.def.id === shopAsk);
+  if (!e || !e.price) return "";
+  const k = COSMETIC_KINDS.find((x) => x.id === e.def.kind)!;
+  const after = p.balance - e.price;
+  return `<div class="modal" data-shop="cancel"><div class="card" role="dialog" aria-label="Confirmar compra">
+    <h2>${icon("loja", "ico md")}Confirmar compra</h2>
+    <div class="buy-row">${cosPreview(e.def, "lg")}<div><b style="font-size:17px">${esc(e.def.name)}</b><div class="muted" style="font-size:12.5px">${k.label}</div><p style="margin:6px 0 0;font-size:13px">${esc(e.def.desc)}</p></div></div>
+    <div class="buy-facts">
+      <div><small>Preço</small><b>${glyph("shard", "gl sm")}${num(e.price)}</b></div>
+      <div><small>Saldo depois</small><b class="${after < 0 ? "neg" : ""}">${num(after)}</b></div>
+    </div>
+    <p class="muted" style="font-size:12.5px">${glyph("alvo", "gl xs")}Destino: ${esc(k.dest)} O item vai para a sua coleção${p.equipped[e.def.kind] ? "" : " e já fica equipado"}.</p>
+    ${e.def.odds ? `<p class="odds">Chances: ${e.def.odds.map((o) => `${esc(o.label)} ${(o.chance * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`).join(" · ")}</p>` : ""}
+    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-shop="cancel">Cancelar</button><button class="btn prem" data-shop="buy" data-id="${e.def.id}" ${after < 0 ? "disabled" : ""}>Comprar por ${num(e.price)}</button></div>
+  </div></div>`;
 }
 
 function nodeState(c: Char, n: TreeNode): "owned" | "avail" | "locked" {
@@ -1016,7 +1156,7 @@ function itemDrawer(c: Char) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-tact],[data-fact],[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-shop],[data-tact],[data-fact],[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
@@ -1024,6 +1164,14 @@ document.addEventListener("click", (ev) => {
     if (ev.target !== el && el.tagName !== "BUTTON") return;
     reveal = null;
     render();
+    return;
+  }
+  if (d.shop) {
+    if (d.shop === "cancel") { if (ev.target !== el && el.tagName !== "BUTTON") return; shopAsk = null; render(); return; }
+    if (d.shop === "ask") { shopAsk = d.id ?? null; render(); return; }
+    if (d.shop === "buy") { shopAsk = null; const name = getCosmetic(d.id)?.name ?? "Item"; return void act({ type: "premiumBuy", id: d.id }, `${name} comprado!`); }
+    if (d.shop === "equip") return void act({ type: "premiumEquip", id: d.id }, "Visual equipado");
+    if (d.shop === "unequip") return void act({ type: "premiumUnequip", kind: d.kind }, "Visual tirado");
     return;
   }
   if (d.tact === "roll") return void act({ type: "traitRoll" });
@@ -1094,7 +1242,7 @@ document.addEventListener("click", (ev) => {
 });
 
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && (flowOpen || reveal)) { flowOpen = false; reveal = null; render(); }
+  if (e.key === "Escape" && (flowOpen || reveal || shopAsk)) { flowOpen = false; reveal = null; shopAsk = null; render(); }
 });
 
 void load();

@@ -60,6 +60,7 @@ import { isStaff } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { setupTutorial } from "./tutorial";
 import { setupWelcome } from "./welcome";
+import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
@@ -101,6 +102,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   },
   { name: "jogar", description: "Abre a Activity do EGO" },
   { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
+  PREMIUM_COMMAND,
   {
     name: "admin",
     description: "Ferramentas da staff",
@@ -275,6 +277,8 @@ const ficha = setupFicha(repo, client);
 const events = setupEvents(repo, client);
 const welcome = setupWelcome(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
+(COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS);
+const premium = setupPremium(repo);
 
 client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
@@ -340,6 +344,9 @@ async function onCommand(i: ChatInputCommandInteraction) {
     }
     case "tutorial":
       return tutorial.onCommand(i);
+    case "loja-premium":
+      // saldo e visuais são da conta (não precisa de ficha)
+      return premium.onCommand(i);
     case "guias": {
       const slug = i.options.getString("assunto");
       const g = slug ? getGuide(slug) : undefined;
@@ -456,6 +463,8 @@ async function onAdmin(i: ChatInputCommandInteraction) {
   const sub = i.options.getSubcommand();
   const staff = i.user.id;
   const audit = (action: string, target: string | null, data: unknown) => repo.progress.audit(staff, action, target, data);
+  const loja = onPremiumAdmin(repo, i, sub, audit);
+  if (loja) return loja;
   if (sub === "anuncios") {
     const ch = i.options.getChannel("canal", true);
     repo.setSetting("announce_channel", ch.id);
@@ -597,6 +606,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
+  if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";

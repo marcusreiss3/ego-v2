@@ -26,6 +26,8 @@ export interface RosterData {
   rarity: Rarity | null;
   /** Retrato na Activity (foto da ficha ou bot de escola). */
   portrait?: string | null;
+  /** Visuais equipados (só aparência). */
+  cosmetics?: { aura?: string | null };
 }
 
 const SLOT_ROLE: Record<string, Role> = { G: 'goleiro', '1': 'atacante', '2': 'ponta', '3': 'ponta', '4': 'meia', '5': 'zagueiro' };
@@ -67,6 +69,7 @@ export function applyRosterSetup(p: PlayerSetup, r: RosterData): void {
   p.traits = [...r.traits];
   p.flow = r.flow;
   p.portrait = r.portrait ?? null;
+  p.cosmetics = { aura: r.cosmetics?.aura ?? null };
   if (r.rarity) p.rarity = r.rarity;
 }
 

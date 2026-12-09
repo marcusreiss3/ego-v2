@@ -2,7 +2,7 @@
 // atributos, árvore, montagem, linhagens e mochila. A página fica em client/site/ (servida pelo Vite).
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type GearSlot } from "@ego/content";
+import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot } from "@ego/content";
 import { capsOf, lineageSlotsAt, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
 
 const COOKIE = "ego_session";
@@ -80,10 +80,12 @@ function state(repo: Repo, uid: string) {
     items: repo.items(uid),
     matches: repo.matchesOf(uid, 12),
     shards: repo.shards(uid),
+    // loja de Ego Shards: saldo, histórico, catálogo (preço, coleção, equipados), fontes, pacotes, pedidos
+    premium: repo.premium.view(uid),
     ficha: fichaInfo(repo, uid),
     // a página usa para saber se há foto (ficha ou avatar do Discord) e se o servidor é novo o bastante
     avatar: !!repo.getSetting(`avatar:${uid}`),
-    api: 2,
+    api: 3,
   };
 }
 
@@ -141,6 +143,15 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.rollFlow(uid, a.count === 10 ? 10 : 1);
     case "flowEquip":
       return repo.equipFlow(uid, a.id === null ? null : s(a.id));
+    case "premiumBuy": {
+      // desconta e entrega na mesma transação; o bot (/loja-premium) usa a mesma função
+      const r = repo.premium.buy(uid, s(a.id));
+      return r.ok ? { ok: true, bought: r.item.id, equipped: r.equipped } : r;
+    }
+    case "premiumEquip":
+      return repo.premium.equip(uid, s(a.id));
+    case "premiumUnequip":
+      return repo.premium.unequip(uid, s(a.kind) as CosmeticKind);
     case "tutorialMark":
       // exercícios do /tutorial que também valem pelo portal (abrir o perfil, as missões, a árvore)
       if (!["perfil", "missoes", "arvore"].includes(a.check)) return { ok: false, error: "Exercício inválido" };
@@ -163,7 +174,9 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
       return true;
     }
     setSession(req, res, r.session, 7 * 86400);
-    redirect(res, "/site/");
+    // /loja-premium manda direto para a aba Shards
+    const aba = url.searchParams.get("aba") ?? "";
+    redirect(res, ["shards", "guias", "tracos"].includes(aba) ? `/site/#${aba}` : "/site/");
     return true;
   }
 

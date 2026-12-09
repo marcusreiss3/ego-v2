@@ -62,6 +62,9 @@ import {
   type Item,
   type MaterialId,
   type PityState,
+  COSMETICS,
+  COSMETIC_KINDS,
+  type CosmeticKind,
 } from '@ego/content';
 import {
   autoLoadout,
@@ -87,9 +90,11 @@ import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
 import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
+import { createPremiumStore, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
 
 export * from './ficha';
 export * from './tutorial';
+export * from './premium';
 export * from './character';
 export * from './time';
 export * from './progress/index';
@@ -110,6 +115,8 @@ export interface RosterData {
   rarity: Rarity | null;
   /** Retrato na Activity: a foto da ficha aprovada (servida por /api/portrait/<id>) ou null. */
   portrait?: string | null;
+  /** Visuais equipados (só aparência; não mudam nada em campo). */
+  cosmetics?: { aura?: string | null };
 }
 
 export interface MatchRecord {
@@ -188,6 +195,7 @@ const MIGRATIONS = [
   ...PROGRESS_MIGRATIONS,
   ...EVENT_MIGRATIONS,
   ...TUTORIAL_MIGRATIONS,
+  ...PREMIUM_MIGRATIONS,
 ];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
@@ -293,6 +301,8 @@ export interface Repo {
   events: EventStore;
   /** Tutorial de jogador novo (/tutorial): etapas, exercícios e recompensa inicial (uma vez por conta). */
   tutorial: TutorialStore;
+  /** Loja de Ego Shards: visuais (compra, coleção, equipados), configuração e pedidos de compra de saldo. Por conta. */
+  premium: PremiumStore;
   /** O que a ficha leva para o campo (atributos, linhagens, técnicas, equipamento, traços, Flow). */
   rosterOf(discordId: string): RosterData | null;
   close(): void;
@@ -303,6 +313,11 @@ export type TraitResult = { ok: true; roll: TraitRoll; character: CharacterRow }
 export interface OpenDbOptions {
   /** Relógio (testes). */
   now?: () => number;
+  /**
+   * A integração de pagamento (Mercado Pago) está pronta? Enquanto ela não existir, fica false e a compra de saldo
+   * com dinheiro real não liga (nem pela staff).
+   */
+  paymentsReady?: () => boolean;
 }
 
 export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
@@ -877,6 +892,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
             items: (db.prepare('SELECT id FROM item WHERE discord_id = ?').all(discordId) as { id: string }[]).map((r) => r.id),
             mastery: db.prepare('SELECT lineage, xp, updated_at FROM lineage_mastery WHERE discord_id = ?').all(discordId),
             rewards: db.prepare('SELECT lineage, reward_id, unlocked_at FROM mastery_reward WHERE discord_id = ?').all(discordId),
+            cosmetics: repo.premium.owned(discordId).map((r) => r.id),
+            equippedCosmetics: repo.premium.equipped(discordId),
           };
           repo.setSetting(key, JSON.stringify(snap));
         }
@@ -912,6 +929,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           insM.run(discordId, l.id, mxp, t);
           for (const r of masteryRewardsUpTo(MASTERY_MAX)) insR.run(discordId, l.id, r.id, t);
         }
+        // todos os visuais (os de antes do modo teste ficam guardados na cópia)
+        for (const v of COSMETICS) repo.premium.grant(discordId, v.id, 'modo teste');
         refreshTree(c);
         repo.saveCharacter(c);
         return { ok: true as const, item: null, character: c };
@@ -929,6 +948,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           items: string[];
           mastery: { lineage: string; xp: number; updated_at: number }[];
           rewards: { lineage: string; reward_id: string; unlocked_at: number }[];
+          cosmetics?: string[];
+          equippedCosmetics?: Partial<Record<CosmeticKind, string>>;
         };
         const t = Date.now();
         const keep = new Set(snap.items);
@@ -941,6 +962,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         for (const r of snap.rewards) insR.run(discordId, r.lineage, r.reward_id, r.unlocked_at);
         const bal = shardBalance(discordId);
         if (bal !== snap.shards) ledgerStmt.run(discordId, 'shards', snap.shards - bal, snap.shards, 'fim do modo teste', t);
+        // visuais ganhos ou comprados com os Shards de teste saem; os equipados voltam a ser os de antes
+        repo.premium.removeExcept(discordId, snap.cosmetics ?? []);
+        for (const k of COSMETIC_KINDS) repo.premium.unequip(discordId, k.id);
+        for (const id of Object.values(snap.equippedCosmetics ?? {})) if (id) repo.premium.equip(discordId, id);
         const c = normalize(JSON.parse(snap.char) as CharacterRow);
         const cur = repo.getCharacter(discordId);
         if (cur && cur.coins !== c.coins) ledgerStmt.run(discordId, 'coins', c.coins - cur.coins, c.coins, 'fim do modo teste', t);
@@ -1064,6 +1089,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     progress: null as unknown as ProgressService,
     events: null as unknown as EventStore,
     tutorial: null as unknown as TutorialStore,
+    premium: null as unknown as PremiumStore,
 
     rosterOf(discordId) {
       const c = repo.getCharacter(discordId);
@@ -1083,6 +1109,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         flow: c.flows?.equipped ?? null,
         rarity: getLineage(c.lineages[0])?.rarity ?? null,
         portrait: portraitOf(discordId),
+        cosmetics: { aura: repo.premium.equipped(discordId).aura ?? null },
       };
     },
 
@@ -1129,6 +1156,19 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       const r = repo.grantShards(id, n, reason);
       if (!r.ok) throw new Error(r.error);
     },
+  });
+
+  repo.premium = createPremiumStore({
+    db,
+    tx,
+    now,
+    balance: (id) => shardBalance(id),
+    ledger: (id, delta, balance, reason) => void ledgerStmt.run(id, 'shards', delta, balance, reason, Date.now()),
+    history: (id, limit) => repo.shards(id, limit).history,
+    getSetting: (k) => repo.getSetting(k),
+    setSetting: (k, v) => repo.setSetting(k, v),
+    tutorialShards: () => repo.tutorial.reward().shards,
+    paymentsReady: opts.paymentsReady ?? (() => false),
   });
 
   repo.fichas = createFichaStore(db, {

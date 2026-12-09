@@ -17,3 +17,4 @@ export * from './events';
 export * from './school-bots';
 export * from './tutorial';
 export * from './guides';
+export * from './premium';
