@@ -83,6 +83,7 @@ export function createMissions(ctx: Ctx, xp: XpService) {
       row.completedAt = now;
       const paid = pay(discordId, row);
       done.push(row);
+      ctx.progressEvent?.(discordId, `missao:${row.periodKey}:${row.missionId}`, row.period === 'daily' ? 'missao-diaria' : 'missao-semanal', {});
       ctx.notify(discordId, 'missao', { id: row.missionId, name: row.def.name, desc: row.def.desc, period: row.period, xp: paid ? row.xp : 0, coins: paid ? row.coins : 0 });
     }
     return done;
@@ -109,6 +110,7 @@ export function createMissions(ctx: Ctx, xp: XpService) {
         if (!ctx.getChar(discordId)) return [];
         const now = ctx.now();
         if (!insEvent.run(discordId, ref, kind, JSON.stringify(stats), now).changes) return [];
+        ctx.progressEvent?.(discordId, ref, kind, stats as Record<string, number | undefined>);
         const done: MissionRow[] = [];
         for (const period of ['daily', 'weekly'] as MissionPeriod[]) {
           const rows = ensure(discordId, period, now);

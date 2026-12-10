@@ -1,0 +1,357 @@
+{
+  "name": "Temporada 1",
+  "startsAt": "2027-01-04T00:00:00-03:00",
+  "endsAt": "2027-03-01T00:00:00-03:00",
+  "premiumPrice": 550,
+  "claimDays": 7,
+  "xpBands": [
+    {
+      "upTo": 10,
+      "xp": 400
+    },
+    {
+      "upTo": 30,
+      "xp": 600
+    },
+    {
+      "upTo": 49,
+      "xp": 800
+    }
+  ],
+  "rewards": {
+    "free": {
+      "1": {
+        "type": "moedas",
+        "amount": 105
+      },
+      "3": {
+        "type": "moedas",
+        "amount": 115
+      },
+      "5": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "7": {
+        "type": "moedas",
+        "amount": 135
+      },
+      "9": {
+        "type": "moedas",
+        "amount": 145
+      },
+      "10": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "11": {
+        "type": "moedas",
+        "amount": 155
+      },
+      "13": {
+        "type": "moedas",
+        "amount": 165
+      },
+      "15": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "17": {
+        "type": "moedas",
+        "amount": 185
+      },
+      "19": {
+        "type": "moedas",
+        "amount": 195
+      },
+      "20": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "21": {
+        "type": "moedas",
+        "amount": 205
+      },
+      "23": {
+        "type": "moedas",
+        "amount": 215
+      },
+      "25": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "27": {
+        "type": "moedas",
+        "amount": 235
+      },
+      "29": {
+        "type": "moedas",
+        "amount": 245
+      },
+      "30": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "31": {
+        "type": "moedas",
+        "amount": 255
+      },
+      "33": {
+        "type": "moedas",
+        "amount": 265
+      },
+      "35": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "37": {
+        "type": "moedas",
+        "amount": 285
+      },
+      "39": {
+        "type": "moedas",
+        "amount": 295
+      },
+      "40": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "41": {
+        "type": "moedas",
+        "amount": 305
+      },
+      "43": {
+        "type": "moedas",
+        "amount": 315
+      },
+      "45": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      },
+      "47": {
+        "type": "moedas",
+        "amount": 335
+      },
+      "49": {
+        "type": "moedas",
+        "amount": 345
+      },
+      "50": {
+        "type": "material",
+        "material": "couro",
+        "amount": 2
+      }
+    },
+    "premium": {
+      "1": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "2": {
+        "type": "xp",
+        "amount": 150
+      },
+      "3": {
+        "type": "shards",
+        "amount": 20
+      },
+      "4": {
+        "type": "xp",
+        "amount": 150
+      },
+      "5": {
+        "type": "item",
+        "rarity": "rara"
+      },
+      "6": {
+        "type": "shards",
+        "amount": 20
+      },
+      "7": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "8": {
+        "type": "xp",
+        "amount": 150
+      },
+      "9": {
+        "type": "shards",
+        "amount": 20
+      },
+      "10": {
+        "type": "cosmetico",
+        "id": "moldura-neon"
+      },
+      "11": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "12": {
+        "type": "shards",
+        "amount": 20
+      },
+      "13": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "14": {
+        "type": "xp",
+        "amount": 150
+      },
+      "15": {
+        "type": "item",
+        "rarity": "rara"
+      },
+      "16": {
+        "type": "xp",
+        "amount": 150
+      },
+      "17": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "18": {
+        "type": "shards",
+        "amount": 20
+      },
+      "19": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "20": {
+        "type": "cosmetico",
+        "id": "trilha-brasa"
+      },
+      "21": {
+        "type": "shards",
+        "amount": 20
+      },
+      "22": {
+        "type": "xp",
+        "amount": 150
+      },
+      "23": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "24": {
+        "type": "shards",
+        "amount": 20
+      },
+      "25": {
+        "type": "item",
+        "rarity": "rara"
+      },
+      "26": {
+        "type": "xp",
+        "amount": 150
+      },
+      "27": {
+        "type": "shards",
+        "amount": 20
+      },
+      "28": {
+        "type": "xp",
+        "amount": 150
+      },
+      "29": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "30": {
+        "type": "cosmetico",
+        "id": "aura-abissal"
+      },
+      "31": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "32": {
+        "type": "xp",
+        "amount": 150
+      },
+      "33": {
+        "type": "shards",
+        "amount": 20
+      },
+      "34": {
+        "type": "xp",
+        "amount": 150
+      },
+      "35": {
+        "type": "item",
+        "rarity": "rara"
+      },
+      "36": {
+        "type": "shards",
+        "amount": 20
+      },
+      "37": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "38": {
+        "type": "xp",
+        "amount": 150
+      },
+      "39": {
+        "type": "shards",
+        "amount": 20
+      },
+      "40": {
+        "type": "cosmetico",
+        "id": "moldura-ouro"
+      },
+      "41": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "42": {
+        "type": "shards",
+        "amount": 20
+      },
+      "43": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "44": {
+        "type": "xp",
+        "amount": 150
+      },
+      "45": {
+        "type": "item",
+        "rarity": "rara"
+      },
+      "46": {
+        "type": "xp",
+        "amount": 150
+      },
+      "47": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "48": {
+        "type": "shards",
+        "amount": 20
+      },
+      "49": {
+        "type": "moedas",
+        "amount": 250
+      },
+      "50": {
+        "type": "flow",
+        "id": "coroa_do_campeao"
+      }
+    }
+  }
+}

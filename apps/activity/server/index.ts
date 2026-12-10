@@ -38,7 +38,7 @@ import {
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, openDb, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
+import { dayKey, openDb, paymentsConfigured, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
   applyRosterLive,
@@ -77,7 +77,8 @@ if (!CLIENT_ID || !CLIENT_SECRET) {
 const root = fileURLToPath(new URL("../client", import.meta.url));
 const MODES: ModeId[] = ["3v3", "4v4", "5v5", "6v6"];
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
-const repo = openDb(DB_FILE);
+// pagamentos só ligam com o checkout de produção configurado (MP_ACCESS_TOKEN + MP_WEBHOOK_SECRET)
+const repo = openDb(DB_FILE, { paymentsReady: paymentsConfigured });
 /** Libera todas as dificuldades e níveis de treino (testes; as áreas só avançam com as competições da fase 9). */
 const UNLOCK_ALL = process.env.ACTIVITY_UNLOCK_ALL === "1";
 /** Só para testes: encurta o tempo e o intervalo das partidas oficiais (padrão 10 min e 2 min). */

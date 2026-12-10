@@ -51,24 +51,15 @@ import {
   type TechDef,
   type TechLevel,
   type TreeNode,
-  COSMETIC_KINDS,
-  ORDER_STATUS_LABEL,
-  PAYMENT_METHOD_LABEL,
   SHARD_FAQ,
   SHARD_SOURCES,
-  brl,
   getCosmetic,
-  packTotal,
-  type CosmeticDef,
-  type CosmeticKind,
-  type OrderStatus,
-  type PaymentMethod,
-  type ShardPack,
   type ShardSourceId,
 } from "@ego/content";
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon, slotIcon } from "../icons";
 import { ATTR_COLOR, ATTR_GLYPH, glyph } from "./glyphs";
 import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
+import { bindMarket, collectionSection, flipCard, hiddenCount, left, packModal, packsSection, passBuyModal, passCard, passTab, resetModal, weeklyBuyModal, weeklyTab, weeklyTeaser, type PassView, type StorePremium, type WeeklyView } from "./store";
 
 type Char = {
   discordId: string;
@@ -113,22 +104,18 @@ type State = {
   progression: Progression | null;
   /** Loja de Ego Shards (falta = servidor antigo). */
   premium: Premium;
+  /** Passe de Batalha (o mesmo do /passe). */
+  pass: PassView;
+  /** Loja semanal da conta. */
+  weekly: WeeklyView;
   /** Há avatar do Discord guardado (foto de reserva). */
   avatar?: boolean;
   /** Versão da API do site (falta = servidor antigo rodando). */
   api?: number;
 };
-type CatalogEntry = { def: CosmeticDef; price: number | null; onSale: boolean; owned: boolean; equipped: boolean };
-type Premium = {
-  balance: number;
+type Premium = StorePremium & {
   history: { delta: number; balance: number; reason: string; createdAt: number }[];
-  catalog: CatalogEntry[];
-  equipped: Partial<Record<CosmeticKind, string>>;
-  packs: ShardPack[];
-  firstPurchase: { enabled: boolean; percent: number; used: boolean };
   sources: { id: ShardSourceId; active: boolean; amount?: number }[];
-  payments: { enabled: boolean; methods: PaymentMethod[] };
-  orders: { id: string; packName: string; base: number; bonus: number; firstBonus: number; amountCents: number; method: PaymentMethod; status: OrderStatus; createdAt: number; updatedAt: number }[];
 };
 type MissionRow = { missionId: string; goal: number; progress: number; xp: number; coins: number; materials: Partial<Record<MaterialId, number>>; completedAt: number | null; def: MissionDef };
 type MissionPeriodView = { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
@@ -147,11 +134,15 @@ const RVAR = (r: string) => `--rar: var(--${r})`;
 let S: State | null = null;
 type Tab = "perfil" | "tracos" | "arvore" | "montagem" | "linhagens" | "mochila" | "shards" | "guias";
 const initialHash = location.hash.slice(1) || "perfil";
-let tab: Tab = (initialHash === "missoes" ? "perfil" : isGuideHash(initialHash) ? "guias" : initialHash) as Tab;
+let tab: Tab = (initialHash === "missoes" || initialHash === "passe" ? "perfil" : initialHash === "pacotes" || initialHash === "loja-semanal" ? "shards" : isGuideHash(initialHash) ? "guias" : initialHash) as Tab;
 if (tab === "guias") setGuideRoute(initialHash);
 /** Exercício "ver a árvore" do /tutorial já enviado nesta visita. */
 let tutorialArvoreSent = false;
-let profSub: "geral" | "missoes" = initialHash === "missoes" ? "missoes" : "geral";
+let profSub: "geral" | "missoes" | "passe" = initialHash === "missoes" ? "missoes" : initialHash === "passe" ? "passe" : "geral";
+/** Sub-aba de Shards: visão geral (saldo, pacotes, coleção) ou a loja semanal. */
+let shardSub: "geral" | "semanal" = initialHash === "loja-semanal" ? "semanal" : "geral";
+/** Última tela desenhada com a loja semanal: re-render na mesma tela não repete as animações de entrada. */
+let mkShownKey = "";
 let flowOpen = false;
 /** Resultado de giro para revelar (traço ou Flow). */
 let reveal: { title: string; cards: { name: string; sub: string; rarity: Rarity; glyph: string; dup?: boolean }[] } | null = null;
@@ -162,8 +153,16 @@ let selNode: string | null = null;
 let selItem: string | null = null;
 let draft: string[] | null = null;
 let confirmDismantle = false;
-/** Visual aguardando confirmação de compra. */
-let shopAsk: string | null = null;
+/** Pedido em andamento (trava o botão: clique duplo não manda duas compras). */
+let busy = false;
+/** Confirmações abertas: compra do premium, oferta da loja semanal, reset da rotação, pacote. */
+let passAsk = false;
+let wkAsk: string | null = null;
+let wkReset: { rotationId: number; accounts: number } | null = null;
+let packAsk: string | null = null;
+/** Perfil → Passe: bloco de 10 níveis aberto e filtro "só resgatáveis". */
+let passBlock = -1;
+let passOnly = false;
 let attrStep = 1;
 
 // ---------- servidor ----------
@@ -171,7 +170,10 @@ let attrStep = 1;
 /** Campos novos podem faltar se o servidor ainda roda uma versão antiga: completa com o padrão. */
 function normalize(st: State): State {
   st.shards ??= { balance: 0, history: [] };
-  st.premium ??= { balance: st.shards.balance, history: st.shards.history, catalog: [], equipped: {}, packs: [], firstPurchase: { enabled: false, percent: 0, used: false }, sources: [], payments: { enabled: false, methods: [] }, orders: [] };
+  st.premium ??= { balance: st.shards.balance, history: st.shards.history, collection: [], equipped: {}, packs: [], firstPurchase: { enabled: false, percent: 0, used: false }, sources: [], payments: { enabled: false, methods: [] }, orders: [] };
+  st.premium.collection ??= [];
+  st.pass ??= { season: null, next: null, level: 1, xp: 0, into: 0, need: 0, max: false, premium: false, premiumAt: null, canBuy: false, levels: [], claimable: { free: 0, premium: 0 }, premiumUnlockNow: 0, balance: st.premium.balance, hasChar: !!st.char };
+  st.weekly ??= { enabled: false, visible: false, dev: false, rotation: null, schedule: "", offers: [], emptyReason: null };
   st.ficha ??= null;
   st.progression ??= null;
   st.matches ??= [];
@@ -380,7 +382,16 @@ function render() {
     void fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify({ type: "tutorialMark", check: "arvore" }) }).catch(() => {});
   }
   const html = tab === "guias" ? guidesTab() : tab === "perfil" ? profile(c) : tab === "tracos" ? tracosTab(c) : tab === "arvore" ? tree(c) : tab === "montagem" ? loadout(c) : tab === "linhagens" ? lineagesTab(c) : tab === "shards" ? shardsTab() : bag(c);
-  $("#app").innerHTML = stale + html + (reveal ? revealModal() : "") + (shopAsk && tab === "shards" ? shopModal() : "");
+  const modals =
+    (passAsk ? passBuyModal(S.pass, busy) : "") +
+    (wkAsk && tab === "shards" ? weeklyBuyModal(S.weekly, wkAsk, S.premium.balance, busy, !!S.weekly.offers.find((o) => o.id === wkAsk && S!.premium.equipped[o.def.kind])) : "") +
+    (wkReset && tab === "shards" ? resetModal(S.weekly, wkReset, busy) : "") +
+    (packAsk && tab === "shards" ? packModal(S.premium, packAsk, busy) : "");
+  $("#app").innerHTML = stale + html + (reveal ? revealModal() : "") + modals;
+  const mkKey = tab === "shards" && shardSub === "semanal" ? `semanal:${S.weekly.rotation?.id ?? 0}` : "";
+  if (mkKey) bindMarket(mkKey === mkShownKey);
+  else bindMarket(false);
+  mkShownKey = mkKey;
   // foto quebrada (ficha sem imagem válida): cai para o desenho e não tenta de novo
   document.querySelectorAll<HTMLImageElement>("img[data-photo]").forEach((img) =>
     img.addEventListener("error", () => { if (!photoFailed) { photoFailed = true; render(); } }, { once: true }),
@@ -413,8 +424,18 @@ function profile(c: Char) {
     <button class="${profSub === "geral" ? "on" : ""}" data-sub="geral">${icon("xp", "ico xs")}Visão geral</button>
     <button class="${profSub === "missoes" ? "on" : ""}" data-sub="missoes">${icon("missao", "ico xs")}Missões
       ${misTotal ? `<span class="badge ${misDone >= misTotal ? "ok" : misDone ? "hot" : ""}">${misDone}/${misTotal}</span>` : ""}</button>
+    <button class="${profSub === "passe" ? "on" : ""}" data-sub="passe">${icon("passe-temporada", "ico xs")}Passe de Batalha
+      ${passClaimable() ? `<span class="badge hot">${passClaimable()}</span>` : ""}</button>
   </div>
-  ${profSub === "missoes" ? missionsView(c) : overview(c)}`;
+  ${profSub === "missoes" ? missionsView(c) : profSub === "passe" ? passView() : overview(c)}`;
+}
+
+const passClaimable = () => (S ? S.pass.claimable.free + S.pass.claimable.premium : 0);
+
+function passView() {
+  const p = S!.pass;
+  if (passBlock < 0) passBlock = Math.min(4, Math.floor((Math.max(1, p.level) - 1) / 10));
+  return passTab(p, { block: passBlock, only: passOnly, busy });
 }
 
 function overview(c: Char) {
@@ -468,7 +489,7 @@ function overview(c: Char) {
   const frame = getCosmetic(s.premium.equipped.moldura);
   const portrait = `
     <div class="p-port">
-      <div class="card portrait ${frame ? "cframe" : ""}" style="${RVAR(l.rarity)}${frame ? `;--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}">
+      <div class="card portrait ${frame ? `cframe fx-${frame.fx}` : ""}" style="${RVAR(l.rarity)}${frame ? `;--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}">
         <div class="frame ${ph ? "" : "noimg"}">
           ${ph ? `<img class="ph" src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo>` : `<div class="empty-ph">${SILHOUETTE}<span>${f ? "Ficha sem imagem" : "Sem foto de personagem"}<br><small>A imagem vem da aparência da sua ficha (/ficha).</small></span></div>`}
         </div>
@@ -771,51 +792,25 @@ function revealModal() {
 const oddsLine = (o: Record<Rarity, number>) =>
   (["comum", "rara", "epica", "lendaria", "mitica"] as Rarity[]).map((r) => `<span style="${RVAR(r)};color:var(--rar)">${RARITY_LABEL[r]} ${(o[r] * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span>`).join("");
 
-/** Prévia do visual: degradê nas cores do item, com o desenho do tipo. */
-function cosPreview(def: CosmeticDef, size = "") {
-  const k = COSMETIC_KINDS.find((x) => x.id === def.kind)!;
-  return `<div class="cos-prev ${def.kind} ${size}" style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${glyph(k.glyph, "gl")}</div>`;
-}
-
-function cosStatus(e: CatalogEntry) {
-  if (e.owned) return e.equipped ? `<span class="cos-st on">${glyph("olho", "gl xs")}Equipado</span>` : `<span class="cos-st own">Na coleção</span>`;
-  if (!e.def.live) return `<span class="cos-st">Em produção</span>`;
-  if (!e.onSale || !e.price) return `<span class="cos-st">Preço a definir</span>`;
-  return `<span class="price">${glyph("shard", "gl sm")}${num(e.price)}</span>`;
-}
-
-function cosCard(e: CatalogEntry, bal: number) {
-  const short = e.onSale && e.price && !e.owned && bal < e.price;
-  const btn = e.owned
-    ? e.equipped
-      ? `<button class="btn" data-shop="unequip" data-kind="${e.def.kind}">Tirar</button>`
-      : `<button class="btn" data-shop="equip" data-id="${e.def.id}">Equipar</button>`
-    : e.onSale && e.price
-      ? `<button class="btn prem" data-shop="ask" data-id="${e.def.id}" ${short ? `disabled title="Faltam ${num(e.price - bal)} Ego Shards"` : ""}>Comprar</button>`
-      : "";
-  return `<div class="cos ${e.owned ? "owned" : ""} ${e.equipped ? "eq" : ""}">
-    ${cosPreview(e.def)}
-    <div class="cos-txt"><b>${esc(e.def.name)}</b><p>${esc(e.def.desc)}</p>${e.def.odds ? `<p class="odds">Chances: ${e.def.odds.map((o) => `${esc(o.label)} ${(o.chance * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`).join(" · ")}</p>` : ""}</div>
-    <div class="cos-foot">${cosStatus(e)}${btn}</div>
-  </div>`;
-}
-
+/** Ego Shards: saldo · pacotes · card do Passe Premium · loja semanal (+ coleção, movimentações, FAQ). */
 function shardsTab() {
+  const w = S!.weekly;
+  const hidden = w.visible ? hiddenCount(w) : 0;
+  const subs = `<div class="subtabs" role="tablist">
+    <button class="${shardSub === "geral" ? "on" : ""}" data-shsub="geral">${icon("moeda-premium", "ico xs")}Visão geral</button>
+    ${w.visible ? `<button class="${shardSub === "semanal" ? "on" : ""}" data-shsub="semanal">${icon("loja", "ico xs")}Loja semanal${hidden ? ` <span class="badge hot">${hidden}</span>` : ""}</button>` : ""}
+  </div>`;
+  if (shardSub === "semanal" && w.visible) return subs + weeklyTab(w, S!.premium.balance, busy);
+  return subs + shardsOverview();
+}
+
+function shardsOverview() {
   const p = S!.premium;
   const bal = p.balance;
   const LIVE: [string, string, string, number, string, Record<Rarity, number>][] = [
     ["traco", "Espaço de traço", "Mais um espaço de traço, com giro na hora.", TRAIT_SLOT_COST, `até ${MAX_TRAIT_SLOTS} espaços`, traitOdds()],
     ["flow", "Giro de Flow", `Novos Flows para equipar (nível ${FLOW_UNLOCK_LEVEL}). 10× por ${num(FLOW_ROLL10_COST)}.`, FLOW_ROLL_COST, "repetido devolve parte", flowOdds()],
   ];
-  const groups = COSMETIC_KINDS.map((k) => ({ k, items: p.catalog.filter((e) => e.def.kind === k.id) })).filter((g) => g.items.length);
-  const catalog = groups
-    .map(({ k, items }) => `<div class="cos-group">
-      <h3>${glyph(k.glyph, "gl sm")}${k.label} <small>${items.filter((e) => e.owned).length}/${items.length}</small></h3>
-      <p class="dest">${glyph("alvo", "gl xs")}${esc(k.dest)}</p>
-      <div class="cos-grid">${items.map((e) => cosCard(e, bal)).join("")}</div>
-    </div>`)
-    .join("");
-
   const active = p.sources.filter((s) => s.active);
   const later = p.sources.filter((s) => !s.active).map((s) => SHARD_SOURCES.find((x) => x.id === s.id)!.name);
   const sources = `<div class="src-list">${active
@@ -825,85 +820,36 @@ function shardsTab() {
     })
     .join("")}</div>${later.length ? `<p class="muted" style="font-size:12px;margin:10px 0 0">Em definição: ${later.join(", ").toLowerCase()}.</p>` : ""}`;
 
-  const fp = p.firstPurchase;
-  const packs = p.packs.length
-    ? `<div class="packs">${p.packs
-        .map((k) => {
-          const first = fp.enabled && !fp.used ? Math.floor((k.base * fp.percent) / 100) : 0;
-          return `<div class="pack">
-            <b>${esc(k.name)}</b>
-            <div class="pk-total">${glyph("shard", "gl sm")}${num(packTotal(k) + first)}</div>
-            <small>${num(k.base)} base${k.bonus ? ` + ${num(k.bonus)} bônus` : ""}${first ? ` + ${num(first)} 1ª compra` : ""}</small>
-            <span class="pk-price">${brl(k.priceCents)}</span>
-            <button class="btn prem" disabled title="${p.payments.enabled ? "Em breve" : "Compra de saldo desativada"}">${p.payments.enabled ? "Comprar" : "Em breve"}</button>
-          </div>`;
-        })
-        .join("")}</div>`
-    : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Pacotes em definição</b><p>Quantidades, bônus e preços dos pacotes de apoio ainda não foram definidos.</p></div>`;
-  const payNote = p.payments.enabled
-    ? `Pagamento por ${p.payments.methods.map((m) => PAYMENT_METHOD_LABEL[m]).join(" ou ")} (Mercado Pago). O saldo entra só depois que o pagamento é confirmado.`
-    : "A compra de saldo com dinheiro real ainda não está disponível. Quando abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois da confirmação do pagamento.";
-
-  const orders = p.orders.length
-    ? `<div class="card" style="margin-top:16px"><h2>${icon("calendario-evento", "ico md")}Seus pedidos</h2><div class="ledger">${p.orders
-        .map((o) => `<div><span class="ord ${o.status}">${ORDER_STATUS_LABEL[o.status]}</span><span style="flex:1">${esc(o.packName)} · ${num(o.base + o.bonus + o.firstBonus)} Shards · ${brl(o.amountCents)} · ${PAYMENT_METHOD_LABEL[o.method]}</span><small class="muted">${ago(o.updatedAt)}</small></div>`)
-        .join("")}</div></div>`
-    : "";
-
   return `
     <div class="card shard-hero" style="margin-bottom:16px">
       <div class="big">${icon("moeda-premium", "ico xl")}<div><small>Seu saldo</small><b>${num(bal)}</b></div></div>
-      <p><b>Ego Shards</b> são a moeda de apoio do EGO. O saldo é da sua conta do Discord: vale aqui e no bot (<b>/loja-premium</b>) e continua com você se a ficha for recriada. Não expira, não se transfere e não vira moeda comum.</p>
+      <p><b>Ego Shards</b> são a moeda de apoio do EGO. O saldo é da sua conta do Discord: vale aqui e no bot (<b>/loja-premium</b>, <b>/passe</b>) e continua com você se a ficha for recriada. Não expira, não se transfere e não vira moeda comum.</p>
     </div>
-    <div class="grid2 shard-grid">
-      <div class="card">
-        <h2>${icon("loja", "ico md")}Catálogo <small>visuais · não mudam nada em campo</small></h2>
-        <div class="shop" style="margin-bottom:18px">${LIVE.map(([g, t, d, pr, note, odds]) => `<div class="offer live" data-tab="tracos">${glyph(g, "gl lg")}<b>${t}</b><p>${d}</p><p class="odds"><span>Chances:</span>${oddsLine(odds)}</p><span class="price">${glyph("shard", "gl sm")}${num(pr)} <small class="muted" style="font-size:11px">${note}</small></span></div>`).join("")}</div>
-        ${catalog}
-      </div>
+    <div class="grid2 shop-top">
+      ${packsSection(p, busy)}
       <div class="side-col">
+        ${passCard(S!.pass)}
         <div class="card">
-          <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
-          ${p.history.length
-            ? `<div class="ledger">${p.history.map((h) => `<div><span class="${h.delta >= 0 ? "pos" : "neg"}">${h.delta >= 0 ? "+" : ""}${num(h.delta)}</span><span style="flex:1">${esc(h.reason)}</span><small class="muted">${ago(h.createdAt)}</small></div>`).join("")}</div>`
-            : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Nenhuma movimentação</b><p>Quando você receber ou gastar Shards, aparece aqui.</p></div>`}
-        </div>
-        <div class="card">
-          <h2>${glyph("mais", "gl md")}Como conseguir</h2>
-          ${sources}
+          <h2>${glyph("shard", "gl md")}Gastar no seu personagem</h2>
+          <div class="shop">${LIVE.map(([g, t, d, pr, note, odds]) => `<div class="offer live" data-tab="tracos">${glyph(g, "gl lg")}<b>${t}</b><p>${d}</p><p class="odds"><span>Chances:</span>${oddsLine(odds)}</p><span class="price">${glyph("shard", "gl sm")}${num(pr)} <small class="muted" style="font-size:11px">${note}</small></span></div>`).join("")}</div>
         </div>
       </div>
     </div>
-    <div class="card" style="margin-top:16px">
-      <h2>${icon("moeda-premium", "ico md")}Pacotes de apoio ${fp.enabled && !fp.used ? `<small>1ª compra: +${fp.percent}% da base</small>` : ""}</h2>
-      ${packs}
-      <p class="muted" style="font-size:12.5px;margin:12px 0 0">${payNote}</p>
+    ${weeklyTeaser(S!.weekly)}
+    <div style="margin-top:16px" id="colecao">${collectionSection(p)}</div>
+    <div class="grid2" style="margin-top:16px">
+      <div class="card">
+        <h2>${icon("calendario-evento", "ico md")}Movimentações</h2>
+        ${p.history.length
+          ? `<div class="ledger">${p.history.map((h) => `<div><span class="${h.delta >= 0 ? "pos" : "neg"}">${h.delta >= 0 ? "+" : ""}${num(h.delta)}</span><span style="flex:1">${esc(h.reason)}</span><small class="muted">${ago(h.createdAt)}</small></div>`).join("")}</div>`
+          : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Nenhuma movimentação</b><p>Quando você receber ou gastar Shards, aparece aqui.</p></div>`}
+      </div>
+      <div class="card"><h2>${glyph("mais", "gl md")}Como conseguir</h2>${sources}</div>
     </div>
-    ${orders}
     <div class="card" style="margin-top:16px">
       <h2>${glyph("guia", "gl md")}Perguntas frequentes</h2>
       <div class="faq">${SHARD_FAQ.map((f) => `<details><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join("")}</div>
     </div>`;
-}
-
-/** Confirmação de compra: prévia, preço, destino e saldo depois. */
-function shopModal() {
-  const p = S!.premium;
-  const e = p.catalog.find((x) => x.def.id === shopAsk);
-  if (!e || !e.price) return "";
-  const k = COSMETIC_KINDS.find((x) => x.id === e.def.kind)!;
-  const after = p.balance - e.price;
-  return `<div class="modal" data-shop="cancel"><div class="card" role="dialog" aria-label="Confirmar compra">
-    <h2>${icon("loja", "ico md")}Confirmar compra</h2>
-    <div class="buy-row">${cosPreview(e.def, "lg")}<div><b style="font-size:17px">${esc(e.def.name)}</b><div class="muted" style="font-size:12.5px">${k.label}</div><p style="margin:6px 0 0;font-size:13px">${esc(e.def.desc)}</p></div></div>
-    <div class="buy-facts">
-      <div><small>Preço</small><b>${glyph("shard", "gl sm")}${num(e.price)}</b></div>
-      <div><small>Saldo depois</small><b class="${after < 0 ? "neg" : ""}">${num(after)}</b></div>
-    </div>
-    <p class="muted" style="font-size:12.5px">${glyph("alvo", "gl xs")}Destino: ${esc(k.dest)} O item vai para a sua coleção${p.equipped[e.def.kind] ? "" : " e já fica equipado"}.</p>
-    ${e.def.odds ? `<p class="odds">Chances: ${e.def.odds.map((o) => `${esc(o.label)} ${(o.chance * 100).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`).join(" · ")}</p>` : ""}
-    <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn" data-shop="cancel">Cancelar</button><button class="btn prem" data-shop="buy" data-id="${e.def.id}" ${after < 0 ? "disabled" : ""}>Comprar por ${num(e.price)}</button></div>
-  </div></div>`;
 }
 
 function nodeState(c: Char, n: TreeNode): "owned" | "avail" | "locked" {
@@ -1156,7 +1102,7 @@ function itemDrawer(c: Char) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-shop],[data-tact],[data-fact],[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-shsub],[data-shop],[data-pass],[data-pblock],[data-pfilter],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-sub],[data-flow],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
@@ -1166,10 +1112,36 @@ document.addEventListener("click", (ev) => {
     render();
     return;
   }
+  // fecha confirmações clicando fora ou em Cancelar (sem fechar ao clicar dentro do cartão)
+  const closing = (v: string | undefined) => v === "cancel" && (ev.target === el || el.tagName === "BUTTON");
+  if (d.pass || d.wk || d.packm) {
+    if (closing(d.pass) || closing(d.wk) || closing(d.packm)) { passAsk = false; wkAsk = null; wkReset = null; packAsk = null; render(); return; }
+    if (d.pass === "cancel" || d.wk === "cancel" || d.packm === "cancel") return;
+  }
+  if (d.goto === "pacotes") { passAsk = false; wkAsk = null; tab = "shards"; shardSub = "geral"; location.hash = "pacotes"; render(); document.getElementById("pacotes")?.scrollIntoView({ behavior: "smooth" }); return; }
+  if (d.pass === "ask") { passAsk = true; render(); return; }
+  if (d.pass === "buy") return void guarded({ type: "passBuy", season: d.season }, "Passe Premium ativado!", (j) => { passAsk = false; if (j.unlocked) toast(`Passe Premium ativo! ${j.unlocked} recompensa(s) premium liberada(s).`); });
+  if (d.pass === "claim") return void guarded({ type: "passClaim", level: Number(d.level), track: d.track }, undefined, (j) => toast(`Resgatado: ${j.claimed?.[0]?.label ?? "recompensa"}${j.claimed?.[0]?.note ? ` (${j.claimed[0].note})` : ""}`));
+  if (d.pass === "claimAll") return void guarded({ type: "passClaimAll" }, undefined, (j) => toast(`${j.claimed?.length ?? 0} recompensa(s) resgatada(s)`));
+  if (d.pblock !== undefined) { passBlock = Number(d.pblock); passOnly = false; tab = "perfil"; profSub = "passe"; render(); return; }
+  if (d.pfilter === "only") { passOnly = !passOnly; render(); return; }
+  if (d.wkflip) { flipCard(d.wkflip, S.weekly); return; }
+  if (d.shsub) {
+    shardSub = d.shsub === "semanal" ? "semanal" : "geral";
+    tab = "shards";
+    location.hash = shardSub === "semanal" ? "loja-semanal" : "shards";
+    render();
+    if (d.gotoCol) document.getElementById("colecao")?.scrollIntoView({ behavior: "smooth" });
+    else window.scrollTo({ top: 0 });
+    return;
+  }
+  if (d.wk === "ask") { wkAsk = d.offer ?? null; render(); return; }
+  if (d.wk === "buy") return void guarded({ type: "weeklyBuy", offer: d.offer }, undefined, (j) => { wkAsk = null; toast(`${getCosmetic(j.bought)?.name ?? "Visual"} comprado! ${j.equipped ? "Já está equipado." : "Equipe em Sua coleção."}`); });
+  if (d.wk === "resetAsk") return void guarded({ type: "weeklyResetPreview" }, undefined, (j) => { wkReset = j.preview ?? null; });
+  if (d.wk === "reset") return void guarded({ type: "weeklyReset", rotation: Number(d.rotation) }, undefined, (j) => { wkReset = null; toast(`Rotação resetada (#${j.reset?.prev} → #${j.reset?.next}).`); });
+  if (d.pack && !d.packm) { packAsk = d.pack; render(); return; }
+  if (d.packm === "pay") return void startCheckout(d);
   if (d.shop) {
-    if (d.shop === "cancel") { if (ev.target !== el && el.tagName !== "BUTTON") return; shopAsk = null; render(); return; }
-    if (d.shop === "ask") { shopAsk = d.id ?? null; render(); return; }
-    if (d.shop === "buy") { shopAsk = null; const name = getCosmetic(d.id)?.name ?? "Item"; return void act({ type: "premiumBuy", id: d.id }, `${name} comprado!`); }
     if (d.shop === "equip") return void act({ type: "premiumEquip", id: d.id }, "Visual equipado");
     if (d.shop === "unequip") return void act({ type: "premiumUnequip", kind: d.kind }, "Visual tirado");
     return;
@@ -1190,8 +1162,8 @@ document.addEventListener("click", (ev) => {
     render();
     return;
   }
-  if (d.sub) { profSub = d.sub as typeof profSub; tab = "perfil"; location.hash = profSub === "missoes" ? "missoes" : "perfil"; render(); return; }
-  if (d.tab) { tab = d.tab as Tab; if (tab === "perfil") profSub = "geral"; location.hash = tab; draft = null; flowOpen = false; render(); return; }
+  if (d.sub) { profSub = d.sub as typeof profSub; tab = "perfil"; location.hash = profSub === "geral" ? "perfil" : profSub; render(); window.scrollTo({ top: 0 }); return; }
+  if (d.tab) { tab = d.tab as Tab; if (tab === "perfil") profSub = "geral"; if (tab === "shards") shardSub = "geral"; location.hash = tab; draft = null; flowOpen = false; render(); return; }
   if (d.act === "sair") { void fetch("/api/site/sair", { method: "POST" }).then(() => loginScreen()); return; }
   if (d.act === "autoAttrs") return void act({ type: "autoAttrs", on: !c.autoAttrs });
   if (d.act === "resetAttrs") return void act({ type: "resetAttrs" }, "Pontos devolvidos");
@@ -1232,7 +1204,10 @@ addEventListener("hashchange", () => {
     return;
   }
   if (!S) { if (tab === "guias") { tab = "perfil"; loginScreen(); } return; }
-  if (h === "missoes") { if (tab !== "perfil" || profSub !== "missoes") { tab = "perfil"; profSub = "missoes"; render(); } return; }
+  if (h === "missoes" || h === "passe") { if (tab !== "perfil" || profSub !== h) { tab = "perfil"; profSub = h; render(); } return; }
+  if (h === "pacotes") { if (tab !== "shards" || shardSub !== "geral") { tab = "shards"; shardSub = "geral"; render(); } return; }
+  if (h === "loja-semanal") { if (tab !== "shards" || shardSub !== "semanal") { tab = "shards"; shardSub = "semanal"; render(); } return; }
+  if (h === "shards" && tab === "shards" && shardSub !== "geral") { shardSub = "geral"; render(); return; }
   if (TABS.some(([k]) => k === h) && (h !== tab || (h === "perfil" && profSub !== "geral"))) { tab = h as Tab; profSub = "geral"; render(); }
 });
 
@@ -1242,7 +1217,64 @@ document.addEventListener("click", (ev) => {
 });
 
 addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && (flowOpen || reveal || shopAsk)) { flowOpen = false; reveal = null; shopAsk = null; render(); }
+  if (e.key === "Escape" && (flowOpen || reveal || passAsk || wkAsk || wkReset || packAsk) && !busy) { flowOpen = false; reveal = null; passAsk = false; wkAsk = null; wkReset = null; packAsk = null; render(); }
 });
+
+/** Ação com trava: enquanto o servidor não responde, os botões ficam desligados (o servidor também recusa repetição). */
+async function guarded(body: Record<string, unknown>, okMsg: string | undefined, onOk?: (j: any) => void) {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    const j = await act(body, okMsg);
+    if (j?.ok) onOk?.(j);
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+/** Pacote de Shards: cria o pedido no servidor (confere pacote, preço e moeda) e vai para o checkout. */
+async function startCheckout(d: DOMStringMap) {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    const r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify({ type: "orderCreate", pack: d.pack, method: d.method, priceCents: Number(d.price), shards: Number(d.shards) }) });
+    const j = await r.json();
+    if (j.state) S = normalize(j.state);
+    if (j.ok && j.checkout) {
+      location.href = j.checkout;
+      return;
+    }
+    toast(j.error ?? "Não deu", "bad");
+    packAsk = null;
+  } catch {
+    toast("Erro de conexão. Nada foi cobrado.", "bad");
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
+// contagens regressivas (fim da temporada, próximo giro) sem redesenhar a página
+setInterval(() => {
+  document.querySelectorAll<HTMLElement>("[data-until]").forEach((el) => (el.textContent = left(Number(el.dataset.until) - Date.now())));
+}, 30_000);
+
+// pedido de Shards pendente: atualiza o saldo e o status sozinho depois da aprovação
+setInterval(() => {
+  if (!S || tab !== "shards" || busy || document.hidden || !S.premium.orders.some((o) => o.status === "pendente")) return;
+  void fetch("/api/site/state", { cache: "no-store" })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((j) => {
+      if (!j || busy) return;
+      const before = S!.premium.balance;
+      S = normalize(j);
+      if (S.premium.balance > before) toast(`+${num(S.premium.balance - before)} Ego Shards creditados!`);
+      if (!passAsk && !wkAsk && !wkReset && !packAsk) render();
+    })
+    .catch(() => {});
+}, 8_000);
 
 void load();

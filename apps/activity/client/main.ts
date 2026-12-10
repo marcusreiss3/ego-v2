@@ -606,6 +606,7 @@ async function playEvent(e: MatchEvent) {
     }
     case "goal":
       stage.burst(e.team);
+      stage.celebrate(e.scorer);
       stage.shake();
       return wait(300);
     case "halftime":
@@ -630,6 +631,8 @@ async function applyState(msg: StateMsg) {
     animating = false;
   }
   if (s && s.setup.seed !== msg.match.setup.seed) stage.resetTokens();
+  // partida nova no apito inicial: animações de entrada de quem tem uma equipada
+  const kickoff = (!s || s.setup.seed !== msg.match.setup.seed) && msg.match.turn <= 1 && !msg.match.finished;
   s = msg.match;
   you = msg.you;
   deadline = msg.deadline;
@@ -638,6 +641,7 @@ async function applyState(msg: StateMsg) {
   stage.setMode(getMode(s.setup.mode));
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
+  if (kickoff) stage.playEntrances();
   renderHud(msg);
   await stage.settle(s, msg.events ? 450 : 0);
   const mine = s.actor === you && !s.finished;

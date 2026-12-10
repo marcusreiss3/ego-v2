@@ -65,6 +65,8 @@ import {
   COSMETICS,
   COSMETIC_KINDS,
   type CosmeticKind,
+  type FieldCosmetics,
+  type PassReward,
 } from '@ego/content';
 import {
   autoLoadout,
@@ -90,11 +92,15 @@ import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
 import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
-import { createPremiumStore, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
+import { createPremiumStore, PREMIUM_COLUMNS, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
+import { createPassStore, PASS_MIGRATIONS, passItemSlot, type PassStore } from './pass';
+import { createWeeklyStore, WEEKLY_MIGRATIONS, type WeeklyStore } from './weekly';
 
 export * from './ficha';
 export * from './tutorial';
 export * from './premium';
+export * from './pass';
+export * from './weekly';
 export * from './character';
 export * from './time';
 export * from './progress/index';
@@ -116,7 +122,7 @@ export interface RosterData {
   /** Retrato na Activity: a foto da ficha aprovada (servida por /api/portrait/<id>) ou null. */
   portrait?: string | null;
   /** Visuais equipados (só aparência; não mudam nada em campo). */
-  cosmetics?: { aura?: string | null };
+  cosmetics?: FieldCosmetics;
 }
 
 export interface MatchRecord {
@@ -196,7 +202,12 @@ const MIGRATIONS = [
   ...EVENT_MIGRATIONS,
   ...TUTORIAL_MIGRATIONS,
   ...PREMIUM_MIGRATIONS,
+  ...PASS_MIGRATIONS,
+  ...WEEKLY_MIGRATIONS,
 ];
+
+/** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
+const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
 
@@ -301,8 +312,12 @@ export interface Repo {
   events: EventStore;
   /** Tutorial de jogador novo (/tutorial): etapas, exercícios e recompensa inicial (uma vez por conta). */
   tutorial: TutorialStore;
-  /** Loja de Ego Shards: visuais (compra, coleção, equipados), configuração e pedidos de compra de saldo. Por conta. */
+  /** Loja de Ego Shards: visuais (coleção, equipados, preço-base e publicação), pacotes e pedidos de compra de saldo. Por conta. */
   premium: PremiumStore;
+  /** Passe de Batalha: temporadas, XP do passe, premium e resgates (mesmo estado no site e no /passe). */
+  pass: PassStore;
+  /** Loja semanal personalizada por conta: rotação, ofertas, compra e reset do dev. */
+  weekly: WeeklyStore;
   /** O que a ficha leva para o campo (atributos, linhagens, técnicas, equipamento, traços, Flow). */
   rosterOf(discordId: string): RosterData | null;
   close(): void;
@@ -318,6 +333,23 @@ export interface OpenDbOptions {
    * com dinheiro real não liga (nem pela staff).
    */
   paymentsReady?: () => boolean;
+  /** Conta(s) de dev (reset da loja semanal, vitrine com a loja desligada). Padrão: EGO_DEV_ID. */
+  devIds?: string[];
+}
+
+/** Ids de dev: EGO_DEV_ID (vírgula) ou o dono padrão do projeto (o mesmo padrão de STAFF_IDS). */
+export function devIdsFromEnv(): string[] {
+  const raw = (typeof process !== 'undefined' && process.env?.EGO_DEV_ID) || '935974318523961354';
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Checkout de produção (Mercado Pago) configurado no ambiente? */
+export function paymentsConfigured(): boolean {
+  const env = typeof process !== 'undefined' ? process.env ?? {} : {};
+  return !!env.MP_ACCESS_TOKEN && !!env.MP_WEBHOOK_SECRET;
 }
 
 export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
@@ -328,6 +360,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
   // a Activity e o bot abrem o mesmo arquivo
   db.exec('PRAGMA busy_timeout = 5000');
   for (const sql of MIGRATIONS) db.exec(sql);
+  for (const [table, column, ddl] of COLUMNS) {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!cols.some((c) => c.name === column)) db.exec(ddl);
+  }
 
   /** Retrato da ficha aprovada na Activity (o número da ficha troca o cache quando a foto muda). */
   const portraitOf = (discordId: string): string | null => {
@@ -1090,6 +1126,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     events: null as unknown as EventStore,
     tutorial: null as unknown as TutorialStore,
     premium: null as unknown as PremiumStore,
+    pass: null as unknown as PassStore,
+    weekly: null as unknown as WeeklyStore,
 
     rosterOf(discordId) {
       const c = repo.getCharacter(discordId);
@@ -1109,7 +1147,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         flow: c.flows?.equipped ?? null,
         rarity: getLineage(c.lineages[0])?.rarity ?? null,
         portrait: portraitOf(discordId),
-        cosmetics: { aura: repo.premium.equipped(discordId).aura ?? null },
+        cosmetics: (() => {
+          const eq = repo.premium.equipped(discordId);
+          return { aura: eq.aura ?? null, trilha: eq.trilha ?? null, entrada: eq.entrada ?? null, comemoracao: eq.comemoracao ?? null };
+        })(),
       };
     },
 
@@ -1127,6 +1168,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     grantGoods: (id, g, reason) => void repo.grant(id, { coins: g.coins, materials: g.materials }, reason),
     notify: (id, kind, data) => void db.prepare('INSERT INTO notification (discord_id, kind, data, created_at) VALUES (?, ?, ?, ?)').run(id, kind, JSON.stringify(data), now()),
     setting: (key) => repo.getSetting(key),
+    // XP do Passe de Batalha: todo evento de progressão novo passa aqui (o passe nasce depois, ver abaixo)
+    progressEvent: (id, ref, kind, stats) => void repo.pass?.onEvent(id, ref, kind, stats),
   };
   repo.progress = createProgress(ctx);
 
@@ -1170,6 +1213,83 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     tutorialShards: () => repo.tutorial.reward().shards,
     paymentsReady: opts.paymentsReady ?? (() => false),
   });
+
+  const ledgerShards = (id: string, delta: number, balance: number, reason: string) => void ledgerStmt.run(id, 'shards', delta, balance, reason, Date.now());
+
+  repo.pass = createPassStore({
+    db,
+    tx,
+    now,
+    getSetting: (k) => repo.getSetting(k),
+    setSetting: (k, v) => repo.setSetting(k, v),
+    hasChar: (id) => !!repo.getCharacter(id),
+    balance: (id) => shardBalance(id),
+    ledger: ledgerShards,
+    deliver: (id, r: PassReward, ref, reason) => deliverReward(id, r, ref, reason),
+  });
+
+  const devIds = new Set(opts.devIds ?? devIdsFromEnv());
+  repo.weekly = createWeeklyStore({
+    db,
+    tx,
+    now,
+    getSetting: (k) => repo.getSetting(k),
+    setSetting: (k, v) => repo.setSetting(k, v),
+    balance: (id) => shardBalance(id),
+    premium: repo.premium,
+    isDev: (id) => devIds.has(id),
+    audit: (actor, action, data) => repo.progress.audit(actor, action, null, data),
+  });
+
+  /** Entrega uma recompensa do passe (dentro da transação do resgate: erro desfaz o resgate). */
+  function deliverReward(id: string, r: PassReward, ref: string, reason: string): string | undefined {
+    const fail = (msg: string): never => {
+      throw new Error(msg);
+    };
+    switch (r.type) {
+      case 'moedas':
+        if (!repo.grant(id, { coins: r.amount }, reason)) fail('Sem ficha');
+        return;
+      case 'material':
+        if (!repo.grant(id, { materials: { [r.material]: r.amount } }, reason)) fail('Sem ficha');
+        return;
+      case 'item': {
+        const c = repo.getCharacter(id) ?? fail('Sem ficha');
+        const it = rollItem(Math.random, r.slot ?? passItemSlot(Math.random, c.position === 'goleiro'), r.rarity, now());
+        repo.grant(id, { items: [it] }, reason);
+        return;
+      }
+      case 'shards': {
+        const g = repo.grantShards(id, r.amount, reason);
+        if (!g.ok) fail(g.error);
+        return;
+      }
+      case 'xp': {
+        const a = repo.progress.xp.award(id, r.amount, 'passe', ref, reason);
+        if (!a.character) fail('Sem ficha');
+        return;
+      }
+      case 'flow': {
+        const c = repo.getCharacter(id) ?? fail('Sem ficha');
+        if (c.flows.owned[r.id]) {
+          const g = repo.grantShards(id, FLOW_DUPLICATE_REFUND, `${reason} (Flow repetido)`);
+          if (!g.ok) fail(g.error);
+          return `já tinha: +${FLOW_DUPLICATE_REFUND} Ego Shards`;
+        }
+        c.flows.owned[r.id] = 1;
+        repo.saveCharacter(c);
+        return;
+      }
+      case 'cosmetico': {
+        const g = repo.premium.grant(id, r.id, 'passe');
+        if (!g.ok) return fail(g.error);
+        if (!g.added) return 'já estava na coleção';
+        if (!repo.premium.equipped(id)[getCosmeticKind(r.id)]) repo.premium.equip(id, r.id);
+        return;
+      }
+    }
+  }
+  const getCosmeticKind = (cid: string) => COSMETICS.find((c) => c.id === cid)!.kind;
 
   repo.fichas = createFichaStore(db, {
     onApprove(discordId, data, pity) {

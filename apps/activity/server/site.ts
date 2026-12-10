@@ -2,8 +2,9 @@
 // atributos, árvore, montagem, linhagens e mochila. A página fica em client/site/ (servida pelo Vite).
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot } from "@ego/content";
+import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot, type PaymentMethod } from "@ego/content";
 import { capsOf, lineageSlotsAt, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
+import { createCheckout, handleWebhook, mpReady, publicBase, PROVIDER } from "./payments";
 
 const COOKIE = "ego_session";
 
@@ -80,12 +81,16 @@ function state(repo: Repo, uid: string) {
     items: repo.items(uid),
     matches: repo.matchesOf(uid, 12),
     shards: repo.shards(uid),
-    // loja de Ego Shards: saldo, histórico, catálogo (preço, coleção, equipados), fontes, pacotes, pedidos
+    // loja de Ego Shards: saldo, histórico, coleção e equipados, fontes, pacotes, pedidos
     premium: repo.premium.view(uid),
+    // Passe de Batalha (o mesmo estado do /passe no Discord)
+    pass: { ...repo.pass.view(uid), xpRules: repo.pass.xpConfig() },
+    // loja semanal: seleção própria da conta (sorteada e gravada na primeira consulta da rotação)
+    weekly: repo.weekly.view(uid),
     ficha: fichaInfo(repo, uid),
     // a página usa para saber se há foto (ficha ou avatar do Discord) e se o servidor é novo o bastante
     avatar: !!repo.getSetting(`avatar:${uid}`),
-    api: 3,
+    api: 4,
   };
 }
 
@@ -143,10 +148,31 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.rollFlow(uid, a.count === 10 ? 10 : 1);
     case "flowEquip":
       return repo.equipFlow(uid, a.id === null ? null : s(a.id));
-    case "premiumBuy": {
-      // desconta e entrega na mesma transação; o bot (/loja-premium) usa a mesma função
-      const r = repo.premium.buy(uid, s(a.id));
-      return r.ok ? { ok: true, bought: r.item.id, equipped: r.equipped } : r;
+    case "passBuy": {
+      // débito + premium na mesma transação; o Perfil, o card da loja e o /passe chamam a mesma função
+      const r = repo.pass.buyPremium(uid, a.season ? s(a.season) : undefined);
+      return r.ok ? { ok: true, unlocked: r.unlocked } : r;
+    }
+    case "passClaim": {
+      const r = repo.pass.claim(uid, Number(a.level), a.track === "premium" ? "premium" : "free");
+      return r.ok ? { ok: true, claimed: [{ level: Number(a.level), label: r.label, note: r.note }] } : r;
+    }
+    case "passClaimAll": {
+      const r = repo.pass.claimAll(uid);
+      return r.ok ? { ok: true, claimed: r.claimed } : r;
+    }
+    case "weeklyBuy": {
+      const r = repo.weekly.buy(uid, s(a.offer));
+      return r.ok ? { ok: true, bought: r.item.id, equipped: r.equipped, kindLabel: r.kindLabel } : r;
+    }
+    case "weeklyResetPreview": {
+      // só a conta de dev (EGO_DEV_ID), conferido no servidor
+      const r = repo.weekly.resetPreview(uid);
+      return r.ok ? { ok: true, preview: { rotationId: r.rotationId, accounts: r.accounts } } : r;
+    }
+    case "weeklyReset": {
+      const r = repo.weekly.reset(uid, a.rotation === undefined ? undefined : Number(a.rotation));
+      return r.ok ? { ok: true, reset: { prev: r.prev, next: r.next, accounts: r.accounts } } : r;
     }
     case "premiumEquip":
       return repo.premium.equip(uid, s(a.id));
@@ -176,7 +202,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     setSession(req, res, r.session, 7 * 86400);
     // /loja-premium manda direto para a aba Shards
     const aba = url.searchParams.get("aba") ?? "";
-    redirect(res, ["shards", "guias", "tracos"].includes(aba) ? `/site/#${aba}` : "/site/");
+    redirect(res, ["shards", "guias", "tracos", "passe", "missoes"].includes(aba) ? `/site/#${aba}` : "/site/");
     return true;
   }
 
@@ -191,7 +217,25 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     if (!repo.getCharacter(id)) repo.createCharacter({ discordId: id, name });
     setSession(req, res, repo.createSession(id), 7 * 86400);
     const tab = url.searchParams.get("aba") ?? "";
-    redirect(res, ["perfil", "missoes", "arvore", "montagem", "linhagens", "mochila", "shards", "guias"].includes(tab) ? `/site/#${tab}` : "/site/");
+    redirect(res, ["perfil", "missoes", "passe", "arvore", "montagem", "linhagens", "mochila", "shards", "guias"].includes(tab) ? `/site/#${tab}` : "/site/");
+    return true;
+  }
+
+  // aviso do Mercado Pago (sem sessão: a assinatura HMAC e a consulta à API do provedor autenticam o aviso)
+  if (path === "/api/pagamentos/mercadopago" && req.method === "POST") {
+    let body: any = {};
+    try {
+      body = await readBody(req);
+    } catch {
+      /* o aviso pode vir só na query */
+    }
+    try {
+      const r = await handleWebhook(repo, req, url, body);
+      json(res, r.status, { msg: r.msg });
+    } catch (e) {
+      console.error("[pagamento] webhook:", e);
+      json(res, 500, { error: "erro ao processar" });
+    }
     return true;
   }
 
@@ -247,10 +291,37 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
       json(res, 400, { error: "corpo inválido" });
       return true;
     }
+    // pedido de compra de Shards: cria o pedido (confere pacote, preço e moeda) e o link do checkout
+    if (body?.type === "orderCreate") {
+      const method: PaymentMethod = body.method === "cartao" ? "cartao" : "pix";
+      const o = mpReady()
+        ? repo.premium.createOrder(uid, String(body.pack ?? ""), method, PROVIDER, { priceCents: Number(body.priceCents), shards: Number(body.shards) })
+        : ({ ok: false, error: "A compra de Ego Shards ainda não está disponível." } as const);
+      let checkout: string | null = null;
+      let error = o.ok ? undefined : o.error;
+      if (o.ok) {
+        if (!publicBase(repo)) {
+          repo.premium.attachCheckout(o.order.id, { failed: true });
+          error = "O portal ainda não tem endereço público para o pagamento.";
+        } else
+          try {
+            const c = await createCheckout(repo, o.order, method);
+            repo.premium.attachCheckout(o.order.id, c);
+            checkout = c.url;
+          } catch (e) {
+            console.error("[pagamento] checkout:", e);
+            repo.premium.attachCheckout(o.order.id, { failed: true });
+            error = "Não deu para abrir o pagamento agora. Nada foi cobrado; tente de novo.";
+          }
+      }
+      json(res, 200, { ok: !error, error, checkout, state: { user: uid, ...state(repo, uid) } });
+      return true;
+    }
     const r = act(repo, uid, body);
     const extra: Record<string, unknown> = "success" in r ? { success: r.success, chance: r.chance } : {};
     // resultados de giro (traço e Flow) para a página animar
     if (r.ok && "roll" in r) extra.roll = r.roll;
+    for (const k of ["claimed", "unlocked", "bought", "kindLabel", "preview", "reset"]) if (r.ok && k in r) extra[k] = (r as Record<string, unknown>)[k];
     if (r.ok && "results" in r) extra.results = (r.results as { flow: { id: string }; duplicate: boolean }[]).map((x) => ({ id: x.flow.id, duplicate: x.duplicate }));
     json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, ...state(repo, uid) } });
     return true;

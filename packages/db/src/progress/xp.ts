@@ -5,7 +5,7 @@ import { levelFromXp } from '@ego/content';
 import { autoLoadout, autoSpend, syncDerived, type CharacterRow } from '../character';
 import type { Ctx } from './ctx';
 
-export type XpSource = 'rp' | 'missao' | 'admin' | 'evento' | 'tutorial' | 'legado';
+export type XpSource = 'rp' | 'missao' | 'admin' | 'evento' | 'tutorial' | 'passe' | 'legado';
 
 export interface XpAward {
   applied: boolean;

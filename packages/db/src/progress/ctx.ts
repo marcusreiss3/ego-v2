@@ -16,6 +16,8 @@ export interface Ctx {
   /** Aviso para o jogador (o bot entrega por DM). */
   notify(discordId: string, kind: string, data: Record<string, unknown>): void;
   setting(key: string): string | null;
+  /** Evento de progressão novo (já deduplicado pela ref): alimenta o XP do Passe de Batalha. */
+  progressEvent?(discordId: string, ref: string, kind: string, stats: Record<string, number | undefined>): void;
 }
 
 export const PROGRESS_MIGRATIONS = [

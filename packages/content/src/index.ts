@@ -18,3 +18,5 @@ export * from './school-bots';
 export * from './tutorial';
 export * from './guides';
 export * from './premium';
+export * from './battlepass';
+export * from './weekly';

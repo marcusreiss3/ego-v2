@@ -16,7 +16,8 @@ import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
 import { techPointsAt } from './tree';
 import { OFFICIAL_MATCH_COINS } from './events';
 import { TUTORIAL_REWARD_DEFAULT } from './tutorial';
-import { COSMETICS, COSMETIC_KINDS } from './premium';
+import { COSMETICS, COSMETIC_KINDS, DEFAULT_SHARD_PACKS } from './premium';
+import { PASS_DEFAULT_PRICE, PASS_LEVELS, PASS_XP_DEFAULT, PASS_XP_LABEL } from './battlepass';
 import { ATTR_LABEL, type Rarity } from './types';
 
 // ---------- formato ----------
@@ -99,9 +100,11 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/ranking [tipo]', what: 'Ranking do servidor por nível, vitórias ou gols.', reqs: 'Nenhum.', guide: 'xp-e-niveis' },
   { name: '/jogar', what: 'Abre a Activity (partidas, treinos focados e eventos).', reqs: 'Ficha aprovada para entrar em campo.', guide: 'activity' },
   { name: '/site', what: 'Link pessoal do portal (árvore, montagem, traços, mochila). Vale 10 minutos e uma vez.', reqs: 'Ficha aprovada.', guide: 'arvore' },
-  { name: '/loja-premium', what: 'Ego Shards: saldo, catálogo de visuais (comprar e equipar), como conseguir e pacotes de apoio. O mesmo do portal → Shards.', reqs: 'Nenhum (o saldo é da conta).', guide: 'ego-shards' },
+  { name: '/loja-premium', what: 'Ego Shards: saldo, Passe Premium, sua loja semanal, coleção de visuais (equipar) e pacotes. O mesmo do portal → Shards.', reqs: 'Nenhum (o saldo é da conta).', guide: 'ego-shards' },
+  { name: '/passe', what: 'Passe de Batalha: temporada, nível, barra de XP, Premium, recompensas e resgate dos 50 níveis. O mesmo do portal → Perfil → Passe de Batalha.', reqs: 'Nenhum para ver; resgatar itens e XP pede ficha.', guide: 'passe-de-batalha' },
   { name: '/evento', what: 'Jogos Regionais: inscrição, próxima partida, escalação, tabela e agenda.', reqs: 'Ficha aprovada e um evento aberto.', guide: 'eventos' },
-  { name: '/admin', what: 'Ferramentas da staff: dar itens, XP e Ego Shards, canais de RP, consultas, missões, tutorial, modo teste e a Loja Premium (loja-item, loja-pacote, loja-fonte, loja-bonus).', reqs: 'Staff.', guide: 'comandos', staff: true },
+  { name: '/admin', what: 'Ferramentas da staff: dar itens, XP e Ego Shards, canais de RP, consultas, missões, tutorial, modo teste e a Loja Premium (loja-item, loja-pacote, loja-semanal, loja-fonte, loja-bonus).', reqs: 'Staff.', guide: 'comandos', staff: true },
+  { name: '/passeadm', what: 'Temporadas do Passe de Batalha: criar rascunho, recompensas por nível, importar JSON, publicar e XP por atividade.', reqs: 'Staff.', guide: 'passe-de-batalha', staff: true },
   { name: '/eventoadm', what: 'Cria, avança, simula e cancela os Jogos Regionais.', reqs: 'Staff.', guide: 'eventos', staff: true },
   { name: '/resetar', what: 'Apaga a ficha de um jogador para recomeçar (testes).', reqs: 'Staff.', guide: 'comandos', staff: true },
 ];
@@ -799,14 +802,14 @@ export const GUIDES: Guide[] = [
     title: 'Ego Shards',
     summary: 'A moeda de apoio do EGO: da sua conta, vale no portal e no bot, não expira e não se transfere.',
     status: 'parcial',
-    where: 'Portal → Shards (saldo, movimentações, catálogo, pacotes) · `/loja-premium` · Traços & Flow (gastar)',
+    where: 'Portal → Shards (saldo, pacotes, Passe Premium, loja semanal, coleção) · `/loja-premium` · Traços & Flow (gastar)',
     reqs: ['Nenhum: o saldo é da conta do Discord.'],
     tags: ['shards', 'ego shards', 'premium', 'loja', 'loja premium', '/loja-premium', 'pacote', 'apoio', 'pix', 'mercado pago'],
     body: [
       { t: 'list', items: [
         'O saldo pertence à **conta do Discord**: aparece no portal e no **/loja-premium** e continua com você se a ficha for resetada ou recriada.',
         'Não expira, não pode ser transferido entre jogadores e não vira moeda comum.',
-        `Compram **espaço de traço** (${TRAIT_SLOT_COST}), **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}) e **visuais**. As chances dos giros aparecem antes de girar.`,
+        `Compram **espaço de traço** (${TRAIT_SLOT_COST}), **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}), o **Passe Premium** e os **visuais da loja semanal**. As chances dos giros aparecem antes de girar.`,
         'Nada comprado com Shards muda atributos, tetos ou rolagens.',
         'Toda entrada e saída fica registrada em Portal → Shards → Movimentações.',
       ] },
@@ -815,8 +818,11 @@ export const GUIDES: Guide[] = [
         'Apoio ao servidor (a staff credita).',
         'Premiações oficiais: campeão, vice e MVP dos Jogos Regionais.',
         'Recompensa do /tutorial, quando a staff configura Shards nela.',
+        'Níveis do Passe de Batalha que dão Shards.',
+        'Pacotes de Ego Shards no portal (quando a venda estiver aberta).',
       ] },
-      { t: 'tip', text: 'Recompensa diária, missões com Shards, pacotes de apoio e a compra de saldo com dinheiro real (PIX e cartão pelo Mercado Pago) estão em definição. Quando abrir, o saldo entra só depois que o pagamento for confirmado, e o status do pedido aparece no portal.' },
+      { t: 'table', head: ['Pacote', 'Preço'], rows: DEFAULT_SHARD_PACKS.map((p) => [`${n(p.base)} Ego Shards`, `R$ ${(p.priceCents / 100).toFixed(2).replace('.', ',')}`]) },
+      { t: 'tip', text: 'A compra é por PIX ou cartão (Mercado Pago) no portal. O saldo entra só depois que o pagamento é confirmado, uma única vez por pagamento, e o status do pedido aparece no portal. Enquanto a venda não abre, os pacotes aparecem só como informação.' },
     ],
     related: ['giros', 'cosmeticos'],
   },
@@ -824,17 +830,40 @@ export const GUIDES: Guide[] = [
     slug: 'cosmeticos',
     cat: 'economia',
     title: 'Cosméticos',
-    summary: 'Visuais comprados com Ego Shards: auras de Flow, molduras e mais. Nenhum muda nada em campo.',
+    summary: 'Auras, molduras, trilhas, entradas e comemorações. Vêm da loja semanal e do Passe de Batalha; nenhum muda nada em campo.',
     status: 'parcial',
-    where: 'Portal → Shards → Catálogo · `/loja-premium`',
+    where: 'Portal → Shards → Loja semanal e Sua coleção · `/loja-premium`',
     reqs: [],
-    tags: ['cosmético', 'visual', 'skin', 'moldura', 'aura', 'aura de flow', 'trilha', 'comemoração', 'chuteira'],
+    tags: ['cosmético', 'visual', 'skin', 'moldura', 'aura', 'trilha', 'entrada', 'comemoração', 'loja semanal'],
     body: [
+      { t: 'p', text: 'Cada conta tem a **sua** loja semanal: até 5 visuais sorteados entre os que você ainda não tem, com preço fixo até o próximo giro (contagem regressiva no portal). O que você compra fica como "Comprado" e não é trocado por outro até o giro.' },
       { t: 'p', text: 'A compra desconta o saldo e entrega o item na mesma operação: se algo falhar, nada é cobrado. O primeiro visual de cada tipo já entra equipado; troque ou tire no portal ou no bot.' },
       { t: 'table', head: ['Tipo', 'Onde aparece', 'Itens'], rows: COSMETIC_KINDS.map((k) => [k.label, k.dest, `${COSMETICS.filter((c) => c.kind === k.id).length}${COSMETICS.some((c) => c.kind === k.id && !c.live) ? ' (em produção)' : ''}`]) },
-      { t: 'tip', text: 'A aura de Flow muda só a aparência: o Flow continua com a mesma condição e o mesmo efeito. Itens "em produção" ou com "preço a definir" ainda não podem ser comprados.' },
+      { t: 'tip', text: 'A Aura fica sempre em volta do seu jogador em campo e não depende do Flow; o efeito de Flow continua igual, por cima dela. Nada disso muda atributos ou rolagens.' },
     ],
-    related: ['ego-shards', 'flow'],
+    related: ['ego-shards', 'passe-de-batalha'],
+  },
+  {
+    slug: 'passe-de-batalha',
+    cat: 'economia',
+    title: 'Passe de Batalha',
+    summary: `${PASS_LEVELS} níveis por temporada, com trilha gratuita e Premium no mesmo progresso.`,
+    status: 'parcial',
+    where: 'Portal → Perfil → Passe de Batalha · `/passe`',
+    reqs: ['Ver: nenhum. Resgatar itens, XP e Flow: ficha criada.'],
+    tags: ['passe', 'battle pass', 'temporada', 'premium', '/passe', 'xp de passe', 'recompensa'],
+    body: [
+      { t: 'list', items: [
+        `Cada temporada tem **${PASS_LEVELS} níveis** e duas trilhas: **gratuita** e **Premium**. As duas andam juntas com o mesmo XP.`,
+        'O XP do passe é separado do XP do personagem e conta só para a temporada ativa na hora da atividade.',
+        `O **Premium** custa Ego Shards (${PASS_DEFAULT_PRICE} por padrão). Comprado no meio da temporada, libera na hora as recompensas Premium dos níveis que você já passou.`,
+        'Cada recompensa se resgata uma vez por trilha. Depois que a temporada acaba ainda há alguns dias para resgatar.',
+      ] },
+      { t: 'h', text: 'Como ganhar XP de passe' },
+      { t: 'table', head: ['Atividade', 'XP'], rows: Object.entries(PASS_XP_DEFAULT).map(([k, v]) => [PASS_XP_LABEL[k as keyof typeof PASS_XP_LABEL] ?? k, `${v}`]) },
+      { t: 'tip', text: 'Os valores podem ser ajustados pela staff; o portal mostra os atuais na aba do passe.' },
+    ],
+    related: ['ego-shards', 'cosmeticos', 'missoes'],
   },
 
   // ===== Comandos =====

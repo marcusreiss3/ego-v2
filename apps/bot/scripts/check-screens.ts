@@ -14,6 +14,8 @@ import { emptyLine } from "@ego/db";
 import * as EV from "../src/event-screens";
 import { tutorialPanel } from "../src/tutorial";
 import * as LP from "../src/premium";
+import { passScreen, premiumConfirm } from "../src/passe";
+import { PASS_LEVELS, type PassReward } from "@ego/content";
 import { fichaPinMessage, welcomeDm } from "../src/welcome";
 import { TUTORIAL_STEPS } from "@ego/content";
 
@@ -162,18 +164,32 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   containers["tut:5-resgatado"] = tutorialPanel(repo, repo.getCharacter(tu)!, { msg: "Recompensa resgatada" });
   repo.tutorial.setStep(uid, 3);
   containers["tut:4-nivel50"] = tutorialPanel(repo, repo.getCharacter(uid)!, { showTree: true });
-  // /loja-premium: catálogo vazio de preços, depois com preços, saldo, compra, pacotes e pedido
+  // /loja-premium e /passe: sem temporada, depois com temporada, loja semanal ligada, coleção e pacotes
   screens["lp:inicio-vazio"] = LP.home(repo, uid);
   screens["lp:faq"] = LP.faq(uid);
-  for (const cd of ["aura-rubra", "aura-abissal", "moldura-neon", "moldura-ouro"]) repo.premium.setItem(cd, { price: 250, enabled: true });
+  screens["bp:sem-temporada"] = passScreen(repo, uid);
+  for (const cd of ["aura-abissal", "moldura-neon", "moldura-ouro", "trilha-relampago"]) repo.premium.setItem(cd, { price: 250, enabled: true });
   repo.grantShards(uid, 1200, "apoio");
-  repo.premium.buy(uid, "aura-rubra");
-  for (const k of [1, 2, 3]) repo.premium.setPack({ id: `p${k}`, name: `Pacote ${k}`, base: 100 * k, bonus: 10 * k, priceCents: 990 * k, enabled: true });
+  repo.premium.deliverPaid(uid, "aura-rubra", 0, "teste", "teste");
   repo.premium.setFirstPurchase(true, 50);
+  repo.weekly.setConfig({ enabled: true, discount: { enabled: true } });
+  const free: Record<string, PassReward> = {};
+  const premium: Record<string, PassReward> = {};
+  for (let lv = 1; lv <= PASS_LEVELS; lv++) {
+    if (lv % 2) free[lv] = { type: "moedas", amount: 100 };
+    premium[lv] = lv === 3 ? { type: "cosmetico", id: "moldura-ouro" } : { type: "shards", amount: 10 };
+  }
+  repo.pass.saveSeason("t1", { name: "Temporada 1", startsAt: Date.now() - 1000, endsAt: Date.now() + 30 * 86_400_000, rewards: { free, premium } });
+  const pub = repo.pass.publish("t1", "staff");
+  if (!pub.ok) throw new Error(pub.error);
+  for (let k = 0; k < 6; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
+  screens["bp:inicio"] = passScreen(repo, uid);
+  screens["bp:pagina5"] = passScreen(repo, uid, 4);
+  screens["bp:confirmar"] = premiumConfirm(repo, uid, 0);
+  repo.pass.buyPremium(uid);
+  screens["bp:premium"] = passScreen(repo, uid, 0, "Premium ativado");
   screens["lp:inicio"] = LP.home(repo, uid, "msg");
-  screens["lp:item"] = LP.detail(repo, uid, "aura-abissal");
-  screens["lp:confirmar"] = LP.detail(repo, uid, "aura-abissal", "", true);
-  screens["lp:equipado"] = LP.detail(repo, uid, "aura-rubra", "Visual equipado.");
+  screens["lp:item"] = LP.detail(repo, uid, "aura-rubra");
   screens["lp:fontes"] = LP.sources(repo, uid);
   containers["boas-vindas:dm"] = welcomeDm(repo).components[0];
   containers["boas-vindas:fixa"] = fichaPinMessage(repo).components[0];

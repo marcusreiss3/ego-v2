@@ -1,9 +1,10 @@
-// Loja de Ego Shards: visuais comprados e equipados, configuração da loja e pedidos de compra de saldo.
+// Loja de Ego Shards: visuais da conta (coleção e equipados), configuração da loja e pedidos de compra de saldo.
 //
 // - Tudo por CONTA do Discord: nada aqui é apagado ao resetar/recriar a ficha (deleteCharacter não toca).
-// - Compra de visual = uma transação: confere preço e saldo, lança o débito no currency_ledger e grava o item.
-//   A chave (discord_id, cosmetic_id) impede item duplicado; BEGIN IMMEDIATE impede bot e site gastarem o mesmo
+// - Visual avulso só se compra pela loja semanal (weekly.ts), que chama deliverPaid dentro da própria transação:
+//   a chave (discord_id, cosmetic_id) impede item duplicado; BEGIN IMMEDIATE impede bot e site gastarem o mesmo
 //   saldo ao mesmo tempo. Se qualquer passo falha, nada é cobrado.
+// - Categorias removidas (chuteira cosmética): os registros antigos são apagados na migração e ignorados na leitura.
 // - Pedido de saldo (dinheiro real): o crédito só sai quando o provedor confirma. Cada aviso do provedor fica em
 //   payment_event (provedor + id do aviso) e o pedido só é creditado uma vez (UPDATE ... WHERE credited_at IS NULL):
 //   o mesmo aviso repetido, ou dois avisos diferentes do mesmo pagamento, não duplicam saldo.
@@ -13,7 +14,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import {
   COSMETICS,
   COSMETIC_KINDS,
+  DEFAULT_SHARD_PACKS,
   PREMIUM_DEFAULT,
+  REMOVED_COSMETICS,
+  REMOVED_COSMETIC_KINDS,
+  SHARD_CURRENCY,
   PREMIUM_LIMITS,
   SHARD_SOURCES,
   getCosmetic,
@@ -69,13 +74,22 @@ export const PREMIUM_MIGRATIONS = [
      created_at INTEGER NOT NULL,
      PRIMARY KEY (provider, event_id)
    )`,
+  // chuteira cosmética saiu do jogo: tira posse e equipamento antigos (a chuteira funcional é outra tabela)
+  `DELETE FROM cosmetic_equipped WHERE kind IN (${REMOVED_COSMETIC_KINDS.map((k) => `'${k}'`).join(', ')}) OR cosmetic_id IN (${REMOVED_COSMETICS.map((k) => `'${k}'`).join(', ')})`,
+  `DELETE FROM cosmetic_owned WHERE cosmetic_id IN (${REMOVED_COSMETICS.map((k) => `'${k}'`).join(', ')})`,
+];
+
+/** Colunas novas em tabelas antigas (aplicadas só se faltarem). */
+export const PREMIUM_COLUMNS: [table: string, column: string, ddl: string][] = [
+  ['payment_order', 'currency', `ALTER TABLE payment_order ADD COLUMN currency TEXT NOT NULL DEFAULT 'BRL'`],
+  ['payment_order', 'checkout_url', 'ALTER TABLE payment_order ADD COLUMN checkout_url TEXT'],
 ];
 
 export interface CatalogEntry {
   def: CosmeticDef;
-  /** Preço em Ego Shards (null = a definir). */
+  /** Preço-base em Ego Shards (null = a definir). */
   price: number | null;
-  /** À venda agora (preço definido, venda ligada, visual pronto). */
+  /** Publicado na loja semanal (preço definido, publicação ligada, visual pronto): entra no sorteio. */
   onSale: boolean;
   owned: boolean;
   equipped: boolean;
@@ -91,6 +105,9 @@ export interface PaymentOrder {
   amountCents: number;
   method: PaymentMethod;
   status: OrderStatus;
+  currency: string;
+  /** Link do checkout do provedor (para continuar um pedido pendente). */
+  checkoutUrl: string | null;
   createdAt: number;
   updatedAt: number;
   creditedAt: number | null;
@@ -99,9 +116,10 @@ export interface PaymentOrder {
 export interface PremiumView {
   balance: number;
   history: { delta: number; balance: number; reason: string; createdAt: number }[];
-  catalog: CatalogEntry[];
+  /** Visuais da conta (coleção), na ordem do catálogo. */
+  collection: { def: CosmeticDef; equipped: boolean }[];
   equipped: Partial<Record<CosmeticKind, string>>;
-  /** Pacotes ligados (com preço definido). */
+  /** Pacotes ligados (com quantidade e preço), na ordem de exibição. */
   packs: ShardPack[];
   firstPurchase: { enabled: boolean; percent: number; used: boolean };
   /** Fontes ativas (e as que ainda estão em definição). */
@@ -121,15 +139,17 @@ export interface PaymentUpdate {
   status: Exclude<OrderStatus, 'divergente'>;
   /** Valor confirmado pelo provedor, em centavos (confere com o pedido). */
   amountCents?: number;
+  /** Moeda confirmada pelo provedor (confere com o pedido). */
+  currency?: string;
   /** Id do pagamento no provedor. */
   providerRef?: string;
 }
 
 export interface PremiumStore {
   config(): PremiumConfig;
-  /** [Staff] Preço e venda de um item. Só põe à venda item com visual pronto e preço maior que zero. */
+  /** [Staff] Preço-base e publicação de um visual na loja semanal. Só publica item com visual pronto e preço > 0. */
   setItem(id: string, change: { price?: number | null; enabled?: boolean }): { ok: true; config: PremiumConfig } | { ok: false; error: string };
-  /** [Staff] Cria ou altera um pacote de apoio. */
+  /** [Staff] Cria ou altera um pacote de Shards (quantidade, preço em centavos, ordem, disponibilidade). */
   setPack(pack: Partial<ShardPack> & { id: string }): { ok: true; config: PremiumConfig } | { ok: false; error: string };
   removePack(id: string): { ok: true; config: PremiumConfig } | { ok: false; error: string };
   setSource(id: ShardSourceId, on: boolean): PremiumConfig;
@@ -138,9 +158,13 @@ export interface PremiumStore {
   setPayments(enabled: boolean): { ok: true; config: PremiumConfig } | { ok: false; error: string };
 
   view(discordId: string, historyLimit?: number): PremiumView;
+  /** Catálogo completo com preço-base, publicação e posse (staff, dev e sorteio da loja semanal). */
   catalog(discordId: string): CatalogEntry[];
-  /** Compra um visual com Ego Shards: desconta e entrega na mesma transação. */
-  buy(discordId: string, cosmeticId: string): PremiumResult<{ item: CosmeticDef; equipped: boolean }>;
+  /**
+   * Entrega um visual pago: grava a posse, lança o débito e equipa se for o primeiro do tipo. CHAMAR DENTRO DE
+   * TRANSAÇÃO com o saldo já conferido. Devolve null se a conta já tinha o item (nada é cobrado).
+   */
+  deliverPaid(discordId: string, cosmeticId: string, price: number, source: string, reason: string): { balance: number; equipped: boolean } | null;
   equip(discordId: string, cosmeticId: string): PremiumResult<{ item: CosmeticDef }>;
   unequip(discordId: string, kind: CosmeticKind): PremiumResult;
   equipped(discordId: string): Partial<Record<CosmeticKind, string>>;
@@ -150,8 +174,13 @@ export interface PremiumStore {
   /** [Modo teste] Tira os visuais que não estão em `keep` (e desequipa). */
   removeExcept(discordId: string, keep: string[]): void;
 
-  /** Cria um pedido de compra de saldo (pendente). Recusado com a compra de saldo desligada. */
-  createOrder(discordId: string, packId: string, method: PaymentMethod, provider?: string): { ok: true; order: PaymentOrder } | { ok: false; error: string };
+  /**
+   * Cria um pedido de compra de saldo (pendente). Recusado com a compra de saldo desligada. `expect` (o que a página
+   * mostrou) é conferido com o catálogo do servidor: preço ou quantidade diferente = recusado.
+   */
+  createOrder(discordId: string, packId: string, method: PaymentMethod, provider?: string, expect?: { priceCents?: number; shards?: number }): { ok: true; order: PaymentOrder } | { ok: false; error: string };
+  /** Guarda o link do checkout ou cancela o pedido se o provedor falhou ao criar. */
+  attachCheckout(orderId: string, r: { url: string; ref?: string } | { failed: true }): void;
   /** Aplica um aviso do provedor. Idempotente: o mesmo aviso ou o mesmo pagamento nunca credita duas vezes. */
   applyPayment(u: PaymentUpdate): { ok: true; order: PaymentOrder; credited: number; duplicate: boolean } | { ok: false; error: string };
   orders(discordId: string, limit?: number): PaymentOrder[];
@@ -178,7 +207,10 @@ const CONFIG_KEY = 'premium.config';
 const KINDS = new Set<string>(COSMETIC_KINDS.map((k) => k.id));
 const SOURCE_IDS = new Set<string>(SHARD_SOURCES.map((s) => s.id));
 const METHODS: PaymentMethod[] = ['pix', 'cartao'];
-const FINAL: OrderStatus[] = ['aprovado', 'recusado', 'cancelado', 'expirado', 'divergente'];
+/** Pedido fechado: não muda mais (pago ou em análise). Recusado/cancelado/expirado ainda aceitam uma aprovação
+ * posterior do provedor (nova tentativa no mesmo checkout): o dinheiro entrou, então credita uma vez. */
+const FINAL: OrderStatus[] = ['aprovado', 'divergente'];
+const CLOSED: OrderStatus[] = ['recusado', 'cancelado', 'expirado'];
 
 const int = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.trunc(v))) : null);
 
@@ -192,8 +224,14 @@ function sanitize(raw: unknown): PremiumConfig {
     const price = v?.price == null ? null : int(v.price, 1, PREMIUM_LIMITS.itemPrice);
     items[id] = { price, enabled: !!v?.enabled && price !== null && def.live };
   }
+  // visual sem configuração da staff: preço-base padrão do catálogo, publicado (se pronto) na loja semanal
+  for (const def of COSMETICS) if (!items[def.id]) items[def.id] = { price: def.price, enabled: def.live };
   const packs: ShardPack[] = [];
-  for (const p of r.packs ?? []) {
+  // catálogo salvo antes dos pacotes iniciais (sem packsVersion e vazio): recebe os pacotes iniciais
+  const rawPacks = r.packsVersion === undefined && !(r.packs ?? []).length ? DEFAULT_SHARD_PACKS : r.packs ?? [];
+  let idx = 0;
+  for (const p of rawPacks) {
+    idx++;
     if (!p || typeof p.id !== 'string' || !/^[a-z0-9-]{1,30}$/.test(p.id) || packs.some((x) => x.id === p.id)) continue;
     const base = int(p.base, 0, PREMIUM_LIMITS.packShards) ?? 0;
     const priceCents = int(p.priceCents, 0, PREMIUM_LIMITS.packPriceCents) ?? 0;
@@ -203,9 +241,11 @@ function sanitize(raw: unknown): PremiumConfig {
       base,
       bonus: int(p.bonus, 0, PREMIUM_LIMITS.packShards) ?? 0,
       priceCents,
+      order: int(p.order, 0, 1000) ?? idx,
       enabled: !!p.enabled && base > 0 && priceCents > 0,
     });
   }
+  packs.sort((a, b) => a.order - b.order);
   const sources: PremiumConfig['sources'] = {};
   for (const [id, on] of Object.entries(r.sources ?? {})) if (SOURCE_IDS.has(id)) sources[id as ShardSourceId] = !!on;
   const percent = int(r.firstPurchase?.percent, 0, PREMIUM_LIMITS.firstPurchasePercent) ?? 0;
@@ -216,6 +256,7 @@ function sanitize(raw: unknown): PremiumConfig {
     firstPurchase: { enabled: !!r.firstPurchase?.enabled && percent > 0, percent },
     sources,
     payments: { enabled: !!r.payments?.enabled, methods: methods.length ? methods : [...PREMIUM_DEFAULT.payments.methods] },
+    packsVersion: 1,
   };
 }
 
@@ -230,6 +271,8 @@ type OrderRow = {
   amount_cents: number;
   method: string;
   status: string;
+  currency?: string;
+  checkout_url?: string | null;
   created_at: number;
   updated_at: number;
   credited_at: number | null;
@@ -245,6 +288,8 @@ const toOrder = (r: OrderRow): PaymentOrder => ({
   amountCents: r.amount_cents,
   method: r.method as PaymentMethod,
   status: r.status as OrderStatus,
+  currency: r.currency ?? SHARD_CURRENCY,
+  checkoutUrl: r.status === 'pendente' ? r.checkout_url ?? null : null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   creditedAt: r.credited_at,
@@ -285,8 +330,8 @@ export function createPremiumStore(d: Deps): PremiumStore {
       const price = change.price === undefined ? cur.price : change.price === null ? null : int(change.price, 0, PREMIUM_LIMITS.itemPrice);
       // tirar o preço (0/null) também tira de venda, a menos que peça explicitamente para vender (aí dá erro)
       const next = { price: price ? price : null, enabled: change.enabled ?? (price ? cur.enabled : false) };
-      if (next.enabled && !def.live) return { ok: false, error: `${def.name}: o visual ainda está em produção e não pode ser vendido.` };
-      if (next.enabled && !next.price) return { ok: false, error: `${def.name}: defina um preço maior que zero antes de pôr à venda.` };
+      if (next.enabled && !def.live) return { ok: false, error: `${def.name}: o visual ainda está em produção e não pode ser publicado.` };
+      if (next.enabled && !next.price) return { ok: false, error: `${def.name}: defina um preço-base maior que zero antes de publicar.` };
       c.items[id] = next;
       save(c);
       return { ok: true, config: store.config() };
@@ -297,7 +342,7 @@ export function createPremiumStore(d: Deps): PremiumStore {
       const c = store.config();
       const cur = c.packs.find((x) => x.id === p.id);
       if (!cur && c.packs.length >= PREMIUM_LIMITS.packs) return { ok: false, error: `Máximo de ${PREMIUM_LIMITS.packs} pacotes.` };
-      const next: ShardPack = { id: p.id, name: p.name ?? cur?.name ?? p.id, base: p.base ?? cur?.base ?? 0, bonus: p.bonus ?? cur?.bonus ?? 0, priceCents: p.priceCents ?? cur?.priceCents ?? 0, enabled: p.enabled ?? cur?.enabled ?? false };
+      const next: ShardPack = { id: p.id, name: p.name ?? cur?.name ?? p.id, base: p.base ?? cur?.base ?? 0, bonus: p.bonus ?? cur?.bonus ?? 0, priceCents: p.priceCents ?? cur?.priceCents ?? 0, order: p.order ?? cur?.order ?? c.packs.length + 1, enabled: p.enabled ?? cur?.enabled ?? false };
       if (next.enabled && (next.base <= 0 || next.priceCents <= 0)) return { ok: false, error: 'Defina quantidade-base e preço antes de ligar o pacote.' };
       c.packs = cur ? c.packs.map((x) => (x.id === p.id ? next : x)) : [...c.packs, next];
       save(c);
@@ -362,7 +407,11 @@ export function createPremiumStore(d: Deps): PremiumStore {
       return {
         balance: d.balance(uid),
         history: d.history(uid, historyLimit),
-        catalog: store.catalog(uid),
+        collection: (() => {
+          const own = new Set(store.owned(uid).map((r) => r.id));
+          const eq = new Set(Object.values(store.equipped(uid)));
+          return COSMETICS.filter((d) => own.has(d.id)).map((def) => ({ def, equipped: eq.has(def.id) }));
+        })(),
         equipped: store.equipped(uid),
         packs: c.packs.filter((p) => p.enabled),
         firstPurchase: { ...c.firstPurchase, used: !!creditedStmt.get(uid) },
@@ -372,26 +421,17 @@ export function createPremiumStore(d: Deps): PremiumStore {
       };
     },
 
-    buy(uid, id) {
-      return d.tx(() => {
-        const def = getCosmetic(id);
-        if (!def) return { ok: false as const, error: 'Item não encontrado.' };
-        const entry = store.catalog(uid).find((x) => x.def.id === id)!;
-        if (entry.owned) return { ok: false as const, error: `Você já tem ${def.name}.` };
-        if (!def.live) return { ok: false as const, error: `${def.name} ainda está em produção.` };
-        if (!entry.onSale || !entry.price) return { ok: false as const, error: `${def.name} ainda não está à venda (preço a definir).` };
-        const bal = d.balance(uid);
-        if (bal < entry.price) return { ok: false as const, error: `Custa ${entry.price} Ego Shards (você tem ${bal}).` };
-        const t = d.now();
-        // se o item já entrou (pedido duplicado no mesmo instante), não cobra
-        if (!insOwned.run(uid, id, 'loja', entry.price, t).changes) return { ok: false as const, error: `Você já tem ${def.name}.` };
-        d.ledger(uid, -entry.price, bal - entry.price, `loja: ${def.name}`);
-        // primeiro do tipo: já equipa
-        const eq = store.equipped(uid);
-        const autoEquip = !eq[def.kind];
-        if (autoEquip) setEq.run(uid, def.kind, id);
-        return { ok: true as const, balance: bal - entry.price, item: def, equipped: autoEquip };
-      });
+    deliverPaid(uid, id, price, source, reason) {
+      const def = getCosmetic(id);
+      if (!def) throw new Error('Item não encontrado.');
+      const bal = d.balance(uid);
+      if (bal < price) throw new Error('Saldo insuficiente.');
+      // item que já entrou (pedido duplicado no mesmo instante, ou ganho de outra forma): não cobra
+      if (!insOwned.run(uid, id, source, price, d.now()).changes) return null;
+      d.ledger(uid, -price, bal - price, reason);
+      const autoEquip = !store.equipped(uid)[def.kind];
+      if (autoEquip) setEq.run(uid, def.kind, id);
+      return { balance: bal - price, equipped: autoEquip };
     },
 
     equip(uid, id) {
@@ -423,20 +463,28 @@ export function createPremiumStore(d: Deps): PremiumStore {
       });
     },
 
-    createOrder(uid, packId, method, provider = 'mercadopago') {
+    createOrder(uid, packId, method, provider = 'mercadopago', expect) {
       return d.tx(() => {
         const c = store.config();
         if (!c.payments.enabled || !d.paymentsReady()) return { ok: false as const, error: 'A compra de saldo ainda não está disponível.' };
         if (!c.payments.methods.includes(method)) return { ok: false as const, error: 'Forma de pagamento indisponível.' };
         const p = c.packs.find((x) => x.id === packId && x.enabled);
         if (!p) return { ok: false as const, error: 'Pacote indisponível.' };
+        if (expect?.priceCents !== undefined && expect.priceCents !== p.priceCents) return { ok: false as const, error: 'O preço do pacote mudou. Recarregue a página.' };
+        if (expect?.shards !== undefined && expect.shards !== packTotal(p)) return { ok: false as const, error: 'A quantidade do pacote mudou. Recarregue a página.' };
         const t = d.now();
         const id = `ord_${randomBytes(9).toString('base64url')}`;
         db.prepare(
-          'INSERT INTO payment_order (id, discord_id, pack_id, pack_name, shards_base, shards_bonus, amount_cents, method, provider, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        ).run(id, uid, p.id, p.name, p.base, p.bonus, p.priceCents, method, provider, 'pendente', t, t);
+          'INSERT INTO payment_order (id, discord_id, pack_id, pack_name, shards_base, shards_bonus, amount_cents, currency, method, provider, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(id, uid, p.id, p.name, p.base, p.bonus, p.priceCents, SHARD_CURRENCY, method, provider, 'pendente', t, t);
         return { ok: true as const, order: toOrder(orderStmt.get(id) as OrderRow) };
       });
+    },
+
+    attachCheckout(orderId, r) {
+      const t = d.now();
+      if ('failed' in r) db.prepare("UPDATE payment_order SET status = 'cancelado', updated_at = ? WHERE id = ? AND status = 'pendente' AND credited_at IS NULL").run(t, orderId);
+      else db.prepare('UPDATE payment_order SET checkout_url = ?, provider_ref = COALESCE(?, provider_ref), updated_at = ? WHERE id = ?').run(r.url, r.ref ?? null, t, orderId);
     },
 
     applyPayment(u) {
@@ -449,6 +497,8 @@ export function createPremiumStore(d: Deps): PremiumStore {
         if (!insEvent.run(u.provider, u.eventId, u.orderId, u.status, JSON.stringify(u), t).changes) return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
         // pedido já fechado (pago, recusado...): registra o aviso e não muda nada
         if (FINAL.includes(row.status as OrderStatus)) return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
+        // recusado/cancelado/expirado: só uma aprovação reabre (nova tentativa paga no mesmo checkout)
+        if (CLOSED.includes(row.status as OrderStatus) && u.status !== 'aprovado') return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
         if (u.status === 'pendente') {
           db.prepare('UPDATE payment_order SET provider_ref = COALESCE(?, provider_ref), updated_at = ? WHERE id = ?').run(u.providerRef ?? null, t, row.id);
           return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: 0, duplicate: false };
@@ -457,8 +507,8 @@ export function createPremiumStore(d: Deps): PremiumStore {
           db.prepare('UPDATE payment_order SET status = ?, provider_ref = COALESCE(?, provider_ref), updated_at = ? WHERE id = ?').run(u.status, u.providerRef ?? null, t, row.id);
           return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: 0, duplicate: false };
         }
-        // valor confirmado diferente do pedido: não credita, staff confere
-        if (u.amountCents !== undefined && u.amountCents !== row.amount_cents) {
+        // sem valor/moeda confirmados, ou diferentes do pedido: não credita, staff confere
+        if (u.amountCents !== row.amount_cents || u.currency !== (row.currency ?? SHARD_CURRENCY)) {
           db.prepare("UPDATE payment_order SET status = 'divergente', provider_ref = COALESCE(?, provider_ref), updated_at = ? WHERE id = ?").run(u.providerRef ?? null, t, row.id);
           return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: 0, duplicate: false };
         }

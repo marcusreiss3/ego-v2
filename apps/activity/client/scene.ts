@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { STAMINA, flowAuraColors, type ModeConfig } from "@ego/content";
+import { FLOW_EFFECT_COLORS, STAMINA, auraColors, getCosmetic, type ModeConfig } from "@ego/content";
 import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
@@ -320,24 +320,47 @@ export class Token {
   }
   glow: THREE.Mesh | null = null;
 
-  /** Aura do Flow: dois anéis em volta do jogador enquanto o Flow equipado está ativo (cores da aura premium). Só visual. */
-  setFlowAura(on: boolean, auraId: string | null) {
-    const key = on ? auraId ?? "padrao" : "";
+  // ---------- visuais equipados (só aparência) ----------
+  // Aura e Flow são DOIS efeitos independentes: a Aura fica sempre em volta do jogador (parado ou correndo); o Flow
+  // tem a animação dele (anel e coluna de luz ciano) por cima, e ativar/encerrar o Flow não mexe na Aura.
+
+  /** Aura equipada: sempre visível enquanto o jogador está em campo. */
+  setAura(auraId: string | null) {
+    const key = auraId && auraColors(auraId) ? auraId : "";
     if (key === this.auraKey) return;
     this.auraKey = key;
-    if (this.aura) { this.group.remove(this.aura); this.aura = null; }
-    if (!on) return;
-    const [c1, c2] = flowAuraColors(auraId);
-    const g = new THREE.Group();
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.06, 10, 64), new THREE.MeshBasicMaterial({ color: c1, transparent: true, opacity: 0.85, depthWrite: false }));
-    const outer = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.035, 8, 64), new THREE.MeshBasicMaterial({ color: c2, transparent: true, opacity: 0.6, depthWrite: false }));
-    for (const m of [inner, outer]) { m.rotation.x = -Math.PI / 2; m.position.y = 0.06; g.add(m); }
-    g.renderOrder = 5;
-    this.aura = g;
-    this.group.add(g);
+    if (this.aura) { this.group.remove(this.aura); disposeTree(this.aura); this.aura = null; }
+    if (!key) return;
+    this.aura = buildAura(key);
+    this.group.add(this.aura);
   }
   aura: THREE.Group | null = null;
   auraKey = "";
+
+  /** Efeito do Flow ativo (cores fixas; não depende da Aura). */
+  setFlow(on: boolean) {
+    if (on === !!this.flowFx) return;
+    if (this.flowFx) { this.group.remove(this.flowFx); disposeTree(this.flowFx); this.flowFx = null; return; }
+    this.flowFx = buildFlowFx();
+    this.group.add(this.flowFx);
+  }
+  flowFx: THREE.Group | null = null;
+
+  /** Anima Aura e Flow (chamado a cada quadro). */
+  tick(now: number) {
+    const t = now / 1000;
+    if (this.aura) animateAura(this.aura, this.auraKey, t);
+    if (this.flowFx) {
+      const g = this.flowFx;
+      g.children[0].rotation.y = t * 1.6;
+      ((g.children[1] as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.26 + Math.sin(t * 6) * 0.07;
+      g.children.slice(2).forEach((m, i) => {
+        const k = (t * 0.9 + i / 6) % 1;
+        m.position.y = 0.2 + k * 2.2;
+        ((m as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+      });
+    }
+  }
 
   face(dir: THREE.Vector3) {
     if (dir.lengthSq() < 1e-6) return;
@@ -354,6 +377,157 @@ export class Token {
   feet(): THREE.Vector3 {
     return this.group.position.clone().add(this.facing.clone().multiplyScalar(1.08)).setY(0.22);
   }
+}
+
+// ---------- construção dos efeitos ----------
+
+function disposeTree(o: THREE.Object3D) {
+  o.traverse((x) => {
+    const m = x as THREE.Mesh;
+    m.geometry?.dispose();
+    const mat = m.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(mat)) mat.forEach((y) => y.dispose());
+    else mat?.dispose();
+  });
+}
+
+const glowMat = (color: THREE.ColorRepresentation, opacity: number) =>
+  new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+
+function flatRing(r1: number, r2: number, mat: THREE.Material, y = 0.05) {
+  const m = new THREE.Mesh(new THREE.RingGeometry(r1, r2, 64), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = y;
+  return m;
+}
+
+/** Estilo do efeito de um visual (o desenho); as cores vêm do item. */
+const fxOf = (id: string | null | undefined) => getCosmetic(id)?.fx;
+const colorsOf = (id: string): [string, string] => getCosmetic(id)?.preview.colors ?? ["#ffffff", "#ffffff"];
+
+/** Cada estilo de aura tem desenho e movimento próprios; as cores são as do item. */
+function buildAura(id: string): THREE.Group {
+  const [c1, c2] = auraColors(id)!;
+  const fx = fxOf(id);
+  const g = new THREE.Group();
+  g.renderOrder = 4;
+  if (fx === "chamas") {
+    // chamas vermelhas e laranja
+    g.add(flatRing(0.86, 1.22, glowMat(c1, 0.45)));
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const f = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.7, 8, 1, true), glowMat(i % 2 ? c1 : c2, 0.8));
+      f.position.set(Math.cos(a) * 1.04, 0.38, Math.sin(a) * 1.04);
+      f.userData.phase = i * 1.7;
+      g.add(f);
+    }
+  } else if (fx === "agua") {
+    // azul profundo com brilho ciano, como água em movimento
+    g.add(flatRing(0.84, 1.3, glowMat(c1, 0.55)));
+    for (let i = 0; i < 18; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), glowMat(i % 3 ? c2 : "#f0fbff", 0.85));
+      d.userData.a = (i / 18) * Math.PI * 2;
+      g.add(d);
+    }
+  } else if (fx === "faiscas-ouro") {
+    // brilho dourado pulsando e faíscas subindo
+    g.add(flatRing(0.8, 1.26, glowMat(c1, 0.5)));
+    g.add(flatRing(1.26, 1.36, glowMat(c2, 0.7), 0.06));
+    for (let i = 0; i < 10; i++) {
+      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), glowMat(i % 2 ? c1 : c2, 0.9));
+      sp.userData.a = (i / 10) * Math.PI * 2;
+      sp.userData.phase = i / 10;
+      g.add(sp);
+    }
+  } else if (fx === "vortice") {
+    // singularidade: disco escuro no centro, anel claro e partículas em espiral subindo
+    const core = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.2, 64), new THREE.MeshBasicMaterial({ color: "#05010f", transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+    core.rotation.x = -Math.PI / 2;
+    core.position.y = 0.04;
+    g.add(core, flatRing(1.18, 1.28, glowMat(c2, 0.9), 0.05));
+    for (let i = 0; i < 24; i++) {
+      const pt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glowMat(i % 2 ? c1 : c2, 0.95));
+      pt.userData.a = (i / 24) * Math.PI * 2;
+      pt.userData.phase = (i % 6) / 6;
+      g.add(pt);
+    }
+  } else {
+    // eclipse: violeta escuro com borda clara
+    const dark = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.24, 64), new THREE.MeshBasicMaterial({ color: c1, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
+    dark.rotation.x = -Math.PI / 2;
+    dark.position.y = 0.045;
+    g.add(dark, flatRing(1.24, 1.32, glowMat(c2, 0.95), 0.05));
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.035, 8, 64, Math.PI * 1.2), glowMat(c2, 0.9));
+    arc.rotation.x = -Math.PI / 2;
+    arc.position.y = 0.42;
+    g.add(arc);
+  }
+  return g;
+}
+
+function animateAura(g: THREE.Group, id: string, t: number) {
+  const mat = (o: THREE.Object3D) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
+  const fx = fxOf(id);
+  if (fx === "chamas") {
+    g.children.forEach((m, i) => {
+      if (!i) { mat(m).opacity = 0.4 + Math.sin(t * 7) * 0.08; return; }
+      const k = 0.75 + Math.abs(Math.sin(t * 6 + m.userData.phase)) * 0.55;
+      m.scale.set(1, k, 1);
+      m.position.y = 0.35 * k;
+    });
+  } else if (fx === "agua") {
+    g.children.forEach((m, i) => {
+      if (!i) { m.rotation.z = t * 0.4; return; }
+      const a = m.userData.a + t * 0.9;
+      m.position.set(Math.cos(a) * 1.08, 0.18 + Math.sin(a * 3 + t * 3) * 0.14, Math.sin(a) * 1.08);
+    });
+  } else if (fx === "faiscas-ouro") {
+    g.children.forEach((m, i) => {
+      if (i < 2) { mat(m).opacity = (i ? 0.6 : 0.4) + Math.sin(t * 3) * 0.15; return; }
+      const k = (t * 0.6 + m.userData.phase) % 1;
+      const a = m.userData.a + t * 0.5;
+      m.position.set(Math.cos(a) * 1.05, 0.1 + k * 1.3, Math.sin(a) * 1.05);
+      m.rotation.y = t * 4;
+      mat(m).opacity = 0.95 * (1 - k);
+    });
+  } else if (fx === "vortice") {
+    mat(g.children[1]).opacity = 0.7 + Math.sin(t * 4) * 0.25;
+    g.children.forEach((m, i) => {
+      if (i < 2) return;
+      // espiral: sobe e fecha em direção ao centro, depois recomeça embaixo
+      const k = (t * 0.45 + m.userData.phase) % 1;
+      const a = m.userData.a + t * 2.2 + k * 4;
+      const r = 1.15 - k * 0.75;
+      m.position.set(Math.cos(a) * r, 0.08 + k * 1.5, Math.sin(a) * r);
+      mat(m).opacity = 0.95 * Math.sin(k * Math.PI);
+    });
+  } else {
+    if (g.children[2]) g.children[2].rotation.z = t * 0.8;
+    mat(g.children[1]).opacity = 0.75 + Math.sin(t * 2.5) * 0.2;
+  }
+}
+
+/** Flow: anel girando, coluna de luz e faixas subindo (ciano fixo, igual para todos). */
+function buildFlowFx(): THREE.Group {
+  const [c1, c2] = FLOW_EFFECT_COLORS;
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.05, 8, 48, Math.PI * 1.6), glowMat(c1, 0.95));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.55;
+  const spin = new THREE.Group();
+  spin.add(ring);
+  const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 2.6, 32, 1, true), glowMat(c1, 0.26));
+  col.position.y = 1.3;
+  g.add(spin, col);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const st = new THREE.Mesh(new THREE.PlaneGeometry(0.07, 0.5), glowMat(c2, 0.9));
+    st.position.set(Math.cos(a) * 0.8, 0.5, Math.sin(a) * 0.8);
+    st.lookAt(0, 0.5, 0);
+    g.add(st);
+  }
+  g.renderOrder = 6;
+  return g;
 }
 
 /** O Flow equipado está valendo agora (buff do Flow ainda não gasto ou casas extras do Flow de Velocidade)? */
@@ -549,6 +723,8 @@ export class Stage {
 
   /** Tira todos os tokens (partida nova). */
   resetTokens() {
+    for (const f of this.fx) { this.scene.remove(f.obj); disposeTree(f.obj); }
+    this.fx = [];
     for (const t of this.tokens.values()) this.scene.remove(t.group);
     this.tokens.clear();
     this.activeId = null;
@@ -572,7 +748,8 @@ export class Stage {
       if (p.folego < (p.folegoMax || STAMINA.max) * STAMINA.tiredRatio) ids.push("cansado");
       t.setStatuses(ids);
       t.setLegendary(!!p.gearFx?.uniques?.length);
-      t.setFlowAura(flowActive(p), p.cosmetics?.aura ?? null);
+      t.setAura(p.cosmetics?.aura ?? null);
+      t.setFlow(flowActive(p));
     }
   }
 
@@ -613,12 +790,16 @@ export class Stage {
     const t = this.tokens.get(id);
     if (!t) return;
     if (withBall) this.ballHolder = id;
+    const trail = t.p.cosmetics?.trilha ?? null;
+    let lastDrop = 0;
     for (const c of path) {
       const from = t.group.position.clone();
       const to = cellToWorld(c);
       t.face(to.clone().sub(from));
       await tween(stepMs, (k) => {
         t.group.position.lerpVectors(from, to, k);
+        const nowMs = performance.now();
+        if (trail && nowMs - lastDrop > 45) { lastDrop = nowMs; this.dropTrail(trail, t.group.position, t.facing); }
         t.figure.position.y = t.down ? 0.45 : Math.sin(k * Math.PI) * 0.04;
         if (this.activeId === id) this.focusTarget.copy(t.group.position);
       });
@@ -658,6 +839,165 @@ export class Stage {
       t.figure.position.y = 0.45 * ease(k);
     });
     t.down = true;
+  }
+
+  // ---------- efeitos de visual (trilha, entrada, comemoração) ----------
+
+  private fx: { obj: THREE.Object3D; born: number; life: number; step: (k: number, obj: THREE.Object3D) => void }[] = [];
+  private addFx(obj: THREE.Object3D, life: number, step: (k: number, obj: THREE.Object3D) => void) {
+    this.scene.add(obj);
+    this.fx.push({ obj, born: performance.now(), life, step });
+  }
+
+  /** Rastro atrás do jogador durante a corrida. */
+  private dropTrail(id: string, pos: THREE.Vector3, facing: THREE.Vector3) {
+    const back = pos.clone().sub(facing.clone().multiplyScalar(0.7));
+    const fx = fxOf(id);
+    const [c1, c2] = colorsOf(id);
+    if (fx === "raio") {
+      // raio: linha em zigue-zague azul que pisca e some
+      const pts: THREE.Vector3[] = [];
+      const side = new THREE.Vector3(-facing.z, 0, facing.x);
+      for (let i = 0; i < 5; i++) pts.push(back.clone().add(facing.clone().multiplyScalar(-i * 0.22)).add(side.clone().multiplyScalar((Math.random() - 0.5) * 0.5)).setY(0.25 + Math.random() * 0.35));
+      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: Math.random() < 0.5 ? c1 : c2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.addFx(line, 380, (k, o) => (((o as THREE.Line).material as THREE.LineBasicMaterial).opacity = (1 - k) * (k < 0.5 ? 1 : 0.6 + Math.random() * 0.4)));
+    } else if (fx === "faiscas") {
+      // faíscas laranja que sobem e apagam
+      for (let i = 0; i < 3; i++) {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(0.05 + Math.random() * 0.04, 6, 5), glowMat(Math.random() < 0.5 ? c1 : c2, 1));
+        sp.position.copy(back).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.6));
+        const vy = 0.6 + Math.random() * 0.8;
+        const y0 = sp.position.y;
+        this.addFx(sp, 650, (k, o) => { o.position.y = y0 + vy * k; ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - k; });
+      }
+    } else if (fx === "cometa") {
+      // cauda contínua: esferas que encolhem e apagam, com um brilho mais forte no centro
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glowMat(c2, 0.9));
+      head.position.copy(back).setY(0.45);
+      this.addFx(head, 520, (k, o) => { o.scale.setScalar(Math.max(0.01, 1 - k)); ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k); });
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), glowMat(c1, 0.35));
+      halo.position.copy(head.position);
+      this.addFx(halo, 700, (k, o) => { o.scale.setScalar(Math.max(0.01, 1 - k * 0.8)); ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k); });
+    }
+  }
+
+  /** Entrada "pilar": coluna de fogo que sobe do gramado, com brasas subindo, e apaga. */
+  private firePillar(t: { group: THREE.Group }, c1: string, c2: string) {
+    const g = new THREE.Group();
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.05, 6, 32, 1, true), glowMat(c1, 0.4));
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 6, 24, 1, true), glowMat(c2, 0.55));
+    const base = new THREE.Mesh(new THREE.RingGeometry(0.6, 1.4, 48), glowMat(c1, 0.8));
+    base.rotation.x = -Math.PI / 2;
+    base.position.y = 0.06;
+    const embers: THREE.Mesh[] = [];
+    for (let i = 0; i < 16; i++) {
+      const e = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), glowMat(i % 2 ? c1 : c2, 1));
+      e.userData.a = Math.random() * Math.PI * 2;
+      e.userData.r = 0.3 + Math.random() * 0.8;
+      e.userData.phase = Math.random();
+      embers.push(e);
+    }
+    g.add(col, inner, base, ...embers);
+    g.position.copy(t.group.position);
+    this.addFx(g, 2600, (k) => {
+      const grow = Math.min(1, k * 3.5);
+      const fade = k < 0.7 ? 1 : (1 - k) / 0.3;
+      for (const m of [col, inner]) { m.scale.set(1, grow, 1); m.position.y = 3 * grow; m.rotation.y = k * 6; }
+      (col.material as THREE.MeshBasicMaterial).opacity = 0.4 * fade * (0.85 + Math.sin(k * 60) * 0.15);
+      (inner.material as THREE.MeshBasicMaterial).opacity = 0.55 * fade;
+      base.scale.setScalar(1 + k * 1.2);
+      (base.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - k);
+      for (const e of embers) {
+        const q = (k * 1.8 + e.userData.phase) % 1;
+        e.position.set(Math.cos(e.userData.a + k * 5) * e.userData.r, q * 5, Math.sin(e.userData.a + k * 5) * e.userData.r);
+        (e.material as THREE.MeshBasicMaterial).opacity = fade * (1 - q);
+      }
+      g.position.copy(t.group.position);
+    });
+  }
+
+  /** Comemoração "confete": chuva de papeizinhos nas cores do item caindo em volta do jogador. */
+  private confettiCelebration(t: { group: THREE.Group }, c1: string, c2: string) {
+    const cols = [c1, c2, "#ffffff", "#ff4d5e", "#4ade80"];
+    for (let i = 0; i < 46; i++) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.2), new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, side: THREE.DoubleSide, depthWrite: false }));
+      const a = Math.random() * Math.PI * 2;
+      const r = Math.random() * 1.4;
+      const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
+      const y0 = 3 + Math.random() * 1.5;
+      const spin = (Math.random() - 0.5) * 18;
+      const delay = Math.random() * 0.25;
+      this.addFx(m, 2400, (k, o) => {
+        const q = Math.max(0, (k - delay) / (1 - delay));
+        o.position.copy(t.group.position).add(new THREE.Vector3(x0 + Math.sin(q * 9 + a) * 0.25, Math.max(0.05, y0 - q * y0), z0));
+        o.rotation.set(q * spin, q * spin * 0.7, 0);
+        ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = q === 0 ? 0 : k > 0.8 ? (1 - k) / 0.2 : 1;
+      });
+    }
+  }
+
+  /** Animação de entrada no início da partida (para quem tem uma equipada). */
+  playEntrances() {
+    for (const t of this.tokens.values()) {
+      const id = t.p.cosmetics?.entrada;
+      if (!id || !getCosmetic(id)) continue;
+      const [c1, c2] = colorsOf(id);
+      if (fxOf(id) === "pilar") { this.firePillar(t, c1, c2); continue; }
+      // holofote: cone de luz descendo sobre o jogador e anel que abre no chão
+      const g = new THREE.Group();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.25, 7, 40, 1, true), glowMat(c1, 0.32));
+      cone.position.y = 3.5;
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 48), glowMat(c2, 0.9));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.06;
+      const spot = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), glowMat(c1, 0.45));
+      spot.rotation.x = -Math.PI / 2;
+      spot.position.y = 0.04;
+      g.add(cone, ring, spot);
+      g.position.copy(t.group.position);
+      this.addFx(g, 2600, (k) => {
+        const appear = Math.min(1, k * 4);
+        cone.scale.set(1, appear, 1);
+        cone.position.y = 7 - 3.5 * appear;
+        (cone.material as THREE.MeshBasicMaterial).opacity = 0.34 * (k < 0.75 ? 1 : (1 - k) / 0.25);
+        ring.scale.setScalar(1 + k * 1.6);
+        (ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
+        (spot.material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - k);
+        g.position.copy(t.group.position);
+      });
+    }
+  }
+
+  /** Comemoração depois de um gol do jogador (se ele tiver uma equipada). */
+  celebrate(playerId: string) {
+    const t = this.tokens.get(playerId);
+    const cid = t?.p.cosmetics?.comemoracao;
+    if (!t || !cid || !getCosmetic(cid)) return;
+    const [k1, k2] = colorsOf(cid);
+    if (fxOf(cid) === "confete") { this.confettiCelebration(t, k1, k2); return; }
+    // coroa dourada com gemas violeta surgindo sobre o jogador
+    const crown = new THREE.Group();
+    const gold = new THREE.MeshStandardMaterial({ color: k1, metalness: 0.85, roughness: 0.25, emissive: k1, emissiveIntensity: 0.25 });
+    crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.2, 32, 1, true), gold));
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 8), gold);
+      spike.position.set(Math.cos(a) * 0.42, 0.25, Math.sin(a) * 0.42);
+      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshBasicMaterial({ color: k2 }));
+      gem.position.set(Math.cos(a) * 0.45, 0.02, Math.sin(a) * 0.45);
+      crown.add(spike, gem);
+    }
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 40), glowMat(k2, 0.7));
+    halo.rotation.x = -Math.PI / 2;
+    halo.position.y = -0.1;
+    crown.add(halo);
+    this.addFx(crown, 2800, (k) => {
+      const s = k < 0.15 ? (k / 0.15) * 1.15 : k > 0.85 ? (1 - k) / 0.15 : 1 + Math.sin(k * 20) * 0.03;
+      crown.scale.setScalar(Math.max(0.001, s));
+      crown.position.copy(t.group.position).setY(2.25 + Math.sin(k * Math.PI * 4) * 0.08);
+      crown.rotation.y = k * Math.PI * 3;
+      (halo.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - k);
+    });
   }
 
   burst(team: Team) {
@@ -777,7 +1117,13 @@ export class Stage {
     }
     for (const m of this.markers.children) if (m.userData.pulse) m.scale.setScalar(1 + Math.sin(now / 200) * 0.07);
     const spinY = this.baseYaw + this.yawOffset - Math.PI / 2;
-    for (const t of this.tokens.values()) t.spin.rotation.y = spinY;
+    for (const t of this.tokens.values()) { t.spin.rotation.y = spinY; t.tick(now); }
+    for (let i = this.fx.length - 1; i >= 0; i--) {
+      const f = this.fx[i];
+      const k = Math.min(1, (performance.now() - f.born) / f.life);
+      f.step(k, f.obj);
+      if (k >= 1) { this.scene.remove(f.obj); disposeTree(f.obj); this.fx.splice(i, 1); }
+    }
 
     if (this.followBall) this.focusTarget.copy(this.ball.position).setY(0);
     this.focus.lerp(this.focusTarget, 1 - Math.exp(-dt * 4));

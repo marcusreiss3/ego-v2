@@ -1,73 +1,127 @@
-// Ego Shards (moeda de apoio): catálogo de visuais, fontes de Shards, pacotes de apoio e a configuração da loja.
+// Ego Shards (moeda de apoio): catálogo de visuais, fontes de Shards, pacotes de Shards e a configuração da loja.
 //
 // Regras fixas:
 // - O saldo é da CONTA do Discord (currency_ledger, currency = 'shards'): vale no site e no bot e sobrevive à
 //   ficha recriada. Não expira, não se transfere entre jogadores e não vira moeda comum.
-// - Tudo aqui é visual: nenhum item muda atributo, teto, rolagem ou efeito. A aura premium muda só a cor do Flow.
-// - Preços, pacotes, bônus de primeira compra e fontes gratuitas ficam DESLIGADOS até a staff definir
-//   (/admin loja-*). O catálogo aparece com "preço a definir" enquanto isso.
-// - Compra de saldo com dinheiro real (PIX e cartão pelo Mercado Pago) fica desligada até a integração ficar pronta.
+// - Tudo aqui é visual: nenhum item muda atributo, teto, rolagem ou efeito. A Aura é um efeito próprio, sempre
+//   visível em volta do jogador; o Flow tem a animação dele e não muda com a Aura.
+// - Visuais avulsos são vendidos só pela LOJA SEMANAL (rotação individual por conta, db/src/weekly.ts). Cada visual
+//   tem preço-base e publicação configuráveis; só entra no sorteio publicado, com preço e com o visual pronto.
+// - Pacotes de Shards: catálogo editável (quantidade, preço em centavos, ordem e disponibilidade). A venda com
+//   dinheiro real só liga com o checkout de produção configurado (Mercado Pago).
+
+import type { Rarity } from './types';
 
 /** Onde o visual aparece. */
-export type CosmeticKind = 'aura' | 'trilha' | 'entrada' | 'comemoracao' | 'moldura' | 'chuteira';
+export type CosmeticKind = 'aura' | 'trilha' | 'entrada' | 'comemoracao' | 'moldura';
 
 export const COSMETIC_KINDS: { id: CosmeticKind; label: string; dest: string; glyph: string }[] = [
-  { id: 'aura', label: 'Aura de Flow', dest: 'Activity: o anel do seu Flow ganha estas cores quando ele ativa. O efeito de jogo é o mesmo.', glyph: 'flow' },
-  { id: 'moldura', label: 'Moldura de perfil', dest: 'Portal: moldura da sua foto no Perfil.', glyph: 'coroa' },
-  { id: 'trilha', label: 'Trilha', dest: 'Activity: rastro atrás do seu jogador ao correr.', glyph: 'velocidade' },
-  { id: 'entrada', label: 'Animação de entrada', dest: 'Activity: animação do seu jogador no início da partida.', glyph: 'nivel' },
-  { id: 'comemoracao', label: 'Comemoração', dest: 'Activity: comemoração quando você marca um gol.', glyph: 'finalizacao' },
-  { id: 'chuteira', label: 'Chuteira cosmética', dest: 'Visual da sua chuteira. Não muda os atributos do item equipado.', glyph: 'bola' },
+  { id: 'aura', label: 'Aura', dest: 'Activity: efeito contínuo em volta do seu jogador no campo, parado ou correndo. Independe do Flow e não muda nada no jogo.', glyph: 'flow' },
+  { id: 'moldura', label: 'Moldura de Perfil', dest: 'Portal: moldura da sua foto no Perfil.', glyph: 'coroa' },
+  { id: 'trilha', label: 'Trilha', dest: 'Activity: rastro atrás do seu jogador durante a corrida.', glyph: 'velocidade' },
+  { id: 'entrada', label: 'Animação de Entrada', dest: 'Activity: animação do seu jogador no início da partida.', glyph: 'nivel' },
+  { id: 'comemoracao', label: 'Comemoração', dest: 'Activity: comemoração depois de um gol seu.', glyph: 'finalizacao' },
 ];
 
 export const COSMETIC_KIND_LABEL = Object.fromEntries(COSMETIC_KINDS.map((k) => [k.id, k.label])) as Record<CosmeticKind, string>;
 
+/** Categorias e itens que saíram do jogo: registros antigos de posse/equipamento são ignorados e limpos na migração. */
+export const REMOVED_COSMETIC_KINDS: readonly string[] = ['chuteira'];
+export const REMOVED_COSMETICS: readonly string[] = ['chuteira-cristal'];
+
 export interface CosmeticDef {
   id: string;
   kind: CosmeticKind;
+  /** Raridade: cor do verso da carta na loja semanal e da moldura do item. Só aparência. */
+  rarity: Rarity;
+  /** Estilo do efeito (o desenho); as cores vêm de preview.colors. */
+  fx: CosmeticFx;
   name: string;
   desc: string;
   /** Prévia: duas cores (degradê) e o desenho do tipo. */
   preview: { colors: [string, string] };
   /**
-   * O visual já aparece no jogo? Sem isso o item fica no catálogo como "em produção" e a staff não consegue pôr
-   * à venda (ninguém paga por algo que ainda não aparece).
+   * O visual já aparece na superfície prevista (Activity ou portal) e pode ser equipado? Sem isso o item fica como
+   * "em produção" e não pode ser publicado nem sorteado na loja semanal.
    */
   live: boolean;
+  /**
+   * Preço-base padrão na loja semanal (Ego Shards), pela raridade (COSMETIC_RARITY_PRICE). Vale enquanto a staff
+   * não definir outro por /admin loja-item; com ele, todo visual pronto já entra publicado no sorteio.
+   */
+  price: number;
   /** Caixas e giros: chances mostradas ANTES da compra (obrigatório para qualquer item com sorteio). */
   odds?: { label: string; chance: number }[];
 }
 
-export const COSMETICS: CosmeticDef[] = [
-  { id: 'aura-rubra', kind: 'aura', name: 'Aura Rubra', desc: 'Chamas vermelhas e laranja em volta do jogador no Flow.', preview: { colors: ['#ff4d5e', '#ffb86b'] }, live: true },
-  { id: 'aura-abissal', kind: 'aura', name: 'Aura Abissal', desc: 'Azul profundo com brilho ciano, como água em movimento.', preview: { colors: ['#3b6cff', '#22d3ee'] }, live: true },
-  { id: 'aura-dourada', kind: 'aura', name: 'Aura Dourada', desc: 'Brilho de ouro para quem decide jogos.', preview: { colors: ['#f5c542', '#fff3c4'] }, live: true },
-  { id: 'aura-eclipse', kind: 'aura', name: 'Aura Eclipse', desc: 'Violeta escuro com borda clara.', preview: { colors: ['#a855f7', '#e9d5ff'] }, live: true },
-  { id: 'moldura-neon', kind: 'moldura', name: 'Moldura Neon', desc: 'Contorno ciano e azul, aceso.', preview: { colors: ['#22d3ee', '#3b6cff'] }, live: true },
-  { id: 'moldura-ouro', kind: 'moldura', name: 'Moldura de Ouro', desc: 'Contorno dourado de campeão.', preview: { colors: ['#f5c542', '#b8860b'] }, live: true },
-  { id: 'moldura-ego', kind: 'moldura', name: 'Moldura EGO', desc: 'Vermelho e preto, com a cara do projeto.', preview: { colors: ['#ff4d5e', '#1a1a24'] }, live: true },
-  { id: 'trilha-relampago', kind: 'trilha', name: 'Trilha Relâmpago', desc: 'Raios azuis atrás de cada corrida.', preview: { colors: ['#93c5fd', '#3b6cff'] }, live: false },
-  { id: 'trilha-brasa', kind: 'trilha', name: 'Trilha Brasa', desc: 'Faíscas laranja no rastro.', preview: { colors: ['#ffb86b', '#ff4d5e'] }, live: false },
-  { id: 'entrada-holofote', kind: 'entrada', name: 'Entrada Holofote', desc: 'Luz forte sobre o jogador no apito inicial.', preview: { colors: ['#e8eaf0', '#3b6cff'] }, live: false },
-  { id: 'comemoracao-coroa', kind: 'comemoracao', name: 'Comemoração Coroa', desc: 'Uma coroa surge sobre o jogador depois do gol.', preview: { colors: ['#f5c542', '#a855f7'] }, live: false },
-  { id: 'chuteira-cristal', kind: 'chuteira', name: 'Chuteira Cristal', desc: 'Chuteira translúcida com reflexos ciano.', preview: { colors: ['#22d3ee', '#e8eaf0'] }, live: false },
+/** Preço-base padrão por raridade (Ego Shards). A staff pode mudar item a item por /admin loja-item. */
+export const COSMETIC_RARITY_PRICE: Record<Rarity, number> = { comum: 300, rara: 550, epica: 900, lendaria: 1400, mitica: 2200 };
+
+/**
+ * Estilo do efeito de cada visual: o desenho (Activity e prévia) é do estilo, as cores são do item. Assim um visual
+ * novo pode reaproveitar um efeito pronto com outras cores e já sai "pronto" (live).
+ */
+export type CosmeticFx =
+  | 'chamas' | 'agua' | 'faiscas-ouro' | 'eclipse' | 'vortice' // aura
+  | 'gradiente' | 'prisma' // moldura
+  | 'raio' | 'faiscas' | 'cometa' // trilha
+  | 'holofote' | 'pilar' // entrada
+  | 'coroa' | 'confete'; // comemoração
+
+const RAW: (Omit<CosmeticDef, 'price'> & { price?: number })[] = [
+  // ---------- comuns ----------
+  { id: 'moldura-aco', kind: 'moldura', fx: 'gradiente', rarity: 'comum', name: 'Moldura de Aço', desc: 'Contorno metálico, simples e firme.', preview: { colors: ['#9ca3af', '#e5e7eb'] }, live: true },
+  { id: 'trilha-poeira', kind: 'trilha', fx: 'faiscas', rarity: 'comum', name: 'Trilha Poeira', desc: 'Poeira do gramado levantando a cada passo.', preview: { colors: ['#d6c7a1', '#9ca3af'] }, live: true },
+  { id: 'aura-brisa', kind: 'aura', fx: 'agua', rarity: 'comum', name: 'Aura Brisa', desc: 'Gotas verde-claras girando devagar em volta do jogador.', preview: { colors: ['#14532d', '#86efac'] }, live: true },
+  { id: 'comemoracao-confete', kind: 'comemoracao', fx: 'confete', rarity: 'comum', name: 'Comemoração Confete', desc: 'Uma chuva de confete colorido depois do gol.', preview: { colors: ['#3b82f6', '#f5c542'] }, live: true },
+  // ---------- raras ----------
+  { id: 'moldura-neon', kind: 'moldura', fx: 'gradiente', rarity: 'rara', name: 'Moldura Neon', desc: 'Contorno ciano e azul, aceso.', preview: { colors: ['#22d3ee', '#3b6cff'] }, live: true },
+  { id: 'moldura-ego', kind: 'moldura', fx: 'gradiente', rarity: 'rara', name: 'Moldura EGO', desc: 'Vermelho e preto, com a cara do projeto.', preview: { colors: ['#ff4d5e', '#1a1a24'] }, live: true },
+  { id: 'trilha-relampago', kind: 'trilha', fx: 'raio', rarity: 'rara', name: 'Trilha Relâmpago', desc: 'Raios azuis atrás de cada corrida.', preview: { colors: ['#93c5fd', '#3b6cff'] }, live: true },
+  { id: 'trilha-brasa', kind: 'trilha', fx: 'faiscas', rarity: 'rara', name: 'Trilha Brasa', desc: 'Faíscas laranja no rastro.', preview: { colors: ['#ffb86b', '#ff4d5e'] }, live: true },
+  // ---------- épicas ----------
+  { id: 'aura-rubra', kind: 'aura', fx: 'chamas', rarity: 'epica', name: 'Aura Rubra', desc: 'Chamas vermelhas e laranja em volta do jogador.', preview: { colors: ['#ff4d5e', '#ffb86b'] }, live: true },
+  { id: 'aura-abissal', kind: 'aura', fx: 'agua', rarity: 'epica', name: 'Aura Abissal', desc: 'Azul profundo com brilho ciano, como água em movimento.', preview: { colors: ['#1e3a8a', '#22d3ee'] }, live: true },
+  { id: 'moldura-ouro', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura de Ouro', desc: 'Contorno dourado de campeão.', preview: { colors: ['#f5c542', '#b8860b'] }, live: true },
+  { id: 'entrada-holofote', kind: 'entrada', fx: 'holofote', rarity: 'epica', name: 'Entrada Holofote', desc: 'Luz forte sobre o jogador no apito inicial.', preview: { colors: ['#e8eaf0', '#3b6cff'] }, live: true },
+  // ---------- lendárias ----------
+  { id: 'aura-dourada', kind: 'aura', fx: 'faiscas-ouro', rarity: 'lendaria', name: 'Aura Dourada', desc: 'Brilho de ouro para quem decide jogos.', preview: { colors: ['#f5c542', '#fff3c4'] }, live: true },
+  { id: 'comemoracao-coroa', kind: 'comemoracao', fx: 'coroa', rarity: 'lendaria', name: 'Comemoração Coroa', desc: 'Uma coroa surge sobre o jogador depois do gol.', preview: { colors: ['#f5c542', '#a855f7'] }, live: true },
+  { id: 'trilha-cometa', kind: 'trilha', fx: 'cometa', rarity: 'lendaria', name: 'Trilha Cometa', desc: 'Uma cauda de luz branca e violeta que acompanha cada corrida.', preview: { colors: ['#c4b5fd', '#ffffff'] }, live: true },
+  { id: 'entrada-fenix', kind: 'entrada', fx: 'pilar', rarity: 'lendaria', name: 'Entrada Fênix', desc: 'Um pilar de fogo sobe do gramado no apito inicial.', preview: { colors: ['#ff7a18', '#ffd166'] }, live: true },
+  // ---------- míticas (só aparecem por chance na loja semanal) ----------
+  { id: 'aura-eclipse', kind: 'aura', fx: 'eclipse', rarity: 'mitica', name: 'Aura Eclipse', desc: 'Violeta escuro com borda clara.', preview: { colors: ['#4c1d95', '#e9d5ff'] }, live: true },
+  { id: 'aura-singularidade', kind: 'aura', fx: 'vortice', rarity: 'mitica', name: 'Aura Singularidade', desc: 'Um vórtice violeta e ciano que puxa a luz para dentro e sobe em espiral.', preview: { colors: ['#7c3aed', '#22d3ee'] }, live: true },
+  { id: 'moldura-prisma', kind: 'moldura', fx: 'prisma', rarity: 'mitica', name: 'Moldura Prisma', desc: 'Contorno que troca de cor sem parar, como luz num prisma.', preview: { colors: ['#ff4d5e', '#22d3ee'] }, live: true },
 ];
+
+export const COSMETICS: CosmeticDef[] = RAW.map((c) => ({ ...c, price: c.price ?? COSMETIC_RARITY_PRICE[c.rarity] }));
 
 export const getCosmetic = (id: string | null | undefined): CosmeticDef | undefined => (id ? COSMETICS.find((c) => c.id === id) : undefined);
 
-/** Cores da aura do Flow (sem aura premium: o ciano padrão). */
-export const DEFAULT_FLOW_AURA: [string, string] = ['#22d3ee', '#e8eaf0'];
-export const flowAuraColors = (auraId: string | null | undefined): [string, string] => {
+/** Cores da Aura (null = não é aura / sem aura). Só aparência. */
+export const auraColors = (auraId: string | null | undefined): [string, string] | null => {
   const c = getCosmetic(auraId);
-  return c?.kind === 'aura' ? c.preview.colors : DEFAULT_FLOW_AURA;
+  return c?.kind === 'aura' ? c.preview.colors : null;
 };
+
+/** Cores do efeito de Flow: fixas, não mudam com a Aura equipada. */
+export const FLOW_EFFECT_COLORS: [string, string] = ['#22d3ee', '#e8eaf0'];
+
+/** Visuais equipados que a Activity desenha (todos só aparência). */
+export interface FieldCosmetics {
+  aura?: string | null;
+  trilha?: string | null;
+  entrada?: string | null;
+  comemoracao?: string | null;
+}
 
 // ---------- fontes de Shards ----------
 
 export type ShardSourceId = 'apoio' | 'premiacoes' | 'tutorial' | 'diaria' | 'missoes';
 
 export const SHARD_SOURCES: { id: ShardSourceId; name: string; desc: string; glyph: string; defaultOn: boolean; free: boolean }[] = [
-  { id: 'apoio', name: 'Apoio ao servidor', desc: 'Quem apoia o EGO recebe Ego Shards. Quando a compra de saldo abrir, os pacotes de apoio também aparecem aqui.', glyph: 'shard', defaultOn: true, free: false },
+  { id: 'apoio', name: 'Pacotes de Shards', desc: 'Quem apoia o EGO recebe Ego Shards. Os pacotes aparecem nesta página; a compra abre quando o pagamento estiver configurado.', glyph: 'shard', defaultOn: true, free: false },
   { id: 'premiacoes', name: 'Premiações oficiais', desc: 'Campeão, vice e MVP dos eventos oficiais (Jogos Regionais) ganham Ego Shards.', glyph: 'coroa', defaultOn: true, free: true },
   { id: 'tutorial', name: 'Tutorial', desc: 'A recompensa do /tutorial, uma vez por conta.', glyph: 'guia', defaultOn: true, free: true },
   { id: 'diaria', name: 'Recompensa diária', desc: 'Entrar e jogar todo dia.', glyph: 'nivel', defaultOn: false, free: true },
@@ -78,22 +132,40 @@ export const SHARD_SOURCES: { id: ShardSourceId; name: string; desc: string; gly
 
 export interface ShardPack {
   id: string;
-  /** Nome curto (ex.: "Pacote Inicial"). */
+  /** Nome curto (ex.: "250 Ego Shards"). */
   name: string;
   /** Shards que o pacote dá. */
   base: number;
   /** Shards de bônus por cima. */
   bonus: number;
-  /** Preço em centavos de real. */
+  /** Preço em centavos de real (BRL). */
   priceCents: number;
+  /** Ordem de exibição (menor primeiro). */
+  order: number;
+  /** Aparece no catálogo. A compra só abre com a venda ligada (payments) e o checkout configurado. */
   enabled: boolean;
 }
+
+/** Moeda aceita nos pedidos: o servidor confere a moeda e o valor que o provedor confirma. */
+export const SHARD_CURRENCY = 'BRL';
+
+/** Pacotes iniciais (proposta: quantidade, preço, ordem e disponibilidade editáveis por /admin loja-pacote). */
+export const DEFAULT_SHARD_PACKS: ShardPack[] = [
+  { id: 'shards-100', name: '100 Ego Shards', base: 100, bonus: 0, priceCents: 490, order: 1, enabled: true },
+  { id: 'shards-250', name: '250 Ego Shards', base: 250, bonus: 0, priceCents: 990, order: 2, enabled: true },
+  { id: 'shards-550', name: '550 Ego Shards', base: 550, bonus: 0, priceCents: 1990, order: 3, enabled: true },
+  { id: 'shards-1200', name: '1.200 Ego Shards', base: 1200, bonus: 0, priceCents: 3990, order: 4, enabled: true },
+  { id: 'shards-2600', name: '2.600 Ego Shards', base: 2600, bonus: 0, priceCents: 7990, order: 5, enabled: true },
+];
 
 export type PaymentMethod = 'pix' | 'cartao';
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { pix: 'PIX', cartao: 'Cartão' };
 
 export interface PremiumConfig {
-  /** Preço (Ego Shards) e venda ligada por item. Item sem entrada = preço a definir, fora de venda. */
+  /**
+   * Por visual: preço-base (Ego Shards) e publicação na loja semanal. Item sem entrada = preço a definir, fora do
+   * sorteio. `enabled` = publicado (só vale com preço e visual pronto).
+   */
   items: Record<string, { price: number | null; enabled: boolean }>;
   packs: ShardPack[];
   /** Bônus na primeira compra de saldo da conta, em % da quantidade-base. */
@@ -101,6 +173,8 @@ export interface PremiumConfig {
   sources: Partial<Record<ShardSourceId, boolean>>;
   /** Compra de saldo com dinheiro real (Mercado Pago). Só liga quando a integração estiver pronta. */
   payments: { enabled: boolean; methods: PaymentMethod[] };
+  /** Catálogo de pacotes já semeado com os pacotes iniciais (depois a staff edita/apaga à vontade). */
+  packsVersion?: number;
 }
 
 export const PREMIUM_LIMITS = {
@@ -113,10 +187,11 @@ export const PREMIUM_LIMITS = {
 
 export const PREMIUM_DEFAULT: PremiumConfig = {
   items: {},
-  packs: [],
+  packs: DEFAULT_SHARD_PACKS.map((p) => ({ ...p })),
   firstPurchase: { enabled: false, percent: 0 },
   sources: {},
   payments: { enabled: false, methods: ['pix', 'cartao'] },
+  packsVersion: 1,
 };
 
 export const packTotal = (p: Pick<ShardPack, 'base' | 'bonus'>) => p.base + p.bonus;
@@ -136,9 +211,9 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
 /** Perguntas frequentes (site e /loja-premium). */
 export const SHARD_FAQ: { q: string; a: string }[] = [
   { q: 'Os Ego Shards ficam na minha ficha?', a: 'Não: ficam na sua conta do Discord. Se a ficha for resetada ou recriada, o saldo e os visuais continuam com você, no site e no bot.' },
-  { q: 'Para que servem?', a: 'Espaço de traço, giro de Flow e visuais (auras de Flow, molduras e outros). Nada disso muda atributos, tetos ou rolagens: a aura premium troca só a aparência do Flow.' },
+  { q: 'Para que servem?', a: 'Passe de Batalha Premium, espaço de traço, giro de Flow e visuais da loja semanal (auras, molduras, trilhas e outros). Nada disso muda atributos, tetos ou rolagens.' },
   { q: 'Posso passar Shards para outro jogador ou trocar por moedas?', a: 'Não. Ego Shards não são transferíveis e não viram moeda comum. Também não expiram.' },
-  { q: 'Quais itens estão disponíveis?', a: 'O catálogo mostra todos os visuais. Os que estão "preço a definir" ou "em produção" ainda não podem ser comprados.' },
+  { q: 'Onde compro visuais?', a: 'Na loja semanal: cada conta recebe a própria seleção de até 5 visuais, com preço fixo até o próximo giro. O que você já tem não aparece.' },
   { q: 'Como funciona uma compra?', a: 'Você confirma, o preço sai do saldo e o item entra na sua coleção na mesma operação — se algo falhar, nada é cobrado. Site e bot mostram a mesma compra.' },
-  { q: 'Posso comprar Shards com dinheiro?', a: 'Ainda não. Quando abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois que o pagamento for confirmado. O status de cada pedido aparece aqui.' },
+  { q: 'Posso comprar Shards com dinheiro?', a: 'Quando a venda abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois que o pagamento for confirmado. O status de cada pedido aparece aqui.' },
 ];

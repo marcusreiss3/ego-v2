@@ -84,8 +84,8 @@ export interface PlayerSetup {
   flow?: string | null;
   /** Retrato na Activity (caminho servido pelo servidor: foto da ficha ou bot de escola). */
   portrait?: string | null;
-  /** Visuais (só aparência, nunca entram nas regras): aura do Flow. */
-  cosmetics?: { aura?: string | null };
+  /** Visuais (só aparência, nunca entram nas regras): aura, trilha, entrada e comemoração. */
+  cosmetics?: { aura?: string | null; trilha?: string | null; entrada?: string | null; comemoracao?: string | null };
   /** Usuário do Discord que controla; null = bot. */
   human: string | null;
   /** Dificuldade quando é bot. */

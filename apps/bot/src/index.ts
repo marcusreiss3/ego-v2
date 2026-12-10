@@ -23,7 +23,7 @@ import {
   type ItemRarity,
   type MaterialId,
 } from "@ego/content";
-import { openDb, type Repo } from "@ego/db";
+import { openDb, paymentsConfigured, type Repo } from "@ego/db";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsRows, missionsScreen, notificationCard, trainingScreen } from "./progress-screens";
 import {
   ApplicationCommandOptionType,
@@ -61,6 +61,7 @@ import { EVENT_COMMANDS, setupEvents } from "./events";
 import { setupTutorial } from "./tutorial";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
+import { PASS_ADMIN_COMMAND, PASS_COMMAND, onPassAdmin, setupPass } from "./passe";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
 import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
@@ -68,7 +69,7 @@ import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
-const repo: Repo = openDb(DB_FILE);
+const repo: Repo = openDb(DB_FILE, { paymentsReady: paymentsConfigured });
 
 // ---------- comandos ----------
 
@@ -103,6 +104,8 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "jogar", description: "Abre a Activity do EGO" },
   { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
   PREMIUM_COMMAND,
+  PASS_COMMAND,
+  PASS_ADMIN_COMMAND,
   {
     name: "admin",
     description: "Ferramentas da staff",
@@ -279,6 +282,7 @@ const welcome = setupWelcome(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS);
 const premium = setupPremium(repo);
+const pass = setupPass(repo);
 
 client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
@@ -347,6 +351,11 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "loja-premium":
       // saldo e visuais são da conta (não precisa de ficha)
       return premium.onCommand(i);
+    case "passe":
+      return pass.onCommand(i);
+    case "passeadm":
+      if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
+      return onPassAdmin(repo, i, (action, target, data) => repo.progress.audit(i.user.id, action, target, data));
     case "guias": {
       const slug = i.options.getString("assunto");
       const g = slug ? getGuide(slug) : undefined;
@@ -607,6 +616,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "lp") return premium.onComponent(i);
+  if (cmd === "bp") return pass.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";

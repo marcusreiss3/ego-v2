@@ -129,6 +129,7 @@ export function createRp(ctx: Ctx, deps: { xp: XpService; missions: MissionServi
     const d = (getDaily.get(uid, day) as { blocks: number; xp: number; goal: number; completedAt: number | null } | undefined) ?? { blocks: 0, xp: 0, goal: RP_CONFIG.dailyGoalXp, completedAt: null };
     if (d.blocks >= RP_CONFIG.maxBlocksPerDay || d.xp >= RP_CONFIG.maxBlocksPerDay * RP_CONFIG.blockXp) return 0;
     const r = deps.xp.award(uid, RP_CONFIG.blockXp, 'rp', ref, 'RP automático (bloco de 10 min)', { day, bucket });
+    if (r.applied) ctx.progressEvent?.(uid, ref, 'rp-bloco', {});
     if (!r.applied) return 0;
     const xp = d.xp + RP_CONFIG.blockXp;
     // meta diária interna: acompanha o progresso até 500; concluir não paga nada a mais
