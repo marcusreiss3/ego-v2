@@ -83,9 +83,11 @@ const until = (ts: number) => `<span data-until="${ts}">${left(ts - Date.now())}
 const dateBR = (ts: number) => new Date(ts).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Prévia do visual: degradê nas cores do item, com o desenho do tipo. */
-export function cosPreview(def: CosmeticDef, size = "") {
+export function cosPreview(def: CosmeticDef, size = "", tryIt = false) {
   const k = COSMETIC_KINDS.find((x) => x.id === def.kind)!;
-  return `<div class="cos-prev ${def.kind} fx-${def.fx} ${size}" style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${glyph(k.glyph, "gl")}</div>`;
+  // tryIt: passar o mouse/tocar abre a prévia no jogador da conta (tryon.ts)
+  const t = tryIt ? ` data-try="${def.id}" tabindex="0" role="button" aria-label="Ver ${esc(def.name)} no seu jogador"` : "";
+  return `<div class="cos-prev ${def.kind} fx-${def.fx} ${size}"${t} style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${glyph(k.glyph, "gl")}${tryIt ? `<span class="try-hint">${glyph("olho", "gl")}Experimentar</span>` : ""}</div>`;
 }
 
 // ---------- Passe de Batalha ----------
@@ -339,7 +341,7 @@ function marketCard(o: WeeklyOffer, i: number, shown: boolean, balance: number, 
       </button>
       <div class="mk-face mk-front" ${shown ? "" : 'aria-hidden="true"'}>
         <span class="mk-rar">${rar}</span>
-        ${cosPreview(o.def, "mk")}
+        ${cosPreview(o.def, "mk", shown)}
         <div class="mk-txt"><small>${esc(o.kindLabel)}</small><b>${esc(o.def.name)}</b><p>${esc(o.def.desc)}</p></div>
         <div class="mk-price">${o.discountPct ? `<em>-${o.discountPct}%</em><s>${num(o.basePrice)}</s>` : ""}<span>${glyph("shard", "gl sm")}${num(o.price)}</span></div>
         ${action}
@@ -395,6 +397,9 @@ export function flipCard(id: string, w: WeeklyView) {
     el.querySelector(".mk-back")?.setAttribute("tabindex", "-1");
     el.querySelector(".mk-back")?.setAttribute("aria-hidden", "true");
     el.querySelector(".mk-front")?.removeAttribute("aria-hidden");
+    const prev = el.querySelector<HTMLElement>(".mk-front .cos-prev");
+    const off = w.offers.find((o) => o.id === id);
+    if (prev && off && !prev.dataset.try) prev.outerHTML = cosPreview(off.def, "mk", true);
   };
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) done();
   else el.querySelector(".mk-inner")!.addEventListener("animationend", done, { once: true });
@@ -484,7 +489,7 @@ export function weeklyBuyModal(w: WeeklyView, offerId: string, balance: number, 
   const after = balance - o.price;
   return `<div class="modal" data-wk="cancel"><div class="card" role="dialog" aria-label="Confirmar compra">
     <h2>${icon("loja", "ico md")}Confirmar compra</h2>
-    <div class="buy-row">${cosPreview(o.def, "lg")}<div><b style="font-size:17px">${esc(o.def.name)}</b><div class="muted" style="font-size:12.5px">${esc(o.kindLabel)}</div><p style="margin:6px 0 0;font-size:13px">${esc(o.def.desc)}</p></div></div>
+    <div class="buy-row">${cosPreview(o.def, "lg", true)}<div><b style="font-size:17px">${esc(o.def.name)}</b><div class="muted" style="font-size:12.5px">${esc(o.kindLabel)}</div><p style="margin:6px 0 0;font-size:13px">${esc(o.def.desc)}</p></div></div>
     <div class="buy-facts">
       <div><small>Preço</small><b>${o.discountPct ? `<s class="muted" style="font-size:13px">${num(o.basePrice)}</s> ` : ""}${glyph("shard", "gl sm")}${num(o.price)}</b></div>
       <div><small>Saldo depois</small><b class="${after < 0 ? "neg" : ""}">${num(after)}</b></div>
@@ -513,7 +518,7 @@ export function collectionSection(p: StorePremium) {
           <p class="dest">${glyph("alvo", "gl xs")}${esc(k.dest)}</p>
           <div class="cos-grid">${items
             .map(
-              (x) => `<div class="cos owned ${x.equipped ? "eq" : ""}" style="--c1:${x.def.preview.colors[0]}">${cosPreview(x.def)}<div class="cos-txt"><b>${esc(x.def.name)}</b><p>${esc(x.def.desc)}</p></div>
+              (x) => `<div class="cos owned ${x.equipped ? "eq" : ""}" style="--c1:${x.def.preview.colors[0]}">${cosPreview(x.def, "", true)}<div class="cos-txt"><b>${esc(x.def.name)}</b><p>${esc(x.def.desc)}</p></div>
               <div class="cos-foot">${x.equipped ? `<span class="cos-st on">${glyph("olho", "gl xs")}Equipado</span><button class="btn" data-shop="unequip" data-kind="${x.def.kind}">Tirar</button>` : `<span class="cos-st own">Na coleção</span><button class="btn" data-shop="equip" data-id="${x.def.id}">Equipar</button>`}</div></div>`,
             )
             .join("")}</div>

@@ -59,6 +59,7 @@ import {
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon, slotIcon } from "../icons";
 import { ATTR_COLOR, ATTR_GLYPH, glyph } from "./glyphs";
 import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
+import { bindTryOn, hideTryOn } from "./tryon";
 import { bindMarket, collectionSection, flipCard, hiddenCount, left, packModal, packsSection, passBuyModal, passCard, passTab, resetModal, weeklyBuyModal, weeklyTab, weeklyTeaser, type PassView, type StorePremium, type WeeklyView } from "./store";
 
 type Char = {
@@ -387,6 +388,7 @@ function render() {
     (wkAsk && tab === "shards" ? weeklyBuyModal(S.weekly, wkAsk, S.premium.balance, busy, !!S.weekly.offers.find((o) => o.id === wkAsk && S!.premium.equipped[o.def.kind])) : "") +
     (wkReset && tab === "shards" ? resetModal(S.weekly, wkReset, busy) : "") +
     (packAsk && tab === "shards" ? packModal(S.premium, packAsk, busy) : "");
+  hideTryOn();
   $("#app").innerHTML = stale + html + (reveal ? revealModal() : "") + modals;
   const mkKey = tab === "shards" && shardSub === "semanal" ? `semanal:${S.weekly.rotation?.id ?? 0}` : "";
   if (mkKey) bindMarket(mkKey === mkShownKey);
@@ -1212,6 +1214,8 @@ addEventListener("hashchange", () => {
 });
 
 bindGuides(toast);
+// prévia dos visuais no jogador da conta (loja semanal, compra e coleção)
+bindTryOn(() => (S?.char ? { photo: photoUrl(), name: S.char.name } : null), getCosmetic);
 document.addEventListener("click", (ev) => {
   if ((ev.target as HTMLElement).closest("[data-anon='entrar']")) { tab = "perfil"; window.history.replaceState(null, "", "#perfil"); loginScreen(); }
 });
