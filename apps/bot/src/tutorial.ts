@@ -22,9 +22,11 @@ import { capsOf, type CharacterRow, type Repo, type TutorialView } from "@ego/db
 import type { ButtonBuilder, ButtonInteraction, ChatInputCommandInteraction, StringSelectMenuInteraction } from "discord.js";
 import { FICHA_CFG } from "./ficha";
 import { guideButton, guideMd } from "./guides";
-import { missionsRows, missionsScreen } from "./progress-screens";
-import { profileView, type Who } from "./screens";
-import { BRAND, ButtonStyle, OK, RARITY_LABEL, bar, btn, card, e, edit, emojiUrl, notice, row, section, sep, text, view, type Part } from "./ui";
+import { tutorialArt } from "./art/telas";
+import { missionsScene } from "./cenas";
+import { missionsRows } from "./progress-screens";
+import { profileColor, profileScene, type Who } from "./screens";
+import { BRAND, ButtonStyle, OK, RARITY_LABEL, bar, btn, card, cenaEdit, cenaNova, comArte, e, emoOu, emojiUrl, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 
 const tid = (owner: string, action: string, ...args: (string | number)[]) => ["tut", owner, action, ...args].join("|");
 
@@ -65,7 +67,7 @@ function exerciseLine(v: TutorialView): string {
   const s = TUTORIAL_STEPS[v.step];
   if (!s.check) return "";
   const at = v.checks[s.check];
-  return at ? `### ✅ Exercício concluído\n-# ${s.task.replace(/\*\*/g, "")}` : `### ◻ Exercício\n${s.task}`;
+  return at ? `### ${ou("concluido", "✅")} Exercício concluído\n-# ${s.task.replace(/\*\*/g, "")}` : `### ◻ Exercício\n${s.task}`;
 }
 
 /** Nós da árvore que dá para comprar agora e os próximos (com o motivo). */
@@ -197,27 +199,36 @@ function stepBody(repo: Repo, c: CharacterRow, v: TutorialView, showTree: boolea
   return { parts, buttons };
 }
 
-/** Painel completo do tutorial na etapa atual. */
-export function tutorialPanel(repo: Repo, c: CharacterRow, opts: { msg?: string; showTree?: boolean } = {}) {
+export const tutorialColor = (repo: Repo, uid: string) => (repo.tutorial.view(uid).claimedAt ? OK : BRAND);
+
+/** Painel com a trilha de etapas desenhada no topo. */
+export function tutorialScene(repo: Repo, c: CharacterRow, opts: { msg?: string; showTree?: boolean } = {}): Promise<Cena> {
+  const v = repo.tutorial.view(c.discordId);
+  return comArte("tutorial", `Tutorial, etapa ${v.step + 1} de ${TUTORIAL_STEPS.length}: ${TUTORIAL_STEPS[v.step].title}. ${v.done} de ${v.total} exercícios feitos`, () => tutorialArt(v), (art) => tutorialParts(repo, c, { ...opts, art }));
+}
+
+export const tutorialPanel = (repo: Repo, c: CharacterRow, opts: { msg?: string; showTree?: boolean } = {}) => card(tutorialColor(repo, c.discordId), tutorialParts(repo, c, opts));
+
+/** Conteúdo do tutorial na etapa atual (com `art`, a trilha em texto sai). */
+function tutorialParts(repo: Repo, c: CharacterRow, opts: { msg?: string; showTree?: boolean; art?: Part }): Part[] {
   const v = repo.tutorial.view(c.discordId);
   const s = TUTORIAL_STEPS[v.step];
   const { parts, buttons } = stepBody(repo, c, v, !!opts.showTree);
   const ex = exerciseLine(v);
   const guide = guideButton(repo, s.guide);
-  const all: Part[] = [text(header(v)), sep(), ...parts];
+  const all: Part[] = opts.art ? [opts.art, ...parts] : [text(header(v)), sep(), ...parts];
   if (ex) all.push(sep(), text(ex));
   if (buttons.length || guide) all.push(row(...buttons, ...(guide ? [guide] : [])));
   if (opts.msg) all.push(text(`-# ${opts.msg}`));
   all.push(
     sep(),
     row(
-      btn(tid(c.discordId, "ir", v.step - 1), "Anterior", { disabled: v.step === 0 }).setEmoji("◀️"),
-      btn(tid(c.discordId, "ir", v.step + 1), "Próxima", { style: ButtonStyle.Primary, disabled: v.step >= TUTORIAL_STEPS.length - 1 }).setEmoji("▶️"),
+      btn(tid(c.discordId, "ir", v.step - 1), "Anterior", { disabled: v.step === 0 }).setEmoji(emoOu("anterior", "◀️")),
+      btn(tid(c.discordId, "ir", v.step + 1), "Próxima", { style: ButtonStyle.Primary, disabled: v.step >= TUTORIAL_STEPS.length - 1 }).setEmoji(emoOu("proxima", "▶️")),
     ),
     text(`-# 💾 Progresso salvo. Use **/tutorial** a qualquer momento para continuar de onde parou.`),
   );
-  const color = v.claimedAt ? OK : BRAND;
-  return card(color, all);
+  return all;
 }
 
 // ---------- lógica ----------
@@ -227,7 +238,7 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
     const gate = tutorialGate(repo, i.user.id);
     if (gate) return i.reply(notice(gate, BRAND));
     const c = repo.getCharacter(i.user.id)!;
-    return i.reply(view(tutorialPanel(repo, c), { ephemeral: true }));
+    return i.reply(cenaNova(tutorialColor(repo, i.user.id), await tutorialScene(repo, c), { ephemeral: true }));
   }
 
   async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
@@ -237,7 +248,10 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
     const gate = tutorialGate(repo, uid);
     if (gate) return i.reply(notice(gate, BRAND));
     const c = () => repo.getCharacter(uid)!;
-    const refresh = (opts: { msg?: string; showTree?: boolean } = {}) => i.update(edit(tutorialPanel(repo, c(), opts)));
+    const refresh = async (opts: { msg?: string; showTree?: boolean } = {}) => {
+      await i.deferUpdate();
+      return i.editReply(cenaEdit(tutorialColor(repo, uid), await tutorialScene(repo, c(), opts)));
+    };
 
     switch (action) {
       case "ir":
@@ -247,12 +261,12 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
         const first = repo.tutorial.mark(uid, "perfil");
         await refresh({ msg: first ? "Exercício concluído! Seu perfil abriu logo abaixo." : undefined });
         if (!i.isButton()) return;
-        return i.followUp(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+        return i.followUp(cenaNova(profileColor(repo, uid), await profileScene(repo, whoOf(i.user), true), { ephemeral: true }));
       }
       case "missoes": {
         const first = repo.tutorial.mark(uid, "missoes");
         await refresh({ msg: first ? "Exercício concluído! Suas missões abriram logo abaixo." : undefined });
-        return i.followUp(view(card(OK, missionsScreen(repo, c())), { ephemeral: true, rows: missionsRows(repo, c()) }));
+        return i.followUp(cenaNova(OK, await missionsScene(repo, c()), { ephemeral: true, rows: missionsRows(repo, c()) }));
       }
       case "arvore": {
         const first = repo.tutorial.mark(uid, "arvore");

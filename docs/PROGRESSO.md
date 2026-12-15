@@ -248,3 +248,14 @@ Progressão linear: **Regionais → Blue Lock → Sub-20 → NEL**. Só os Regio
 - **Vitrine Secreta** (Shards → sub-aba **Loja semanal**, `#loja-semanal`): topo com nome, prazo e como funciona; blocos entram/saem animados na rolagem; ofertas como cartas viradas na cor da raridade, reveladas uma a uma (estado no localStorage do navegador). No bot, `/loja-premium` mostra só raridade e preço das cartas não compradas.
 - **Raridade dos visuais**: 19 visuais, pelo menos 3 por raridade, com preço-base pela raridade (`COSMETIC_RARITY_PRICE`: 300/550/900/1400/2200) e estilo de efeito (`fx`): o desenho na Activity e na prévia vem do estilo, as cores do item. Seleção semanal: **1 Lendária garantida** e **Mítica só por chance** (15% por conta e rotação, nunca duas), em `/admin loja-semanal mitica_chance lendaria_garantida`. Visual sem configuração da staff já entra publicado com o preço da raridade.
 - Testes: db 130 (pass 9, weekly 18, premium 13), rules 180, telas novas no `check-screens` (todas dentro dos limites) e teste de ponta a ponta contra o servidor numa cópia do banco.
+
+## Telas do bot em imagem (15/12/2026)
+
+- **Como funciona**: o Codex gerou só a matéria-prima (`apps/bot/assets/art/`: cenários, molduras de carta, poses anônimas, pódio). Cada tela é montada na hora com os dados do jogador por `src/art/telas.ts` e `src/event-art.ts`, sobre o motor `src/art/kit.ts` (sharp).
+- **Ligação**: `src/cenas.ts` e `src/event-cenas.ts` juntam desenho, textos e botões por `comArte()` (`ui.ts`). Se o desenho falhar ou passar de 6 s, a tela sai na versão em texto. `mostrar()` adia a resposta antes de desenhar.
+- **Conferir** (de `apps/bot`): `node --import tsx scripts/previa-telas.ts <pasta> [filtro]` grava todas as imagens; `node --import tsx scripts/check-screens.ts` mede os limites do Discord e confere se cada imagem usada vai anexada.
+- **Arte nova**: peça ao Codex em fundo verde #00FF00 e rode `scripts/recortar-arte.ts <pasta-bruta>`. A animação do giro sai de `scripts/giro-animado.ts`.
+- Texto na imagem: mínimo 24 px em telas de 1000 px (no celular a imagem aparece com ~350 px).
+- **Cartas, escudos e pôsteres**: `scripts/recortar-cartas.ts <pasta>` prepara `cartas/<linhagem>.png`, `escudos/<escola>.png` (fundo magenta) e `banners/<nome>.png`. Linhagem nova sem `carta-<id>.webp` usa a pose genérica da especialidade. Pôsteres em `src/event-art.ts` (Regionais, Blue Lock, final).
+- **Passe**: uma fileira de 5 níveis por página (`PASSE_POR_PAGINA`).
+- As cores das escolas (`packages/content/src/events.ts`) seguem os escudos novos, no bot e na Activity.

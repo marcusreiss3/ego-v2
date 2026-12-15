@@ -68,12 +68,32 @@
 - `chefe.png` — escudo de chefe com chifres.
 - `escada.png` — escada com estrela no topo.
 - `treino.png` — cone de treino com bola.
-- `escola-akudo.png` — brasão da escola Akudo (raio) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-aomori.png` — brasão da escola Aomori (floco de neve) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-ichigan.png` — brasão da escola Ichigan (estrela) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-hakuho.png` — brasão da escola Hakuho (asas de garça) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-daruma.png` — brasão da escola Daruma (boneco daruma) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-kanau.png` — brasão da escola Kanau (cometa) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-ikarigaoka.png` — brasão da escola Ikarigaoka (colina com bandeira) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
-- `escola-matsukaze.png` — brasão da escola Matsukaze (pinheiro e vento) nos Jogos Regionais (gerado por apps/bot/scripts/escudos.ts).
+- `escola-akudo.png` — escudo da escola (Jogos Regionais): seta dourada sobre cortes vermelhos e pretos (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-aomori.png` — escudo da escola (Jogos Regionais): maçã que é uma bola, azul e verde (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-ichigan.png` — escudo da escola (Jogos Regionais): olho de íris carmim (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-hakuho.png` — escudo da escola (Jogos Regionais): fênix branca, marinho e dourado (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-daruma.png` — escudo da escola (Jogos Regionais): rosto de daruma (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-kanau.png` — escudo da escola (Jogos Regionais): asas em volta da estrela dourada (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-ikarigaoka.png` — escudo da escola (Jogos Regionais): montanha partida por um raio, verde (Codex + apps/bot/scripts/recortar-cartas.ts).
+- `escola-matsukaze.png` — escudo da escola (Jogos Regionais): pinheiro ao vento, verde e dourado (Codex + apps/bot/scripts/recortar-cartas.ts).
 - `confronto-vs.png` — selo laranja "VS" do cronograma de partidas (gerado por apps/bot/scripts/escudos.ts).
+- `ficha-nome.png` — crachá com caneta (etapa Nome da ficha).
+- `ficha-idade.png` — bolinho com vela (etapa Idade).
+- `ficha-sexo.png` — duas camisas (etapa Sexo).
+- `ficha-linhagem.png` — DNA em volta da bola (etapa Linhagem).
+- `ficha-traco.png` — escudo com digital em chama (etapa Traço).
+- `ficha-aparencia.png` — moldura com silhueta (etapa Aparência).
+- `ficha-enviar.png` — avião de papel (enviar para análise).
+- `concluido.png` — medalha azul com visto (feito, aprovado).
+- `recusado.png` — medalha vermelha com X (recusado).
+- `aviso.png` — triângulo dourado de atenção.
+- `presente.png` — caixa de presente (recompensa para resgatar).
+- `premium.png` — coroa roxa (Passe Premium).
+- `relogio.png` — cronômetro esportivo.
+- `guia.png` — livro de jogadas (Guias).
+- `portal.png` — porta aberta com luz (site).
+- `lixeira.png` — lixeira com bola de papel.
+- `editar.png` — lápis.
+- `trocar.png` — duas setas em círculo.
+- `anterior.png` — seta para a esquerda (navegação).
+- `proxima.png` — seta para a direita (navegação).

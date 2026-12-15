@@ -2,6 +2,7 @@
 
 import {
   ActionRowBuilder,
+  AttachmentBuilder,
   ButtonBuilder,
   ButtonStyle,
   ContainerBuilder,
@@ -15,8 +16,10 @@ import {
   TextDisplayBuilder,
   ThumbnailBuilder,
   type APIMessageComponentEmoji,
+  type ChatInputCommandInteraction,
   type Client,
   type MessageActionRowComponentBuilder,
+  type MessageComponentInteraction,
 } from "discord.js";
 
 // ---------- emojis ----------
@@ -54,6 +57,11 @@ export function emojiUrl(icon: string): string | null {
   const id = ids.get(key(icon));
   return id ? `https://cdn.discordapp.com/emojis/${id}.png?size=128` : null;
 }
+
+/** Ícone do projeto no texto; se o emoji ainda não subiu, o genérico. */
+export const ou = (icon: string, generico: string) => e(icon) || generico;
+/** O mesmo, para `setEmoji`. */
+export const emoOu = (icon: string, generico: string): APIMessageComponentEmoji | string => emo(icon) ?? generico;
 
 // ---------- cores e textos ----------
 
@@ -137,11 +145,63 @@ export function view(container: ContainerBuilder, opts: { ephemeral?: boolean; r
 
 /** Versão para editar mensagem (sem a flag de efêmera). */
 export function edit(container: ContainerBuilder, rows: ActionRowBuilder<MessageActionRowComponentBuilder>[] = []) {
-  return { components: [container, ...rows], flags: MessageFlags.IsComponentsV2 } as const;
+  // attachments vazio: a imagem da tela anterior não fica pendurada na mensagem
+  return { components: [container, ...rows], attachments: [] as never[], flags: MessageFlags.IsComponentsV2 } as const;
 }
 
 export function notice(md: string, color = BAD) {
   return view(card(color, [text(md)]), { ephemeral: true });
+}
+
+// ---------- telas com imagem ----------
+
+/** Tela pronta para enviar: container + a imagem que ele mostra. */
+export interface Cena {
+  parts: Part[];
+  files: AttachmentBuilder[];
+}
+
+const PRAZO_MS = 6000;
+
+/** Imagem com texto alternativo (leitor de tela e quem está com imagens desligadas). */
+export function imagem(url: string, alt: string): MediaGalleryBuilder {
+  return new MediaGalleryBuilder().addItems(new MediaGalleryItemBuilder().setURL(url).setDescription(alt.slice(0, 1000)));
+}
+
+/**
+ * Desenha a imagem e monta a tela com ela. Se o desenho falhar ou demorar, `montar` recebe `undefined` e devolve a
+ * versão em texto: o jogador nunca fica sem a tela.
+ */
+export async function comArte(nome: string, alt: string, desenhar: () => Promise<Buffer>, montar: (art?: Part) => Part[]): Promise<Cena> {
+  let prazo: NodeJS.Timeout | undefined;
+  try {
+    const buf = await Promise.race([desenhar(), new Promise<never>((_, no) => (prazo = setTimeout(() => no(new Error("demorou demais")), PRAZO_MS)))]);
+    const file = `${nome}.webp`;
+    return { parts: montar(imagem(`attachment://${file}`, alt)), files: [new AttachmentBuilder(buf, { name: file })] };
+  } catch (err) {
+    console.error(`imagem ${nome}:`, err);
+    return { parts: montar(undefined), files: [] };
+  } finally {
+    clearTimeout(prazo);
+  }
+}
+
+type Linhas = ActionRowBuilder<MessageActionRowComponentBuilder>[];
+/** Mensagem nova com a cena. */
+export const cenaNova = (color: number, c: Cena, opts: { ephemeral?: boolean; rows?: Linhas } = {}) => ({ ...view(card(color, c.parts), opts), files: c.files });
+/** Edição de mensagem com a cena (troca a imagem antiga). */
+export const cenaEdit = (color: number, c: Cena, rows: Linhas = []) => ({ ...edit(card(color, c.parts), rows), files: c.files });
+
+/**
+ * Responde com uma cena. Adia antes de desenhar, para nunca passar dos 3 s do Discord. Botão em painel privado
+ * atualiza no lugar; em mensagem pública abre um painel só de quem clicou (`noLugar` força a atualização).
+ */
+export async function mostrar(i: ChatInputCommandInteraction | MessageComponentInteraction, color: number, cena: () => Cena | Promise<Cena>, opts: { publico?: boolean; noLugar?: boolean; rows?: Linhas } = {}) {
+  if (!i.deferred && !i.replied) {
+    if (i.isMessageComponent() && (opts.noLugar || i.message.flags.has(MessageFlags.Ephemeral))) await i.deferUpdate();
+    else await i.deferReply(opts.publico ? {} : { flags: MessageFlags.Ephemeral });
+  }
+  return i.editReply(cenaEdit(color, await cena(), opts.rows));
 }
 
 export { ButtonStyle };

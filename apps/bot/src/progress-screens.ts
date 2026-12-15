@@ -3,8 +3,10 @@
 
 import { ATTR_LABEL, BUILD_SLOT2_LEVEL, CHECKIN_REWARD, getLineage, getMission, MASTERY_REWARDS, MATERIAL_LABEL, TRAINING_CYCLE, type AttrKey, type MaterialId } from "@ego/content";
 import { timeZone, type CharacterRow, type LedgerRow, type MissionRow, type Repo } from "@ego/db";
+import { faixaArt, type Faixa } from "./art/telas";
+import { COR, RAR } from "./art/kit";
 import { ATTR_ICON, MATERIAL_ICON, id } from "./screens";
-import { ButtonStyle, bar, btn, e, emojiUrl, num, row, section, sectionBtn, select, sep, text, type Part } from "./ui";
+import { ButtonStyle, bar, btn, e, emojiUrl, comArte, num, row, section, sectionBtn, select, sep, text, type Cena, type Part } from "./ui";
 
 const when = (ms: number) => `<t:${Math.floor(ms / 1000)}:R>`;
 const date = (ms: number) => `<t:${Math.floor(ms / 1000)}:d>`;
@@ -46,10 +48,17 @@ function bonusBlock(b: MissionRow, label: string): string {
 
 export type MissionTab = "diaria" | "semanal";
 
-export function missionsScreen(repo: Repo, c: CharacterRow, msg = "", tab: MissionTab = "diaria"): Part[] {
+export function missionsScreen(repo: Repo, c: CharacterRow, msg = "", tab: MissionTab = "diaria", art?: Part): Part[] {
   const v = repo.progress.missions.view(c.discordId);
   const daily = tab === "diaria";
   const p = daily ? v.daily : v.weekly;
+  if (art) {
+    const out: Part[] = [art];
+    if (msg) out.push(text(`> ${msg}`));
+    if (daily && !c.missions.checkin) out.push(row(btn(id("missoes", c.discordId, "checkin", "diaria"), "Fazer check-in", { style: ButtonStyle.Success, icon: "check-in" })));
+    out.push(text(`-# O progresso conta sozinho e a recompensa cai na hora em que você conclui. Fuso: ${timeZone()}.`));
+    return out;
+  }
   const parts: Part[] = [
     section(
       `## ${e("missao")} Missões ${daily ? "diárias" : "semanais"}\n${daily ? `Renovam à meia-noite (${timeZone()}).` : `Renovam no domingo 00:00 (${timeZone()}).`}\nO progresso conta sozinho; a recompensa cai na hora em que você conclui.`,
@@ -86,7 +95,7 @@ export function missionsRows(repo: Repo, c: CharacterRow, tab: MissionTab = "dia
 
 // ---------- /treino ----------
 
-export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string; confirm?: AttrKey } = {}): Part[] {
+export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string; confirm?: AttrKey; art?: Part } = {}): Part[] {
   const v = repo.progress.training.view(c.discordId)!;
   const cyc = v.cycle;
   const head = [
@@ -94,8 +103,9 @@ export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string
     `Escolha **um** atributo e treine em **${TRAINING_CYCLE.sessions} dias diferentes** dentro de um ciclo de pelo menos **${TRAINING_CYCLE.minDays} dias**: no fim, **+1 ponto** nele.`,
     `Pontos de treino: **${v.trainedTotal}/${v.limit}** (limite = nível ÷ 5)`,
   ].join("\n");
-  const parts: Part[] = [section(head, emojiUrl("treino")), sep()];
-  if (!cyc) parts.push(text(`${e("escada")} Nenhum foco ativo. Escolha um atributo abaixo para começar um ciclo.`));
+  const parts: Part[] = opts.art ? [opts.art] : [section(head, emojiUrl("treino")), sep()];
+  if (!cyc && opts.art) parts.push(text("Escolha **um** atributo no menu para começar um ciclo."));
+  else if (!cyc) parts.push(text(`${e("escada")} Nenhum foco ativo. Escolha um atributo abaixo para começar um ciclo.`));
   else {
     const days = v.sessionDays.length;
     const status =
@@ -104,7 +114,8 @@ export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string
         : days >= TRAINING_CYCLE.sessions
           ? `${e("check-in")} Sessões completas. O ponto sai ${when(v.readyAt!)} (mínimo de ${TRAINING_CYCLE.minDays} dias).`
           : `Faltam **${TRAINING_CYCLE.sessions - days}** sessão(ões) em dias diferentes · ciclo libera ${when(v.readyAt!)}`;
-    parts.push(
+    if (opts.art) parts.push(text(status));
+    else parts.push(
       text(
         [
           `${e(ATTR_ICON[cyc.attr])} **Foco: ${ATTR_LABEL[cyc.attr]}** · começou ${date(cyc.startedAt)}`,
@@ -144,13 +155,13 @@ export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string
     );
   }
   if (v.history.length) parts.push(text(`-# Histórico: ${v.history.slice(0, 5).map((h) => `${ATTR_LABEL[h.attr]} ${h.status === "granted" ? "✔ +1" : "✖ trocado"} (${date(h.endedAt ?? h.startedAt)})`).join(" · ")}`));
-  if (opts.msg) parts.push(text(`-# ${opts.msg}`));
+  if (opts.msg) parts.push(text(`${opts.art ? ">" : "-#"} ${opts.msg}`));
   return parts;
 }
 
 // ---------- /build ----------
 
-export function buildsScreen(repo: Repo, c: CharacterRow, msg = ""): Part[] {
+export function buildsScreen(repo: Repo, c: CharacterRow, msg = "", art?: Part): Part[] {
   const b = repo.progress.builds;
   const slots = b.slotsAt(c.level);
   const lines = [0, 1].map((i) => {
@@ -162,9 +173,7 @@ export function buildsScreen(repo: Repo, c: CharacterRow, msg = ""): Part[] {
   const other = c.builds.active === 0 ? 1 : 0;
   const prob = b.swapProblem(c, other);
   const parts: Part[] = [
-    section(`## ${e("chuteira")} Builds\nGuarde uma segunda configuração (linhagens, atributos distribuídos, árvore e montagem) e troque quando quiser.\n-# 1 troca por dia · bloqueada em evento competitivo e durante partidas · sem desconto de redistribuição · pontos treinados ficam sempre.`, emojiUrl("chuteira")),
-    sep(),
-    text(lines.join("\n")),
+    ...(art ? [art, text("Guarde uma segunda configuração (linhagens, atributos, árvore e montagem) e troque quando quiser.\n-# Bloqueada em evento competitivo e durante partidas · pontos treinados ficam sempre.")] : [section(`## ${e("chuteira")} Builds\nGuarde uma segunda configuração (linhagens, atributos distribuídos, árvore e montagem) e troque quando quiser.\n-# 1 troca por dia · bloqueada em evento competitivo e durante partidas · sem desconto de redistribuição · pontos treinados ficam sempre.`, emojiUrl("chuteira")), sep(), text(lines.join("\n"))]),
     row(
       btn(id("build", c.discordId, "salvar", c.builds.active), `Salvar na Build ${c.builds.active + 1}`, { style: ButtonStyle.Primary }),
       btn(id("build", c.discordId, "salvar", other), `Salvar na Build ${other + 1}`, { disabled: slots < 2 }),
@@ -251,4 +260,29 @@ export function notificationCard(kind: string, data: Record<string, any>): Part[
   }
   if (kind === "treino") return [section(`## ${e("treino")} Treinamento concluído\n+1 ponto treinado em **${ATTR_LABEL[data.attr as AttrKey]}** (agora +${data.trained}). Um novo ciclo começou com o mesmo foco.`, emojiUrl("treino"))];
   return null;
+}
+
+/** Faixa de cada aviso (null: aviso sem tela). */
+function notificationBand(kind: string, data: Record<string, any>): Faixa | null {
+  if (kind === "missao") {
+    const premios = [...(data.xp ? [{ icone: "xp", texto: `+${num(data.xp)} XP` }] : []), ...(data.coins ? [{ icone: "moeda-jogo", texto: `+${num(data.coins)} moedas` }] : [])];
+    return { icone: getMission(String(data.id))?.icon ?? "missao", rotulo: "Missão concluída", titulo: String(data.name), resumo: String(data.desc ?? ""), cor: COR.ok, cenario: "bg-missoes", premios };
+  }
+  if (kind === "nivel") return { icone: "xp", rotulo: `Nível ${data.from} concluído`, titulo: "Subiu de nível", resumo: "Tem ponto novo esperando em /atributos.", numero: data.level, cenario: "bg-estadio" };
+  if (kind === "maestria") {
+    const l = getLineage(String(data.lineage));
+    return { icone: `raridade-${l?.rarity ?? "comum"}`, rotulo: "Maestria de linhagem", titulo: l?.name ?? String(data.lineage), resumo: "Sua linhagem subiu de maestria.", numero: data.level, cor: RAR[l?.rarity ?? "comum"], cenario: "bg-linhagens" };
+  }
+  if (kind === "treino") return { icone: ATTR_ICON[data.attr as AttrKey], rotulo: "Treinamento concluído", titulo: ATTR_LABEL[data.attr as AttrKey], resumo: "Um novo ciclo começou com o mesmo foco.", numero: `+${data.trained}`, cor: COR.neon, cenario: "bg-treino" };
+  return null;
+}
+
+/** Aviso por DM: faixa com o resultado e, embaixo, só o que a faixa não diz. */
+export async function notificationScene(kind: string, data: Record<string, any>): Promise<Cena | null> {
+  const texto = notificationCard(kind, data);
+  const faixa = notificationBand(kind, data);
+  if (!texto || !faixa) return texto ? { parts: texto, files: [] } : null;
+  const rw = kind === "maestria" ? (data.rewards as string[] | undefined)?.map((r) => MASTERY_REWARDS.find((x) => x.id === r)?.name ?? r).join(", ") : "";
+  const nota = kind === "nivel" ? "Use **/atributos** para distribuir os pontos." : rw ? `Marco liberado: **${rw}**` : "";
+  return comArte("aviso", `${faixa.rotulo}: ${faixa.titulo}`, () => faixaArt(faixa), (art) => (art ? [art, ...(nota ? [text(nota)] : [])] : texto));
 }

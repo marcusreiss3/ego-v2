@@ -2,7 +2,6 @@
 // evento sozinho (fecha inscrições, chama as rodadas, simula ausências, publica resultados, cria semis e final,
 // paga os prêmios e solta o convite da próxima etapa). As partidas ao vivo rodam na Activity.
 
-import { fileURLToPath } from "node:url";
 import { EVENT_RULES, getRegionalTeam } from "@ego/content";
 import type { EventMatch, EventRow, Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
@@ -18,35 +17,22 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import {
-  BANNER,
   EVENT_COLOR,
   INVITE_COLOR,
   LIVE_COLOR,
   adminStatusScreen,
-  announceScreen,
   championScreen,
-  groupsScreen,
-  inviteScreen,
-  joinConfirm,
-  lineupScreen,
-  myEntryScreen,
   noticeCard,
-  phaseScreen,
-  resultScreen,
   roundCallScreen,
-  rulesScreen,
-  scheduleScreen,
-  tableScreen,
   teamName,
   ts,
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
+import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
 import { isStaff } from "./staff";
-import { BAD, ButtonStyle, OK, btn, card, e, edit, notice, row, text, view, type Part } from "./ui";
+import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
-const asset = (f: string) => fileURLToPath(new URL(`../assets/${f}`, import.meta.url));
-const file = (f: string) => new AttachmentBuilder(asset(f), { name: f });
 
 export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "evento", description: "Jogos Regionais: sua inscrição, partida, escalação, tabela e agenda" },
@@ -108,13 +94,13 @@ export function setupEvents(repo: Repo, client: Client) {
     }
   }
 
-  async function post(ev: EventRow, parts: Part[], color: number, opts: { files?: string[]; mentions?: string[]; art?: AttachmentBuilder | null } = {}) {
+  async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
     if (!ev.channelId) return null;
     const ch = await client.channels.fetch(ev.channelId).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
     // sem a arte, tira a galeria que apontava para ela (o Discord recusa anexo inexistente)
-    const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.png") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
-    const files = [...(opts.files ?? []).map(file), ...(opts.art ? [opts.art] : [])];
+    const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.webp") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
+    const files = [...(opts.art ? [opts.art] : []), ...(opts.anexos ?? [])];
     return ch
       .send({ ...edit(card(color, shown)), files, allowedMentions: { users: opts.mentions ?? [] } })
       .catch((err) => (console.error("evento:", err), null));
@@ -133,7 +119,7 @@ export function setupEvents(repo: Repo, client: Client) {
         const ch = await client.channels.fetch(ev.channelId).catch(() => null);
         if (!ch?.isTextBased()) return;
         const msg = await ch.messages.fetch(ev.messageId).catch(() => null);
-        await msg?.edit({ ...edit(card(EVENT_COLOR, announceScreen(repo, ev))), files: [file(BANNER.regionais)], attachments: [] }).catch((err) => console.error("anúncio do evento:", err));
+        await msg?.edit(cenaEdit(EVENT_COLOR, await announceCena(repo, ev))).catch((err) => console.error("anúncio do evento:", err));
       }, 3000),
     );
   }
@@ -167,8 +153,8 @@ export function setupEvents(repo: Repo, client: Client) {
 
   async function onClosed(ev: EventRow) {
     refreshAnnouncement(ev.id);
-    const s = groupsScreen(repo, ev);
-    await post(ev, s.parts, LIVE_COLOR, { art: await render(s.art) });
+    const s = await groupsCena(repo, ev);
+    await post(ev, s.parts, LIVE_COLOR, { art: await render(s.art), anexos: s.files });
   }
 
   async function onAdvance(ev: EventRow, step: "semis" | "final" | "encerrado", payout?: Parameters<typeof championScreen>[2]) {
@@ -181,8 +167,8 @@ export function setupEvents(repo: Repo, client: Client) {
       await post(fresh, championScreen(repo, fresh, payout ?? []), getRegionalTeam(champ)?.color ?? EVENT_COLOR, { art });
       refreshAnnouncement(ev.id);
     } else {
-      const s = phaseScreen(repo, fresh, step);
-      await post(fresh, s.parts, EVENT_COLOR, { art: await render(s.art) });
+      const s = await phaseCena(repo, fresh, step);
+      await post(fresh, s.parts, EVENT_COLOR, { art: s.art ? await render(s.art) : undefined, anexos: s.files });
     }
   }
 
@@ -216,7 +202,8 @@ export function setupEvents(repo: Repo, client: Client) {
       const last = repo.events.latest();
       if (last?.status === "encerrado" && !last.data.posted?.convite && (last.data.nextAt ?? 0) <= Date.now()) {
         repo.events.patchData(last.id, (d) => (d.posted = { ...d.posted, convite: true }));
-        await post(last, inviteScreen(repo), INVITE_COLOR, { files: [BANNER.bluelock] });
+        const c = await inviteCena(repo);
+        await post(last, c.parts, INVITE_COLOR, { anexos: c.files });
       }
     } finally {
       busy = false;
@@ -226,7 +213,8 @@ export function setupEvents(repo: Repo, client: Client) {
   async function announceResults(ev: EventRow) {
     for (const m of repo.events.unannounced(ev.id)) {
       repo.events.markAnnounced(m.id);
-      await post(ev, resultScreen(m), getRegionalTeam(m.winner ?? "")?.color ?? LIVE_COLOR);
+      const c = await resultCena(m);
+      await post(ev, c.parts, getRegionalTeam(m.winner ?? "")?.color ?? LIVE_COLOR, { anexos: c.files });
     }
     // tabela depois de cada rodada de grupos completa
     const fresh = repo.events.get(ev.id)!;
@@ -235,7 +223,8 @@ export function setupEvents(repo: Repo, client: Client) {
       const list = groups.filter((m) => m.round === round);
       if (!list.length || list.some((m) => m.status !== "encerrada") || (fresh.data.tables ?? []).includes(round)) continue;
       repo.events.patchData(ev.id, (d) => (d.tables = [...(d.tables ?? []), round]));
-      await post(fresh, tableScreen(repo, fresh), LIVE_COLOR);
+      const c = await tableCena(repo, fresh);
+      await post(fresh, c.parts, LIVE_COLOR, { anexos: c.files });
     }
   }
 
@@ -250,8 +239,9 @@ export function setupEvents(repo: Repo, client: Client) {
     if (i.commandName === "evento") {
       const ev = current();
       if (!ev) return i.reply(notice(`${e("calendario-evento")} Nenhum evento agora. Fique de olho no canal de anúncios: os Jogos Regionais abrem a progressão.`, EVENT_COLOR));
-      const s = myEntryScreen(repo, ev, i.user.id);
-      return i.reply(view(card(s.color, s.parts), { ephemeral: true }));
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const s = await myEntryCena(repo, ev, i.user.id);
+      return i.editReply(cenaEdit(s.color, s.cena));
     }
     if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
     return onAdmin(i);
@@ -368,26 +358,29 @@ export function setupEvents(repo: Repo, client: Client) {
     const ev = current();
     if (!ev) return i.reply(notice("Esse evento não existe mais."));
     const ephemeral = i.message.flags.has(MessageFlags.Ephemeral);
-    const show = (parts: Part[], color: number) => (ephemeral ? i.update(edit(card(color, parts))) : i.reply(view(card(color, parts), { ephemeral: true })));
+    /** Adia e mostra a cena: no lugar em painel privado, nova mensagem privada a partir do canal. */
+    const show = async (p: () => Promise<{ cena: Cena; color: number }>) => {
+      await (ephemeral ? i.deferUpdate() : i.deferReply({ flags: MessageFlags.Ephemeral }));
+      const s = await p();
+      return i.editReply(cenaEdit(s.color, s.cena));
+    };
 
     switch (action) {
       case "jogar":
         return i.launchActivity().catch(() => i.reply(notice(`${e("bola")} Não deu para abrir a Activity aqui. Use **/jogar** num canal de texto do servidor.`, EVENT_COLOR)));
       case "regras":
-        return show(rulesScreen(), EVENT_COLOR);
+        return mostrar(i, EVENT_COLOR, () => rulesCena());
       case "tabela":
-        return show(tableScreen(repo, ev), LIVE_COLOR);
+        return mostrar(i, LIVE_COLOR, () => tableCena(repo, ev));
       case "agenda":
-        return show(scheduleScreen(repo, ev), LIVE_COLOR);
-      case "minha": {
-        const s = myEntryScreen(repo, ev, uid);
-        return show(s.parts, s.color);
-      }
+        return mostrar(i, LIVE_COLOR, () => scheduleCena(repo, ev));
+      case "minha":
+        return show(() => myEntryCena(repo, ev, uid));
       case "interesse": {
         if (!repo.getCharacter(uid)) return i.reply(notice("Você precisa de uma ficha aprovada para a próxima etapa. Use **/ficha**.", EVENT_COLOR));
         const on = repo.events.toggleInterest("bluelock", uid);
         await i.reply(notice(on ? `${e("trofeu-bluelock")} Pré-inscrição no **Blue Lock** confirmada. Você recebe o aviso quando as regras saírem.` : "Pré-inscrição retirada.", on ? OK : EVENT_COLOR));
-        await i.message.edit({ ...edit(card(INVITE_COLOR, inviteScreen(repo))), files: [file(BANNER.bluelock)], attachments: [] }).catch(() => {});
+        await i.message.edit(cenaEdit(INVITE_COLOR, await inviteCena(repo))).catch(() => {});
         return;
       }
       case "pick": {
@@ -400,20 +393,19 @@ export function setupEvents(repo: Repo, client: Client) {
         if (t.full || t.locked) return i.reply(notice(`${e("area-trancada")} A **${t.team.name}** está ${t.full ? "cheia" : "travada pelo balanceamento"}. Escolha outra escola.`));
         const wasCaptain = !!cur && repo.events.teams(ev.id).find((x) => x.team.id === cur.team)?.captain?.discordId === uid;
         // o menu do anúncio fica como estava (sem seleção marcada)
-        return i.reply(view(card(t.team.color, joinConfirm(uid, t, cur, wasCaptain)), { ephemeral: true }));
+        return mostrar(i, t.team.color, () => joinCena(uid, t, cur, wasCaptain));
       }
       case "ok": {
         const r = repo.events.join(ev.id, uid, args[0]);
         if (!r.ok) return i.update(edit(card(BAD, noticeCard("Inscrição não feita", r.error, "area-trancada"))));
         refreshAnnouncement(ev.id);
-        const s = myEntryScreen(repo, ev, uid, `${e("check-in")} **Inscrição confirmada${r.captain ? " · você é o capitão!" : ""}**`);
-        return i.update(edit(card(s.color, s.parts)));
+        return show(() => myEntryCena(repo, ev, uid, `${e("check-in")} **Inscrição confirmada${r.captain ? " · você é o capitão!" : ""}**`));
       }
       case "x":
         return i.update(edit(card(EVENT_COLOR, noticeCard("Tudo bem", "Nada mudou. Quando quiser, escolha uma escola no anúncio.", "calendario-evento"))));
       case "sair": {
         const entry = repo.events.entryOf(ev.id, uid);
-        if (!entry) return show(myEntryScreen(repo, ev, uid).parts, EVENT_COLOR);
+        if (!entry) return show(() => myEntryCena(repo, ev, uid));
         return i.update(
           edit(
             card(BAD, [
@@ -430,9 +422,8 @@ export function setupEvents(repo: Repo, client: Client) {
         return i.update(edit(card(r.ok ? OK : BAD, noticeCard(r.ok ? "Inscrição cancelada" : "Não deu", body))));
       }
       case "esc": {
-        const s = lineupScreen(repo, ev, uid);
-        if (!s) return i.reply(notice("Você não está inscrito."));
-        return show(s.parts, s.color);
+        if (!repo.events.entryOf(ev.id, uid)) return i.reply(notice("Você não está inscrito."));
+        return show(async () => (await lineupCena(repo, ev, uid))!);
       }
       case "pos": {
         if (!i.isStringSelectMenu()) return;
@@ -440,8 +431,7 @@ export function setupEvents(repo: Repo, client: Client) {
         if (!entry) return i.reply(notice("Você não está inscrito."));
         const v = i.values[0];
         const r = repo.events.setLineup(ev.id, entry.team, args[0], v === "-" ? null : v, uid, isStaff(i));
-        const s = lineupScreen(repo, ev, uid, r.ok ? `${e("check-in")} Escalação salva.` : `${e("area-trancada")} ${r.error}`)!;
-        return i.update(edit(card(s.color, s.parts)));
+        return show(async () => (await lineupCena(repo, ev, uid, r.ok ? `${e("check-in")} Escalação salva.` : `${e("area-trancada")} ${r.error}`))!);
       }
     }
   }
@@ -454,9 +444,11 @@ export function setupEvents(repo: Repo, client: Client) {
       const r = repo.events.create({ channelId: ch, registrationMin: Number(reg), firstMatchMin: Number(first), roundGapMin: Number(gap), maxDiff: Number(diff) });
       if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
       repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff });
-      const msg = await post(r.event, announceScreen(repo, r.event), EVENT_COLOR, { files: [BANNER.regionais] });
+      await i.deferUpdate();
+      const anuncio = await announceCena(repo, r.event);
+      const msg = await post(r.event, anuncio.parts, EVENT_COLOR, { anexos: anuncio.files });
       if (msg) repo.events.setMessage(r.event.id, ch, msg.id);
-      return i.update(
+      return i.editReply(
         edit(
           card(OK, [
             text(

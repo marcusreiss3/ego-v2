@@ -91,7 +91,8 @@ const vsSvg = `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" xmlns="ht
   <path d="M420,176 Q420,148 380,148 L332,148 Q296,148 296,196 Q296,236 344,246 L370,252 Q384,256 384,270 Q384,286 362,286 L300,286 L300,346 L372,346 Q436,346 436,272 Q436,222 382,212 L360,208 Q350,206 350,196 Q350,186 364,186 L420,186 Z" fill="${OFF}" stroke="${NAVY}" stroke-width="16" stroke-linejoin="round" transform="translate(-10 26) scale(0.92)"/>
 </svg>`;
 
-for (const t of REGIONAL_TEAMS) {
+// Os escudos atuais são arte do Codex (scripts/recortar-cartas.ts). Os desenhados aqui só voltam com --antigos.
+if (process.argv.includes("--antigos")) for (const t of REGIONAL_TEAMS) {
   const png = await sharp(Buffer.from(crestSvg(t.id, hex(t.color)))).png({ compressionLevel: 9 }).toBuffer();
   writeFileSync(out(`escola-${t.id}.png`), png);
   console.log(`brasão: escola-${t.id}.png`);

@@ -6,6 +6,7 @@ import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
 import { readdirSync } from "node:fs";
+import sharp from "sharp";
 import { card, fakeEmojis, gallery, type Part } from "../src/ui";
 // mede com os emojis do app (cada um ocupa ~40 caracteres no texto real); --sem-emojis mede sem eles
 if (!process.argv.includes("--sem-emojis")) fakeEmojis(readdirSync(new URL("../../../assets/icons/", import.meta.url)).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)));
@@ -18,6 +19,13 @@ import { passScreen, premiumConfirm } from "../src/passe";
 import { PASS_LEVELS, type PassReward } from "@ego/content";
 import { fichaPinMessage, welcomeDm } from "../src/welcome";
 import { TUTORIAL_STEPS } from "@ego/content";
+import * as CE from "../src/cenas";
+import * as EC from "../src/event-cenas";
+import { profileScene, announceScene } from "../src/screens";
+import { notificationScene } from "../src/progress-screens";
+import { tutorialScene } from "../src/tutorial";
+import { passScene, premiumScene } from "../src/passe";
+import type { Cena } from "../src/ui";
 
 const repo = openDb(":memory:");
 const uid = "123456789012345678";
@@ -38,49 +46,60 @@ const item = repo.items(uid)[0];
 
 // ficha guiada: cada etapa e estado
 const fu = "223456789012345678";
-const IMG = { data: new Uint8Array([137, 80, 78, 71]), name: "aparencia.png" };
+const IMG = { data: new Uint8Array(await sharp({ create: { width: 300, height: 400, channels: 3, background: "#335" } }).png().toBuffer()), name: "aparencia.png" };
 const F = repo.fichas;
 const d = F.createDraft(fu);
 const panels: Record<string, Panel> = {};
-const snap = (name: string, extra: Partial<Parameters<typeof fichaPanel>[1]> = {}) => {
+const snap = async (name: string, extra: Partial<Parameters<typeof fichaPanel>[1]> = {}) => {
   const cur = F.getDraft(fu)!;
-  panels[name] = fichaPanel(cur, { rollsLeft: F.rollsLeft(fu), taken: false, image: cur.hasImage ? IMG : null, ...extra });
+  panels[name] = await fichaPanel(cur, { rollsLeft: F.rollsLeft(fu), taken: false, image: cur.hasImage ? IMG : null, ...extra });
 };
-snap("ficha:nome");
+await snap("ficha:nome");
 Object.assign(d, { name: "Kenji Mori", step: "idade" });
 F.saveDraft(d);
-snap("ficha:idade");
+await snap("ficha:idade");
 Object.assign(d, { age: 15, step: "sexo" });
 F.saveDraft(d);
-snap("ficha:sexo");
+await snap("ficha:sexo");
 Object.assign(d, { sex: "masculino", step: "linhagem" });
 F.saveDraft(d);
-snap("ficha:linhagem");
-snap("ficha:girando", { spinning: true });
+await snap("ficha:linhagem");
+await snap("ficha:girando", { spinning: true });
 F.roll(fu, "linha");
-snap("ficha:linhagem+giro");
+await snap("ficha:linhagem+giro");
 const d2 = F.getDraft(fu)!;
 Object.assign(d2, { lineage: "sae", rolled: null, step: "aparencia" });
 F.saveDraft(d2);
-snap("ficha:aparencia");
+await snap("ficha:aparencia");
 F.setDraftImage(fu, IMG);
-snap("ficha:aparencia+img");
+await snap("ficha:aparencia+img");
 Object.assign(d2, { appearance: { character: "Itoshi Rin", work: "Blue Lock" } });
 F.saveDraft(d2);
-snap("ficha:aparencia+def");
-snap("ficha:aparencia+usada", { taken: true });
+await snap("ficha:aparencia+def");
+await snap("ficha:aparencia+usada", { taken: true });
 Object.assign(d2, { appearanceConfirmed: true, step: "revisao", reviewing: true, rejectReason: "Imagem cortada. ".repeat(60), rejectedBy: uid });
 F.saveDraft(d2);
-snap("ficha:revisao");
+await snap("ficha:revisao");
 const sent = F.submit(fu);
 if (sent.ok) {
-  panels["ficha:enviada"] = fichaPanel(d2, { rollsLeft: 0, taken: false, image: IMG, sent: sent.ficha });
-  panels["ficha:analise"] = reviewCard(sent.ficha, IMG, 1, "analise");
+  panels["ficha:enviada"] = await fichaPanel(d2, { rollsLeft: 0, taken: false, image: IMG, sent: sent.ficha });
+  panels["ficha:analise"] = await reviewCard(sent.ficha, IMG, 1, "analise");
   F.reject(sent.ficha.id, uid, "Motivo ".repeat(140));
-  panels["ficha:recusada"] = reviewCard(F.get(sent.ficha.id)!, IMG, 1, "analise");
-  panels["ficha:final"] = reviewCard(sent.ficha, IMG, 1, "final");
+  panels["ficha:recusada"] = await reviewCard(F.get(sent.ficha.id)!, IMG, 1, "analise");
+  panels["ficha:final"] = await reviewCard(sent.ficha, IMG, 1, "final");
 }
 
+/** Versões com imagem: medidas como as outras, e cada attachment:// precisa do arquivo junto (e vice-versa). */
+let bad = 0;
+const cena = async (name: string, x: Cena | null | Promise<Cena | null>, total = true) => {
+  const c = await x;
+  if (!c) return;
+  const usados = [...JSON.stringify(c.parts.map((p) => p.toJSON())).matchAll(/attachment:\/\/([^"]+)/g)].map((m) => m[1]).sort();
+  const enviados = c.files.map((f) => f.name!).sort();
+  if (!c.files.length) { console.log(`${name}: sem imagem (caiu no texto)`); bad++; }
+  if (total && usados.join() !== enviados.join()) { console.log(`${name}: usa [${usados}] mas envia [${enviados}]`); bad++; }
+  screens[`img:${name}`] = c.parts;
+};
 const screens: Record<string, Part[]> = {
   spinning: spinning("Giro"),
   profile: [gallery("attachment://perfil-banner.png"), ...profile(repo, { id: uid, name: "Teste", avatar: "https://cdn.discordapp.com/embed/avatars/0.png" }, true)],
@@ -107,6 +126,27 @@ const screens: Record<string, Part[]> = {
   ranking: ranking(repo, "nivel", uid),
 };
 
+await cena("perfil", profileScene(repo, { id: uid, name: "Teste", avatar: null }, true));
+await cena("atributos", CE.attributesScene(c, 5, "msg"));
+await cena("giro", CE.gachaScene(c));
+if (spin.ok) { await cena("giro10", CE.gachaResultScene(spin.character, spin.results)); for (const r of spin.results) await cena(`giro1:${r.lineage.id}`, CE.gachaResultScene(spin.character, [r])); }
+await cena("linhagens", CE.lineagesScene(c, null));
+for (const l of Object.keys(c.owned)) await cena(`linhagem:${l}`, CE.lineagesScene(c, l, "msg"));
+await cena("mochila", CE.backpackScene(repo, c, "msg"));
+await cena("item", CE.itemScene(repo, c, item, "msg", true));
+await cena("missoes", CE.missionsScene(repo, c, "msg"));
+await cena("missoes-semana", CE.missionsScene(repo, c, "msg", "semanal"));
+await cena("treino", CE.trainingScene(repo, c, { msg: "msg" }));
+await cena("treino-confirma", CE.trainingScene(repo, c, { confirm: "drible" }));
+await cena("builds", CE.buildsScene(repo, c, "msg"));
+await cena("tracos", CE.traitsScene(c, "msg"));
+await cena("ranking", CE.rankingScene(repo, "nivel", uid));
+await cena("drop", announceScene("Nome", ["Chuteira"], "lendaria"));
+await cena("dm-missao", notificationScene("missao", { id: "d_narrativa", name: "Narrativa", desc: "Complete uma cena.", xp: 50, coins: 80 }));
+await cena("dm-nivel", notificationScene("nivel", { level: 12, from: 11 }));
+await cena("dm-maestria", notificationScene("maestria", { lineage: "isagi", level: 5, rewards: ["m5_moldura"] }));
+await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 }));
+
 // evento completo: 40 inscritos (5 por escola, nomes longos), grupos, mata-mata, prêmios e convite
 {
   const ev0 = repo.events.create({ channelId: "1", registrationMin: 60 });
@@ -118,6 +158,11 @@ const screens: Record<string, Part[]> = {
       repo.events.join(id, pid, t.id);
     }
   });
+  await cena("ev:anuncio", EC.announceCena(repo, repo.events.get(id)!));
+  await cena("ev:regras", EC.rulesCena());
+  await cena("ev:minha-inscricao", EC.myEntryCena(repo, repo.events.get(id)!, "9000000000000000000", "msg").then((x) => x.cena));
+  await cena("ev:sem-inscricao", EC.myEntryCena(repo, repo.events.get(id)!, uid).then((x) => x.cena));
+  await cena("ev:confirmar", EC.joinCena("9000000000000000000", repo.events.teams(id)[1], repo.events.entryOf(id, "9000000000000000000"), true));
   screens["ev:anuncio"] = EV.announceScreen(repo, repo.events.get(id)!);
   const tv = repo.events.teams(id)[1];
   screens["ev:confirmar"] = EV.joinConfirm("9000000000000000000", tv, repo.events.entryOf(id, "9000000000000000000"), true);
@@ -126,6 +171,10 @@ const screens: Record<string, Part[]> = {
   repo.events.close(id);
   const ev = () => repo.events.get(id)!;
   screens["ev:anuncio-fechado"] = EV.announceScreen(repo, ev());
+  await cena("ev:grupos", EC.groupsCena(repo, ev()), false);
+  await cena("ev:agenda", EC.scheduleCena(repo, ev()));
+  await cena("ev:minha-partida", EC.myEntryCena(repo, ev(), "9000000000000000000").then((x) => x.cena));
+  await cena("ev:escalacao", EC.lineupCena(repo, ev(), "9000000000000000000", "msg").then((x) => x!.cena));
   screens["ev:grupos"] = EV.groupsScreen(repo, ev()).parts;
   screens["ev:chamada"] = EV.roundCallScreen(repo, ev(), repo.events.matches(id).slice(0, 4)).parts;
   screens["ev:minha-partida"] = EV.myEntryScreen(repo, ev(), "9000000000000000000").parts;
@@ -133,16 +182,20 @@ const screens: Record<string, Part[]> = {
   const line = (m: ReturnType<typeof repo.events.matches>[number]) => repo.events.linesFrom(m, ["A1", "A2", "B1", "B2"].map((pid) => ({ id: pid, team: pid[0] as "A", name: pid, human: null, stats: { ...emptyLine(), goals: 2, assists: 1, tacklesOk: 2 } })));
   const finishAll = () => { for (const m of repo.events.matches(id).filter((m) => m.status !== "encerrada")) { repo.events.claim(m.id); repo.events.finish(m.id, { scoreHome: 2, scoreAway: 2, pens: { home: 5, away: 4 }, lines: line(m), simulated: true }); } };
   finishAll();
+  await cena("ev:resultado", EC.resultCena(repo.events.matches(id)[0]));
+  await cena("ev:tabela", EC.tableCena(repo, ev()));
   screens["ev:resultado"] = EV.resultScreen(repo.events.matches(id)[0]);
   screens["ev:tabela"] = EV.tableScreen(repo, ev());
   repo.events.advance(id);
   screens["ev:semis"] = EV.phaseScreen(repo, ev(), "semis").parts;
   finishAll();
   repo.events.advance(id);
+  await cena("ev:final", EC.phaseCena(repo, ev(), "final"));
   screens["ev:final"] = EV.phaseScreen(repo, ev(), "final").parts;
   screens["ev:agenda"] = EV.scheduleScreen(repo, ev());
   finishAll();
   const end = repo.events.advance(id);
+  await cena("ev:convite", EC.inviteCena(repo));
   screens["ev:campeao"] = EV.championScreen(repo, ev(), end.payout ?? []);
   screens["ev:convite"] = EV.inviteScreen(repo);
   screens["ev:staff"] = EV.adminStatusScreen(repo, ev());
@@ -156,6 +209,7 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   repo.createCharacter({ discordId: tu, name: "Novato", lineage: "isagi" });
   for (let k = 0; k < TUTORIAL_STEPS.length; k++) {
     repo.tutorial.setStep(tu, k);
+    await cena(`tut:${k + 1}`, tutorialScene(repo, repo.getCharacter(tu)!, { showTree: true }));
     containers[`tut:${k + 1}`] = tutorialPanel(repo, repo.getCharacter(tu)!, { showTree: true });
   }
   for (const ck of ["perfil", "missoes", "campo", "arvore"] as const) repo.tutorial.mark(tu, ck);
@@ -167,6 +221,8 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   // /loja-premium e /passe: sem temporada, depois com temporada, loja semanal ligada, coleção e pacotes
   screens["lp:inicio-vazio"] = LP.home(repo, uid);
   screens["lp:faq"] = LP.faq(uid);
+  await cena("bp:sem-temporada", passScene(repo, uid));
+  await cena("lp:vazia", LP.homeScene(repo, uid));
   screens["bp:sem-temporada"] = passScreen(repo, uid);
   for (const cd of ["aura-abissal", "moldura-neon", "moldura-ouro", "trilha-relampago"]) repo.premium.setItem(cd, { price: 250, enabled: true });
   repo.grantShards(uid, 1200, "apoio");
@@ -183,19 +239,25 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   const pub = repo.pass.publish("t1", "staff");
   if (!pub.ok) throw new Error(pub.error);
   for (let k = 0; k < 6; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
+  await cena("bp:inicio", passScene(repo, uid, undefined, "msg"));
+  await cena("bp:pagina5", passScene(repo, uid, 4));
+  await cena("bp:confirmar", premiumScene(repo, uid, 0));
   screens["bp:inicio"] = passScreen(repo, uid);
   screens["bp:pagina5"] = passScreen(repo, uid, 4);
   screens["bp:confirmar"] = premiumConfirm(repo, uid, 0);
   repo.pass.buyPremium(uid);
   screens["bp:premium"] = passScreen(repo, uid, 0, "Premium ativado");
+  await cena("lp:inicio", LP.homeScene(repo, uid, "msg"));
+  await cena("lp:item", LP.detailScene(repo, uid, "aura-rubra"));
+  await cena("lp:fontes", LP.sourcesScene(repo, uid));
+  await cena("lp:faq", LP.faqScene(uid));
   screens["lp:inicio"] = LP.home(repo, uid, "msg");
   screens["lp:item"] = LP.detail(repo, uid, "aura-rubra");
   screens["lp:fontes"] = LP.sources(repo, uid);
-  containers["boas-vindas:dm"] = welcomeDm(repo).components[0];
-  containers["boas-vindas:fixa"] = fichaPinMessage(repo).components[0];
+  containers["boas-vindas:dm"] = (await welcomeDm(repo)).components[0];
+  containers["boas-vindas:fixa"] = (await fichaPinMessage(repo)).components[0];
 }
 
-let bad = 0;
 const all: [string, { components: unknown[] }][] = [
   ...Object.entries(containers).map(([n, p]) => [n, p.toJSON() as { components: unknown[] }] as [string, { components: unknown[] }]),
   ...Object.entries(screens).map(([n, p]) => [n, card(0x3b6cff, p).toJSON() as unknown as { components: unknown[] }] as [string, { components: unknown[] }]),

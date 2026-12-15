@@ -30,13 +30,13 @@ export interface RegionalTeam {
 
 export const REGIONAL_TEAMS: RegionalTeam[] = [
   { id: 'akudo', name: 'Akudo', tag: 'AKU', color: 0xe11d48, motto: 'Ataque sem freio' },
-  { id: 'aomori', name: 'Aomori', tag: 'AOM', color: 0x0ea5e9, motto: 'Frio no gol, quente no peito' },
-  { id: 'ichigan', name: 'Ichigan', tag: 'ICH', color: 0xf59e0b, motto: 'Um time, um gol' },
+  { id: 'aomori', name: 'Aomori', tag: 'AOM', color: 0x2563eb, motto: 'Frio no gol, quente no peito' },
+  { id: 'ichigan', name: 'Ichigan', tag: 'ICH', color: 0xd9bfa3, motto: 'Um time, um gol' },
   { id: 'hakuho', name: 'Hakuho', tag: 'HAK', color: 0xf8fafc, motto: 'Disciplina vence talento' },
   { id: 'daruma', name: 'Daruma', tag: 'DAR', color: 0xdc2626, motto: 'Cai sete, levanta oito' },
-  { id: 'kanau', name: 'Kanau', tag: 'KAN', color: 0x22c55e, motto: 'Sonho que vira placar' },
-  { id: 'ikarigaoka', name: 'Ikarigaoka', tag: 'IKA', color: 0x8b5cf6, motto: 'A colina não recua' },
-  { id: 'matsukaze', name: 'Matsukaze', tag: 'MAT', color: 0x14b8a6, motto: 'Vento entre os pinheiros' },
+  { id: 'kanau', name: 'Kanau', tag: 'KAN', color: 0xe0b04a, motto: 'Sonho que vira placar' },
+  { id: 'ikarigaoka', name: 'Ikarigaoka', tag: 'IKA', color: 0x2e9e5b, motto: 'A colina não recua' },
+  { id: 'matsukaze', name: 'Matsukaze', tag: 'MAT', color: 0x8fae3b, motto: 'Vento entre os pinheiros' },
 ];
 
 export const getRegionalTeam = (id: string) => REGIONAL_TEAMS.find((t) => t.id === id);

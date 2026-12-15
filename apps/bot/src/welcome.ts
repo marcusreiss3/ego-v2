@@ -5,7 +5,8 @@ import type { Repo } from "@ego/db";
 import { ChannelType, MessageFlags, type Client, type GuildMember } from "discord.js";
 import { FICHA_CFG } from "./ficha";
 import { guideButton } from "./guides";
-import { BRAND, card, e, row, sep, text, type Part } from "./ui";
+import { faixaFixa } from "./art/telas";
+import { BRAND, card, comArte, e, row, sep, text, type Part } from "./ui";
 
 const PIN_KEY = "ficha_pin";
 
@@ -23,15 +24,18 @@ function guideRow(repo: Repo): Part[] {
 }
 
 /** DM para quem acabou de entrar. */
-export function welcomeDm(repo: Repo, channelId = FICHA_CFG.channel) {
-  const parts: Part[] = [text(`## ${e("bola")} Bem-vindo ao EGO Project!\n${welcomeText(channelId)}`), ...guideRow(repo)];
-  return { components: [card(BRAND, parts)], flags: MessageFlags.IsComponentsV2 as const };
+export async function welcomeDm(repo: Repo, channelId = FICHA_CFG.channel) {
+  const draw = () => faixaFixa("boas-vindas", { icone: "bola", rotulo: "EGO Project", titulo: "Bem-vindo", resumo: "Só um sai daqui como o melhor. Crie seu jogador.", pose: "pose-camisa", cenario: "bg-estadio" });
+  const c = await comArte("boas-vindas", "Bem-vindo ao EGO Project", draw, (art) => [art ?? text(`## ${e("bola")} Bem-vindo ao EGO Project!`), text(welcomeText(channelId)), ...guideRow(repo)]);
+  return { components: [card(BRAND, c.parts)], files: c.files, flags: MessageFlags.IsComponentsV2 as const };
 }
 
 /** Mensagem fixa do canal de fichas. */
-export function fichaPinMessage(repo: Repo, channelId = FICHA_CFG.channel) {
-  const parts: Part[] = [
-    text(`## ${e("check-in")} Comece por aqui\n${welcomeText(channelId)}`),
+export async function fichaPinMessage(repo: Repo, channelId = FICHA_CFG.channel) {
+  const draw = () => faixaFixa("comece", { icone: "check-in", rotulo: "Criação de ficha", titulo: "Comece por aqui", resumo: "Use /ficha neste canal para criar o seu jogador.", pose: "pose-finalizacao", cenario: "bg-corredor" });
+  const c = await comArte("comece", "Comece por aqui: use /ficha neste canal", draw, (art) => [
+    art ?? text(`## ${e("check-in")} Comece por aqui`),
+    text(welcomeText(channelId)),
     sep(),
     text(
       `**Como funciona**\n` +
@@ -41,8 +45,8 @@ export function fichaPinMessage(repo: Repo, channelId = FICHA_CFG.channel) {
         `-# Seu progresso na criação fica salvo; \`/ficha\` continua de onde parou.`,
     ),
     ...guideRow(repo),
-  ];
-  return { components: [card(BRAND, parts)], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } };
+  ]);
+  return { components: [card(BRAND, c.parts)], files: c.files, attachments: [], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } };
 }
 
 export function setupWelcome(repo: Repo, client: Client) {
@@ -51,14 +55,14 @@ export function setupWelcome(repo: Repo, client: Client) {
     if (m.user.bot) return;
     // só no servidor onde fica o canal de fichas (o bot pode estar em servidores de teste)
     if (!m.guild.channels.cache.has(FICHA_CFG.channel)) return;
-    await m.send(welcomeDm(repo)).catch(() => {});
+    await m.send(await welcomeDm(repo)).catch(() => {});
   }
 
   /** Garante a mensagem fixa no canal de fichas (cria e fixa, ou atualiza o texto e o link do guia). */
   async function ensurePin() {
     const ch = await client.channels.fetch(FICHA_CFG.channel).catch(() => null);
     if (!ch || ch.type !== ChannelType.GuildText) return console.warn(`boas-vindas: canal de fichas ${FICHA_CFG.channel} indisponível`);
-    const msg = fichaPinMessage(repo);
+    const msg = await fichaPinMessage(repo);
     const saved = repo.getSetting(PIN_KEY);
     const [chId, msgId] = saved?.split(":") ?? [];
     if (chId === ch.id && msgId) {

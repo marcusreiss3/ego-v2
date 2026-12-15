@@ -25,7 +25,8 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { publicBase } from "./guides";
-import { BAD, OK, bar, btn, card, e, edit, emo, emojiUrl, notice, num, row, section, sep, text, view, type Part } from "./ui";
+import { PASSE_POR_PAGINA as N, faixaArt, passeArt } from "./art/telas";
+import { BAD, OK, bar, btn, comArte, e, emo, emojiUrl, mostrar, notice, num, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 
 export const PASS_COLOR = 0x7c5cff;
 const pid = (owner: string, action: string, ...args: (string | number)[]) => ["bp", owner, action, ...args].join("|");
@@ -50,32 +51,47 @@ function cell(c: PassLevelView["free"]) {
 
 // ---------- telas ----------
 
-export function passScreen(repo: Repo, uid: string, page?: number, msg = ""): Part[] {
+const ULTIMA = Math.ceil(PASS_LEVELS / N) - 1;
+/** Página pedida (ou a do nível atual), sem sair da trilha. */
+const paginaDe = (nivel: number, page?: number) => Math.max(0, Math.min(ULTIMA, page ?? Math.floor((nivel - 1) / N)));
+
+/** Passe com a trilha desenhada (uma fileira de níveis por página). */
+export function passScene(repo: Repo, uid: string, page?: number, msg = ""): Promise<Cena> {
   const v = repo.pass.view(uid);
+  const pg = paginaDe(v.level, page);
+  const draw = () => (v.season ? passeArt(v, pg) : faixaArt({ icone: "passe-temporada", rotulo: "Passe de Batalha", titulo: v.next?.name ?? "Entre temporadas", resumo: v.next ? "A próxima temporada já tem data." : "Nenhuma temporada ativa agora.", cor: "#7C5CFF", cenario: "bg-passe" }));
+  return comArte("passe", v.season ? `${v.season.name}: nível ${v.level} de 50, níveis ${pg * N + 1} a ${(pg + 1) * N}` : "Passe de Batalha sem temporada ativa", draw, (art) => passScreen(repo, uid, pg, msg, art));
+}
+
+export function passScreen(repo: Repo, uid: string, page?: number, msg = "", art?: Part): Part[] {
+  const v = repo.pass.view(uid);
+  if (!v.season && art) return [art, ...(v.next ? [text(`**${v.next.name}** começa ${ts(v.next.startsAt)}.`)] : []), ...(msg ? [text(msg)] : [])];
   if (!v.season)
     return [
       section(`## ${e("passe-temporada")} Passe de Batalha\nNenhuma temporada ativa agora.${v.next ? `\n**${v.next.name}** começa ${ts(v.next.startsAt)}.` : ""}`, emojiUrl("passe-temporada")),
       ...(msg ? [text(msg)] : []),
     ];
   const s = v.season;
-  const pg = Math.max(0, Math.min(4, page ?? Math.floor((v.level - 1) / 10)));
+  const pg = paginaDe(v.level, page);
   const total = v.claimable.free + v.claimable.premium;
-  const parts: Part[] = [
+  const parts: Part[] = art ? [art] : [
     section(
       `## ${e("passe-temporada")} Passe de Batalha · ${s.name}\n${s.phase === "ativa" ? `Termina ${ts(s.endsAt)}` : `Encerrada · resgate até ${ts(s.claimUntil, "f")}`} · ${v.premium ? "💜 **Premium ativo**" : "Trilha gratuita"}\n**Nível ${v.level}**/50 ${v.max ? "· completo!" : `· ${num(v.into)}/${num(v.need)} XP`}\n${bar(v.max ? 1 : v.into, v.max ? 1 : v.need, 14)}`,
       emojiUrl("passe-temporada"),
     ),
   ];
   if (msg) parts.push(text(msg));
-  parts.push(text(total ? `🎁 **${total}** recompensa${total > 1 ? "s" : ""} para resgatar (gratuita ${v.claimable.free} · premium ${v.claimable.premium})` : `-# Nada para resgatar agora.${!v.premium && v.premiumUnlockNow ? ` ${v.premiumUnlockNow} recompensa(s) premium esperando o Premium.` : ""}`));
-  parts.push(sep());
-  const lines = v.levels.slice(pg * 10, pg * 10 + 10).map((l) => `${l.level === v.level ? "▶ " : ""}**${l.level}** · ${cell(l.free)} │ 💜 ${cell(l.premium)}`);
-  parts.push(text(`### Níveis ${pg * 10 + 1}–${pg * 10 + 10}\n${lines.join("\n")}\n-# ✅ resgatado · 🎁 disponível · 🔒 bloqueado · 💜🔒 precisa do Premium`));
+  parts.push(text((art ? `${s.phase === "ativa" ? `Termina ${ts(s.endsAt)}` : `Encerrada · resgate até ${ts(s.claimUntil, "f")}`}\n` : "") + (total ? `${ou("presente", "🎁")} **${total}** recompensa${total > 1 ? "s" : ""} para resgatar (gratuita ${v.claimable.free} · premium ${v.claimable.premium})` : `-# Nada para resgatar agora.${!v.premium && v.premiumUnlockNow ? ` ${v.premiumUnlockNow} recompensa(s) premium esperando o Premium.` : ""}`)));
+  if (!art) parts.push(sep());
+  const lines = v.levels.slice(pg * N, (pg + 1) * N).map((l) => `${l.level === v.level ? "▶ " : ""}**${l.level}** · ${cell(l.free)} │ 💜 ${cell(l.premium)}`);
+  if (art) parts.push(text("-# Borda dourada = pronto para resgatar"));
+  else parts.push(text(`### Níveis ${pg * N + 1}–${(pg + 1) * N}\n${lines.join("\n")}\n-# ✅ resgatado · 🎁 disponível · 🔒 bloqueado · 💜🔒 precisa do Premium`));
   parts.push(
     row(
-      btn(pid(uid, "pag", pg - 1, "a"), "◀", { disabled: pg === 0 }),
-      ...[0, 1, 2, 3, 4].map((b) => btn(pid(uid, "pag", b), `${b * 10 + 1}–${b * 10 + 10}`, { style: b === pg ? ButtonStyle.Primary : ButtonStyle.Secondary })).slice(Math.max(0, Math.min(2, pg - 1)), Math.max(0, Math.min(2, pg - 1)) + 3),
-      btn(pid(uid, "pag", pg + 1, "b"), "▶", { disabled: pg === 4 }),
+      btn(pid(uid, "pag", pg - 1, "a"), "Anterior", { icon: "anterior", disabled: pg === 0 }),
+      btn(pid(uid, "pag", pg, "x"), `${pg * N + 1}–${(pg + 1) * N}`, { disabled: true }),
+      btn(pid(uid, "pag", pg + 1, "b"), "Próximos", { icon: "proxima", disabled: pg === ULTIMA }),
+      btn(pid(uid, "pag", paginaDe(v.level), "c"), "Meu nível", { icon: "xp", disabled: pg === paginaDe(v.level) }),
     ),
   );
   const actions: ButtonBuilder[] = [];
@@ -108,6 +124,15 @@ export function premiumConfirm(repo: Repo, uid: string, page: number): Part[] {
   return parts;
 }
 
+/** Confirmação da compra com o antes e depois do saldo. */
+export function premiumScene(repo: Repo, uid: string, page: number): Cena | Promise<Cena> {
+  const v = repo.pass.view(uid), s = v.season;
+  if (!s || !v.canBuy) return passScene(repo, uid, page, v.premium ? "O Premium já está ativo." : "O Premium não está à venda agora.");
+  const draw = () =>
+    faixaArt({ icone: "premium", rotulo: s.name, titulo: "Ativar Premium?", resumo: "Libera a trilha premium dos 50 níveis.", cor: "#7C5CFF", cenario: "bg-passe", premios: [{ icone: "moeda-premium", texto: `Preço ${num(s.premiumPrice)}` }, { icone: "moeda-premium", texto: `Saldo ${num(v.balance)}` }, ...(v.premiumUnlockNow ? [{ icone: "presente", texto: `${v.premiumUnlockNow} na hora` }] : [])] });
+  return comArte("premium", `Ativar o Premium de ${s.name} por ${num(s.premiumPrice)} Ego Shards`, draw, (art) => [...(art ? [art] : []), ...premiumConfirm(repo, uid, page)]);
+}
+
 // ---------- comando e botões ----------
 
 export const PASS_COMMAND = { name: "passe", description: "Passe de Batalha: temporada, nível, recompensas e Premium" } as const;
@@ -115,38 +140,38 @@ export const PASS_COMMAND = { name: "passe", description: "Passe de Batalha: tem
 export function setupPass(repo: Repo) {
   return {
     onCommand(i: ChatInputCommandInteraction) {
-      return i.reply(view(card(PASS_COLOR, passScreen(repo, i.user.id)), { ephemeral: true }));
+      return mostrar(i, PASS_COLOR, () => passScene(repo, i.user.id));
     },
 
     async onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       const [, owner, action, ...args] = i.customId.split("|");
       if (owner !== i.user.id) return i.reply(notice("Esse painel é de outra pessoa. Use **/passe** você mesmo."));
       const uid = owner;
-      let parts: Part[];
+      let cena: () => Cena | Promise<Cena>;
       let color = PASS_COLOR;
       switch (action) {
         case "pag":
-          parts = passScreen(repo, uid, args[0] ? Number(args[0]) : undefined);
+          cena = () => passScene(repo, uid, args[0] ? Number(args[0]) : undefined);
           break;
         case "premium":
-          parts = premiumConfirm(repo, uid, Number(args[0]));
+          cena = () => premiumScene(repo, uid, Number(args[0]));
           break;
         case "comprar": {
           const r = repo.pass.buyPremium(uid, args[0]);
           color = r.ok ? OK : BAD;
-          parts = passScreen(repo, uid, Number(args[1]), r.ok ? `### 💜 Passe Premium ativo!\n${r.unlocked ? `${r.unlocked} recompensa(s) premium dos níveis que você já alcançou estão liberadas. ` : ""}Saldo: **${num(r.balance)}** Ego Shards.` : `**Não deu:** ${r.error}`);
+          cena = () => passScene(repo, uid, Number(args[1]), r.ok ? `### ${ou("premium", "💜")} Passe Premium ativo!\n${r.unlocked ? `${r.unlocked} recompensa(s) premium dos níveis que você já alcançou estão liberadas. ` : ""}Saldo: **${num(r.balance)}** Ego Shards.` : `**Não deu:** ${r.error}`);
           break;
         }
         case "resgatar": {
           const r = repo.pass.claimAll(uid);
           color = r.ok ? OK : BAD;
-          parts = passScreen(repo, uid, Number(args[0]), r.ok ? `### 🎁 Resgatado!\n${r.claimed.slice(0, 12).map((c) => `▸ Nível ${c.level} (${c.track === "premium" ? "premium" : "gratuita"}): ${c.label}`).join("\n")}${r.claimed.length > 12 ? `\n▸ …e mais ${r.claimed.length - 12}` : ""}` : `**Não deu:** ${r.error}`);
+          cena = () => passScene(repo, uid, Number(args[0]), r.ok ? `### ${ou("presente", "🎁")} Resgatado!\n${r.claimed.slice(0, 12).map((c) => `▸ Nível ${c.level} (${c.track === "premium" ? "premium" : "gratuita"}): ${c.label}`).join("\n")}${r.claimed.length > 12 ? `\n▸ …e mais ${r.claimed.length - 12}` : ""}` : `**Não deu:** ${r.error}`);
           break;
         }
         default:
-          parts = passScreen(repo, uid);
+          cena = () => passScene(repo, uid);
       }
-      return i.update(edit(card(color, parts)));
+      return mostrar(i, color, cena, { noLugar: true });
     },
   };
 }

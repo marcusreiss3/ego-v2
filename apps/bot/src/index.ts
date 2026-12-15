@@ -24,7 +24,7 @@ import {
   type MaterialId,
 } from "@ego/content";
 import { openDb, paymentsConfigured, type Repo } from "@ego/db";
-import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsRows, missionsScreen, notificationCard, trainingScreen } from "./progress-screens";
+import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, missionsRows, notificationScene } from "./progress-screens";
 import {
   ApplicationCommandOptionType,
   ButtonBuilder,
@@ -39,22 +39,10 @@ import {
   type RESTPostAPIChatInputApplicationCommandsJSONBody,
   type StringSelectMenuInteraction,
 } from "discord.js";
-import {
-  announceDrop,
-  attributes,
-  backpack,
-  gacha,
-  gachaResult,
-  id,
-  itemDetail,
-  lineages,
-  profileView,
-  ranking,
-  spinning,
-  traitsScreen,
-  type RankKind,
-  type Who,
-} from "./screens";
+import { announceScene, profileColor, profileScene, profileView, spinningScene, type RankKind, type Who } from "./screens";
+import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaScene, itemScene, lineagesScene, missionsScene, rankingScene, trainingScene, traitsScene } from "./cenas";
+import { faixaFixa } from "./art/telas";
+import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
 import { isStaff } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
@@ -64,7 +52,7 @@ import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremiu
 import { PASS_ADMIN_COMMAND, PASS_COMMAND, onPassAdmin, setupPass } from "./passe";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
-import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, e, edit, emo, emojiUrl, loadEmojis, notice, row, section, text, view } from "./ui";
+import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, cenaEdit, comArte, e, edit, emo, loadEmojis, mostrar, notice, row, section, text, view, emojiUrl } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
@@ -343,7 +331,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
   switch (i.commandName) {
     case "ficha": {
       const c = repo.getCharacter(uid);
-      if (c) return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+      if (c) return mostrar(i, profileColor(repo, uid), () => profileScene(repo, whoOf(i.user), true));
       return ficha.onCommand(i);
     }
     case "tutorial":
@@ -364,7 +352,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
       if (!link) return i.reply(notice(`${e("missao")} Os guias ficam na aba **Guias** do portal. Ainda não sei o endereço público do portal: abra a Activity uma vez pelo Discord e tente de novo.`, BRAND));
       const b = guideButton(repo, g?.slug ?? "primeiros-passos", g ? `Abrir: ${g.title}` : "Abrir os Guias")!;
       const md = g ? `## ${e("missao")} ${g.title}\n${g.summary}\n-# Onde: ${g.where.replace(/`/g, "")}` : `## ${e("missao")} Guias do EGO\nPrimeiros passos, personagem, progressão, partidas, habilidades, economia e comandos — com busca.`;
-      return i.reply(view(card(BRAND, [text(md), row(b)]), { ephemeral: true }));
+      const faixa = () => faixaFixa(`guia:${g?.slug ?? ""}`, { icone: "guia", rotulo: "Guias do EGO", titulo: g?.title ?? "Guias", resumo: g?.summary ?? "Primeiros passos, personagem, partidas, habilidades e economia.", cenario: "bg-missoes" });
+      return mostrar(i, BRAND, () => comArte("guia", g?.title ?? "Guias do EGO", faixa, (art) => (art ? [art, ...(g ? [text(`-# Onde: ${g.where.replace(/`/g, "")}`)] : []), row(b)] : [text(md), row(b)])));
     }
     case "perfil": {
       const u = i.options.getUser("usuario") ?? i.user;
@@ -377,42 +366,42 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "atributos": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(BRAND, attributes(c, 1)), { ephemeral: true }));
+      return mostrar(i, BRAND, () => attributesScene(c, 1));
     }
     case "giro": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(RARITY_COLOR.lendaria, gacha(c))));
+      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c), { publico: true });
     }
     case "linhagens": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(BRAND, lineages(c, null)), { ephemeral: true }));
+      return mostrar(i, BRAND, () => lineagesScene(c, null));
     }
     case "mochila": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(BRAND, backpack(repo, c)), { ephemeral: true }));
+      return mostrar(i, BRAND, () => backpackScene(repo, c));
     }
     case "missoes": {
       const c = needChar(i);
       if (!c) return;
       repo.tutorial.mark(uid, "missoes");
-      return i.reply(view(card(OK, missionsScreen(repo, c)), { ephemeral: true, rows: missionsRows(repo, c) }));
+      return mostrar(i, OK, () => missionsScene(repo, c), { rows: missionsRows(repo, c) });
     }
     case "treino": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(BRAND, trainingScreen(repo, c)), { ephemeral: true }));
+      return mostrar(i, BRAND, () => trainingScene(repo, c));
     }
     case "build": {
       const c = needChar(i);
       if (!c) return;
-      return i.reply(view(card(BRAND, buildsScreen(repo, c)), { ephemeral: true }));
+      return mostrar(i, BRAND, () => buildsScene(repo, c));
     }
     case "ranking": {
       const kind = (i.options.getString("tipo") ?? "nivel") as RankKind;
-      return i.reply(view(card(RARITY_COLOR.lendaria, ranking(repo, kind, uid))));
+      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, kind, uid), { publico: true });
     }
     case "jogar":
       return i.launchActivity();
@@ -427,7 +416,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
       if (em) linkBtn.setEmoji(em);
       const warn = base.includes("localhost") ? "\n-# Endereço público ainda desconhecido (só abre neste PC). Abra a Activity uma vez pelo Discord e peça o link de novo." : "";
       const md = `## ${e("check-in")} Portal do EGO\nÁrvore de habilidades, montagem, atributos, linhagens e mochila.\n-# Link só seu, vale 10 minutos e uma vez. Não compartilhe.${warn}`;
-      return i.reply(view(card(BRAND, [section(md, emojiUrl("check-in")), row(linkBtn)]), { ephemeral: true }));
+      const faixa = () => faixaFixa("site", { icone: "portal", rotulo: "Acesso pessoal", titulo: "Portal do EGO", resumo: "Árvore de habilidades, montagem, atributos, linhagens e mochila.", cenario: "bg-corredor", cor: COR.neon });
+      return mostrar(i, BRAND, () => comArte("portal", "Portal do EGO", faixa, (art) => [art ?? section(md, emojiUrl("check-in")), ...(art ? [text(`-# Link só seu, vale 10 minutos e uma vez. Não compartilhe.${warn}`)] : []), row(linkBtn)]));
     }
     case "resetar": {
       if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
@@ -634,7 +624,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   switch (cmd) {
     case "perfil":
       repo.tutorial.mark(uid, "perfil");
-      return i.reply(await profileView(repo, whoOf(i.user), true, { ephemeral: true }));
+      return mostrar(i, profileColor(repo, uid), () => profileScene(repo, whoOf(i.user), true));
 
     case "traco": {
       let msg = "";
@@ -647,8 +637,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       }
       const fresh = repo.getCharacter(uid)!;
       const lastRar = fresh.traitPending ? "mitica" : getTrait(fresh.traits.at(-1) ?? "")?.rarity ?? "comum";
-      const screen = card(RARITY_COLOR[lastRar], traitsScreen(fresh, msg));
-      return action === "ver" ? i.reply(view(screen, { ephemeral: true })) : i.update(edit(screen));
+      return mostrar(i, RARITY_COLOR[lastRar], () => traitsScene(fresh, msg), { noLugar: action !== "ver" });
     }
 
     case "attr": {
@@ -665,8 +654,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         msg = r.ok ? "Pontos devolvidos" : r.error;
       }
       const fresh = repo.getCharacter(uid)!;
-      const panel = card(BRAND, attributes(fresh, amount, msg));
-      return reply(i, panel);
+      return mostrar(i, BRAND, () => attributesScene(fresh, amount, msg));
     }
 
     case "giro": {
@@ -674,12 +662,13 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         const n = args[0] === "10" ? 10 : 1;
         const r = repo.spin(uid, n);
         if (!r.ok) return i.reply(notice(`${e("moeda-jogo")} ${r.error}`));
-        await i.update(edit(card(RARITY_COLOR.lendaria, spinning(n === 10 ? "Giro 10×" : "Giro"))));
-        await new Promise((ok) => setTimeout(ok, 1500));
+        await i.update(cenaEdit(RARITY_COLOR.lendaria, spinningScene(n === 10 ? "Girando 10×" : "Girando")));
+        // o resultado é desenhado enquanto a animação roda
+        const [cena] = await Promise.all([gachaResultScene(r.character, r.results), new Promise((ok) => setTimeout(ok, 2200))]);
         const best = r.results.map((x) => x.rarity).sort((a, b) => ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(b) - ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(a))[0];
-        return i.editReply(edit(card(RARITY_COLOR[best], gachaResult(r.character, r.results))));
+        return i.editReply(cenaEdit(RARITY_COLOR[best], cena));
       }
-      return i.reply(view(card(RARITY_COLOR.lendaria, gacha(c!)), { ephemeral: true }));
+      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c!));
     }
 
     case "lin": {
@@ -697,13 +686,13 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         picked = args[0];
         msg = r.ok ? "Linhagem tirada do espaço" : r.error;
       }
-      const panel = card(BRAND, lineages(repo.getCharacter(uid)!, picked, msg));
-      return reply(i, panel);
+      const cor = RARITY_COLOR[(picked && getLineage(picked)?.rarity) || ""] ?? BRAND;
+      return mostrar(i, cor, () => lineagesScene(repo.getCharacter(uid)!, picked, msg));
     }
 
     case "mochila": {
       if (action === "ver") {
-        return reply(i, card(BRAND, backpack(repo, repo.getCharacter(uid)!)));
+        return mostrar(i, BRAND, () => backpackScene(repo, repo.getCharacter(uid)!));
       }
       const itemId = action === "item" && i.isStringSelectMenu() ? i.values[0] : action === "tirar" ? args[1] : args[0];
       let msg = "";
@@ -725,13 +714,13 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         else {
           const r = repo.dismantle(uid, itemId);
           const fresh = repo.getCharacter(uid)!;
-          return i.update(edit(card(BRAND, backpack(repo, fresh, r.ok ? "Item desmontado: materiais na mochila" : r.error))));
+          return mostrar(i, BRAND, () => backpackScene(repo, fresh, r.ok ? "Item desmontado: materiais na mochila" : r.error), { noLugar: true });
         }
       }
       const fresh = repo.getCharacter(uid)!;
       const it = repo.items(uid).find((x) => x.id === itemId);
-      if (!it) return i.update(edit(card(BRAND, backpack(repo, fresh, "Item não encontrado"))));
-      return i.update(edit(card(RARITY_COLOR[it.rarity], itemDetail(repo, fresh, it, msg, confirm))));
+      if (!it) return mostrar(i, BRAND, () => backpackScene(repo, fresh, "Item não encontrado"), { noLugar: true });
+      return mostrar(i, RARITY_COLOR[it.rarity], () => itemScene(repo, fresh, it, msg, confirm), { noLugar: true });
     }
 
     case "missoes": {
@@ -744,7 +733,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       // missões concluem e pagam sozinhas (sem botão de resgate): aqui só mostra o estado do banco
       const tab = args[0] === "semanal" ? "semanal" : "diaria";
       const fresh = repo.getCharacter(uid)!;
-      return reply(i, card(OK, missionsScreen(repo, fresh, msg, tab)), missionsRows(repo, fresh, tab));
+      return mostrar(i, OK, () => missionsScene(repo, fresh, msg, tab), { rows: missionsRows(repo, fresh, tab) });
     }
 
     case "treino": {
@@ -760,7 +749,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
           msg = r.ok ? `Foco em ${ATTR_LABEL[attr]}: ciclo iniciado${r.abandoned ? ` (ciclo de ${ATTR_LABEL[r.abandoned.attr]} encerrado sem ponto)` : ""}` : r.error;
         }
       }
-      return reply(i, card(BRAND, trainingScreen(repo, repo.getCharacter(uid)!, { msg, confirm })));
+      return mostrar(i, BRAND, () => trainingScene(repo, repo.getCharacter(uid)!, { msg, confirm }));
     }
 
     case "build": {
@@ -772,17 +761,12 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         const r = repo.progress.builds.swap(uid, Number(args[0]));
         msg = r.ok ? `Agora usando a Build ${Number(args[0]) + 1}` : r.error;
       }
-      return reply(i, card(BRAND, buildsScreen(repo, repo.getCharacter(uid)!, msg)));
+      return mostrar(i, BRAND, () => buildsScene(repo, repo.getCharacter(uid)!, msg));
     }
 
     case "ranking":
-      return i.update(edit(card(RARITY_COLOR.lendaria, ranking(repo, args[0] as RankKind, uid))));
+      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, args[0] as RankKind, uid), { noLugar: true });
   }
-}
-
-/** Painel privado: atualiza no lugar; vindo de mensagem pública, abre um painel só para quem clicou. */
-function reply(i: ButtonInteraction | StringSelectMenuInteraction, panel: ReturnType<typeof card>, rows: ReturnType<typeof row>[] = []) {
-  return i.message.flags.has(MessageFlags.Ephemeral) ? i.update(edit(panel, rows)) : i.reply(view(panel, { ephemeral: true, rows }));
 }
 
 // ---------- RP automático ----------
@@ -826,10 +810,10 @@ function startNotifications() {
       for (const n of repo.progress.pendingNotifications(20)) {
         // marca antes de enviar: DM fechada não fica tentando para sempre (o histórico fica no banco)
         repo.progress.markDelivered(n.id);
-        const parts = notificationCard(n.kind, JSON.parse(n.data));
-        if (!parts) continue;
+        const cena = await notificationScene(n.kind, JSON.parse(n.data));
+        if (!cena) continue;
         const user = await client.users.fetch(n.discordId).catch(() => null);
-        if (user) await user.send(edit(card(OK, parts))).catch(() => {});
+        if (user) await user.send(cenaEdit(OK, cena)).catch(() => {});
       }
     } finally {
       busy = false;
@@ -861,7 +845,7 @@ function startAnnouncements() {
         ...lins.map((x) => `${e(`raridade-${x.rarity}`)} Linhagem **${getLineage(x.id)?.name ?? x.id}** no giro`),
       ];
       const top = lins.some((x) => x.rarity === "mitica") ? "mitica" : lins.length || items.some((x) => x.rarity === "lendaria") ? "lendaria" : "epica";
-      await ch.send({ ...edit(card(RARITY_COLOR[top], announceDrop(name, lines, top))), allowedMentions: { parse: [] } }).catch((err) => console.error("anúncio:", err));
+      await ch.send({ ...cenaEdit(RARITY_COLOR[top], await announceScene(name, lines, top)), allowedMentions: { parse: [] } }).catch((err) => console.error("anúncio:", err));
     }
   };
   setInterval(() => void tick().catch((err) => console.error(err)), 15_000);

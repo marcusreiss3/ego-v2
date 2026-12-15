@@ -34,6 +34,12 @@ medieval, magia, ninja ou pirata.
 - **Futebol**: bola, chuteira, caneleira, meião, faixa de capitão, apito, cartões, cones, pódio, troféus.
 - Raridade por gema colorida; materiais por objeto (couro, travas, tecido, cristal).
 
+## Cartas de linhagem (exceção, pedida em 15/12/2026)
+
+As cartas do giro (`apps/bot/assets/art/carta-<linhagem>.webp`) mostram **o personagem de verdade**, gerado com imagens oficiais de
+referência (`-i`), sem descrever o personagem no pedido. Comum: pose parada e fundo padrão; rara: ação e fundo azul padrão; épica:
+aura própria (Aiku e a serpente verde); lendária e mítica: cena única. Fora das cartas continua valendo a lista abaixo.
+
 ## Nunca
 
 - Arte gerada por IA de personagem reconhecível do anime (Isagi, Bachira, Rin, Nagi...). Jogador gerado é original,

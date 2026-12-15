@@ -4,7 +4,9 @@
 
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { getRegionalTeam } from "@ego/content";
+import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getRegionalTeam, getSchoolBot, isBotRef, performanceScore } from "@ego/content";
+import type { EventMatch, EventRow, Repo, TeamView } from "@ego/db";
+import { COR, Tela, chanfro, hexagono } from "./art/kit";
 
 const asset = (p: string) => fileURLToPath(new URL(`../assets/${p}`, import.meta.url));
 const icon = (p: string) => fileURLToPath(new URL(`../../../assets/icons/${p}`, import.meta.url));
@@ -53,7 +55,19 @@ async function fit(t: string, size: number, color: string, font: Font, max: numb
   return r;
 }
 
-async function crest(id: string | null, size: number): Promise<Buffer> {
+const crests = new Map<string, Promise<Buffer>>();
+function crest(id: string | null, size: number): Promise<Buffer> {
+  const k = `${id}|${size}`;
+  let b = crests.get(k);
+  if (!b) {
+    b = drawCrest(id, size);
+    b.catch(() => crests.delete(k));
+    crests.set(k, b);
+  }
+  return b;
+}
+
+async function drawCrest(id: string | null, size: number): Promise<Buffer> {
   if (id && getRegionalTeam(id)) return sharp(icon(`escola-${id}.png`)).resize(size, size).png().toBuffer();
   // lugar ainda indefinido: escudo vazio com "?"
   const svg = `<svg width="${size}" height="${size}" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><path d="M256,40 L440,92 Q446,300 256,472 Q66,300 72,92 Z" fill="#1F2937" stroke="#0A0F24" stroke-width="16"/><path d="M256,40 L440,92 Q446,300 256,472 Q66,300 72,92 Z" fill="none" stroke="#6B7280" stroke-width="12" transform="translate(256 256) scale(0.86) translate(-256 -256)"/><text x="256" y="330" font-family="Arial Black, Arial" font-size="230" font-weight="900" fill="#9CA3AF" text-anchor="middle">?</text></svg>`;
@@ -164,7 +178,7 @@ export async function scheduleArt(o: { title: string; subtitle: string; matches:
     parts.push({ input: t1.input, left: Math.round(cx - t1.w / 2), top: cy });
     if (!m.score) parts.push({ input: vs, left: Math.round(cx - 39), top: Math.min(y + rowH - 84, cy + t1.h + 4) });
   }
-  return sharp(background(H, accent)).composite(parts).png({ compressionLevel: 9 }).toBuffer();
+  return sharp(background(H, accent)).composite(parts).webp({ quality: 88, effort: 3 }).toBuffer();
 }
 
 /** Banner do campeão: brasão grande, nome da escola e o placar da final. */
@@ -184,4 +198,186 @@ export async function championArt(o: { team: string; final?: string }): Promise<
   parts.push({ input: name.input, left: x, top: y0 + label.h + 6 });
   parts.push({ input: sub.input, left: x, top: y0 + label.h + 6 + name.h + 6 });
   return sharp(background(H, color)).composite(parts).png({ compressionLevel: 9 }).toBuffer();
+}
+
+// ---------- telas do evento no molde novo (src/art/kit.ts) ----------
+
+const LARG = 1000;
+const MARG = 36;
+const corEscola = (id: string | null) => teamColor(id);
+const brasao = (t: Tela, id: string | null, cx: number, cy: number, d: number) => (id ? t.icone(`escola-${id}`, cx, cy, d) : t.txt("?", cx, cy, d * 0.6, { a: "c", fonte: "titulo", cor: COR.apagado }));
+const nomeEscola = (id: string | null, rotulo = "A definir") => (id ? (getRegionalTeam(id)?.name ?? id) : rotulo);
+
+/** Inscrições: as oito escolas com vagas e capitão. */
+export async function escolasArt(times: TeamView[], rotulo: string): Promise<Buffer> {
+  const total = times.reduce((n, t) => n + t.members.length, 0);
+  const t = new Tela(LARG, 750, COR.ouro).cenario("bg-estadio", { escuro: 0.4 }).cabecalho("trofeu-regional", rotulo, "Jogos Regionais", { max: 600 });
+  t.txt(total, LARG - MARG - 14, 70, 62, { a: "d", fonte: "titulo", tilt: 0.12, cor: COR.ouro }).txt(total === 1 ? "inscrito" : "inscritos", LARG - MARG - 12, 122, 25, { a: "d", cor: COR.suave });
+  const w = (LARG - MARG * 2 - 16) / 2;
+  times.forEach((e, i) => {
+    const x = MARG + (i % 2) * (w + 16), y = 160 + Math.floor(i / 2) * 142, cor = corEscola(e.team.id), n = e.members.length;
+    t.painel(x, y, w, 128, { cor, corte: 20, faixa: cor, op: 0.88 });
+    brasao(t, e.team.id, x + 74, y + 64, 104);
+    t.txt(e.team.name.toUpperCase(), x + 138, y + 32, 34, { fonte: "titulo", max: 200, min: 22 }).txt(e.full ? "CHEIA" : e.locked ? "TRAVADA" : `${n}/${EVENT_RULES.teamMax}`, x + w - 22, y + 32, 30, { a: "d", fonte: "titulo", cor: e.full ? COR.mal : e.locked ? COR.ouro : COR.suave });
+    t.blocos(x + 138, y + 56, w - 164, 20, n, EVENT_RULES.teamMax, { cor: cor === "#B9C4D6" ? COR.prata : cor });
+    t.txt(e.captain ? `Capitão: ${e.captain.name}` : "Vaga de capitão", x + 138, y + 100, 25, { cor: e.captain ? COR.texto : COR.ouro, max: w - 160, min: 19 });
+  });
+  return t.render();
+}
+
+/** Sorteio: os dois grupos lado a lado. */
+export async function gruposArt(repo: Repo, ev: EventRow): Promise<Buffer> {
+  const times = repo.events.teams(ev.id);
+  const t = new Tela(LARG, 660, COR.ouro).cenario("bg-estadio", { escuro: 0.4 }).cabecalho("trofeu-regional", "Os 2 melhores de cada vão às semifinais", "Grupos sorteados");
+  const w = (LARG - MARG * 2 - 20) / 2;
+  (["A", "B"] as const).forEach((g, gi) => {
+    const x = MARG + gi * (w + 20), cor = gi ? COR.neon : COR.marca;
+    t.svg(`<path d="${chanfro(x, 160, w, 60, 16)}" fill="${cor}"/>`).txt(`GRUPO ${g}`, x + w / 2, 190, 38, { a: "c", fonte: "titulo", cor: gi ? COR.noite : COR.texto, esp: 1 });
+    (ev.data.groups?.[g] ?? []).forEach((id, i) => {
+      const y = 230 + i * 98, n = times.find((q) => q.team.id === id)?.members.length ?? 0, k = corEscola(id);
+      t.painel(x, y, w, 88, { cor: k, corte: 16, faixa: k });
+      brasao(t, id, x + 60, y + 44, 74);
+      t.txt(nomeEscola(id).toUpperCase(), x + 112, y + 30, 34, { fonte: "titulo", max: w - 130 }).txt(n ? `${n} jogador${n > 1 ? "es" : ""}` : "elenco de bots", x + 112, y + 64, 24, { cor: COR.suave });
+    });
+  });
+  return t.render();
+}
+
+/** Classificação dos dois grupos e o mata-mata embaixo. */
+export async function tabelaArt(repo: Repo, ev: EventRow): Promise<Buffer> {
+  const ko = repo.events.plannedKnockout(ev.id);
+  const t = new Tela(LARG, 910 + (ko.length ? 190 : 0), COR.marca).cenario("bg-ranking", { escuro: 0.62 }).cabecalho("ranking", "Jogos Regionais · fase de grupos", "Classificação");
+  const cols: [string, number][] = [["J", 560], ["V", 630], ["E", 700], ["D", 770], ["SG", 848], ["P", 932]];
+  (["A", "B"] as const).forEach((g, gi) => {
+    const y0 = 182 + gi * 366;
+    t.txt(`GRUPO ${g}`, MARG + 4, y0, 34, { fonte: "titulo", tilt: 0.12, cor: gi ? COR.neon : COR.ouro });
+    cols.forEach(([c, x]) => t.txt(c, x, y0, 25, { a: "c", fonte: "rotulo", cor: COR.suave }));
+    repo.events.standings(ev.id, g).forEach((r, i) => {
+      const y = y0 + 28 + i * 78, passa = i < 2;
+      t.painel(MARG, y, LARG - MARG * 2, 68, { corte: 14, cor: passa ? COR.ok : COR.fio, faixa: passa ? COR.ok : undefined, fundo: passa ? "#0C1F33" : COR.painel });
+      t.txt(i + 1, MARG + 42, y + 34, 36, { a: "c", fonte: "titulo", cor: passa ? COR.ok : COR.suave });
+      brasao(t, r.team, MARG + 98, y + 34, 58);
+      t.txt(nomeEscola(r.team), MARG + 140, y + 34, 31, { max: 350 });
+      const v = [r.played, r.won, r.drawn, r.lost, r.gd > 0 ? `+${r.gd}` : r.gd, r.pts];
+      v.forEach((n, k) => t.txt(n, cols[k][1], y + 34, k === 5 ? 40 : 30, { a: "c", fonte: k === 5 ? "titulo" : "texto", cor: k === 5 ? COR.texto : COR.suave }));
+    });
+  });
+  if (ko.length) {
+    const y = 924, w = (LARG - MARG * 2 - 24) / 3;
+    ko.slice(0, 3).forEach((k, i) => {
+      const x = MARG + i * (w + 12), final = k.stage === "final", m = k.real?.status === "encerrada" ? k.real : null, cor = final ? COR.ouro : COR.neon;
+      t.painel(x, y, w, 144, { cor, corte: 18, fio: final ? 4 : 2 }).txt(final ? "FINAL" : `SEMIFINAL ${i + 1}`, x + w / 2, y + 24, 24, { a: "c", fonte: "rotulo", esp: 2.5, cor });
+      ([[k.home, m?.scoreHome, 62], [k.away, m?.scoreAway, 110]] as const).forEach(([s, gols, dy]) => {
+        if (s.team) t.icone(`escola-${s.team}`, x + 38, y + dy, 42);
+        t.txt(nomeEscola(s.team, s.label), x + (s.team ? 66 : 20), y + dy, 26, { max: w - (s.team ? 112 : 40), min: 17, cor: s.team ? COR.texto : COR.suave });
+        if (gols != null) t.txt(gols, x + w - 18, y + dy, 32, { a: "d", fonte: "titulo" });
+      });
+    });
+  }
+  return t.render();
+}
+
+/** Placar final de uma partida, com quem fez os gols e o melhor em campo. */
+export async function resultadoArt(m: EventMatch): Promise<Buffer> {
+  const gols = (id: string) => m.lines.filter((l) => l.team === id && l.stats.goals > 0).sort((a, b) => b.stats.goals - a.stats.goals);
+  const gh = gols(m.home), ga = gols(m.away), n = Math.min(4, Math.max(gh.length, ga.length, 1));
+  const melhor = [...m.lines].sort((a, b) => performanceScore(b.stats) - performanceScore(a.stats))[0];
+  const temMvp = !!melhor && performanceScore(melhor.stats) > 0;
+  const H = 440 + n * 40 + (temMvp ? 96 : 0);
+  const cor = m.winner ? corEscola(m.winner) : COR.marca;
+  const t = new Tela(LARG, H, cor).cenario("bg-estadio", { escuro: 0.3 });
+  t.svg(`<defs><linearGradient id="ph"><stop offset="0" stop-color="${corEscola(m.home)}" stop-opacity="0.55"/><stop offset="1" stop-color="${corEscola(m.home)}" stop-opacity="0"/></linearGradient><linearGradient id="pa"><stop offset="0" stop-color="${corEscola(m.away)}" stop-opacity="0"/><stop offset="1" stop-color="${corEscola(m.away)}" stop-opacity="0.55"/></linearGradient></defs><polygon points="0,0 460,0 360,${H} 0,${H}" fill="url(#ph)"/><polygon points="640,0 1000,0 1000,${H} 540,${H}" fill="url(#pa)"/>`);
+  t.txt(`${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`.toUpperCase(), LARG / 2, 50, 27, { a: "c", fonte: "rotulo", esp: 4, cor: COR.neon });
+  ([[m.home, 180], [m.away, LARG - 180]] as const).forEach(([id, x]) => {
+    brasao(t, id, x, 184, 220);
+    t.txt(nomeEscola(id).toUpperCase(), x, 322, 42, { a: "c", fonte: "titulo", tilt: 0.1, max: 300, cor: m.winner && m.winner !== id ? COR.suave : COR.texto });
+  });
+  t.txt(m.scoreHome ?? 0, LARG / 2 - 44, 190, 150, { a: "d", fonte: "titulo", tilt: 0.1 }).txt("x", LARG / 2 + 4, 206, 54, { a: "c", fonte: "titulo", cor: COR.suave }).txt(m.scoreAway ?? 0, LARG / 2 + 48, 190, 150, { fonte: "titulo", tilt: 0.1 });
+  if (m.pensHome != null) t.etiqueta(`PÊNALTIS ${m.pensHome} x ${m.pensAway}`, LARG / 2 - 130, 310, 260, { cor: COR.ouro, size: 26, h: 44 });
+  else t.txt(m.winner ? "FIM DE JOGO" : "EMPATE", LARG / 2, 310, 27, { a: "c", fonte: "rotulo", esp: 3, cor: COR.suave });
+  t.painel(MARG, 364, LARG - MARG * 2, n * 40 + 30, { corte: 18 }).icone("bola", LARG / 2, 364 + (n * 40 + 30) / 2, 44);
+  const lista = (l: typeof gh, x: number, a: "e" | "d") => (l.length ? l.slice(0, 4).forEach((p, i) => t.txt(`${p.name}${p.stats.goals > 1 ? ` ×${p.stats.goals}` : ""}`, x, 399 + i * 40, 27, { a, max: 390, min: 19 })) : t.txt("sem gols", x, 399, 26, { a, cor: COR.apagado }));
+  lista(gh, MARG + 26, "e");
+  lista(ga, LARG - MARG - 26, "d");
+  if (temMvp) t.painel(MARG, H - 108, LARG - MARG * 2, 76, { cor: COR.ouro, corte: 16, faixa: COR.ouro }).icone("despertar", MARG + 60, H - 70, 60).txt("Melhor em campo", MARG + 108, H - 70, 27, { cor: COR.ouro }).txt(`${melhor.name} · ${nomeEscola(melhor.team)}`, LARG - MARG - 24, H - 70, 30, { a: "d", max: 560, min: 20 });
+  return t.render();
+}
+
+const CAMPO: Record<string, [number, number]> = { G: [0.115, 0.5], "5": [0.305, 0.5], "4": [0.495, 0.5], "2": [0.66, 0.22], "3": [0.66, 0.78], "1": [0.84, 0.5] };
+
+/** Escalação no campo: um marcador por posição, na cor da escola. */
+export async function escalacaoArt(repo: Repo, ev: EventRow, time: string): Promise<Buffer> {
+  const e = getRegionalTeam(time)!, cor = corEscola(time), l = repo.events.lineupOf(ev.id, time);
+  const t = new Tela(LARG, 800, cor).cenario(null).cabecalho(`escola-${time}`, "Vale para a próxima partida", `Escalação · ${e.name}`);
+  const x0 = MARG, y0 = 156, w = LARG - MARG * 2, h = Math.round((w * 2) / 3) - 8;
+  t.arte("bg-campo", x0, y0, w, h, { fit: "cover" }).svg(`<rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="${COR.fio}" stroke-width="2"/>`);
+  for (const s of LINEUP_ORDER) {
+    const [fx, fy] = CAMPO[s], x = x0 + w * fx, y = y0 + h * fy - 14, v = l[s] ?? null;
+    const bot = !v || isBotRef(v), nome = !v ? "Automático" : isBotRef(v) ? (getSchoolBot(botRefId(v))?.name ?? "Bot") : (repo.getCharacter(v)?.name ?? "?");
+    t.svg(`<ellipse cx="${x}" cy="${y + 50}" rx="52" ry="13" fill="#000" opacity="0.45"/><polygon points="${hexagono(x, y, 48)}" fill="${bot ? COR.painel : cor}" stroke="${bot ? cor : "#FFFFFF"}" stroke-width="5"/>`);
+    t.txt(LINEUP_TAG[s], x, y, 34, { a: "c", fonte: "titulo", cor: COR.texto });
+    t.svg(`<path d="${chanfro(x - 84, y + 56, 168, 40, 10)}" fill="${COR.noite}" fill-opacity="0.92" stroke="${bot ? COR.fio : cor}" stroke-width="2"/>`).txt(nome, x, y + 76, 25, { a: "c", max: 152, min: 17, cor: bot ? COR.suave : COR.texto });
+  }
+  return t.render();
+}
+
+// ---------- banners de evento (pôster no alto do anúncio) ----------
+
+/** Rodapé do pôster: três informações com ícone. */
+function rodapePoster(t: Tela, y: number, itens: { icone: string; rotulo: string; valor: string }[], cor: string): void {
+  t.painel(MARG, y, LARG - MARG * 2, 104, { corte: 20, cor, op: 0.9 });
+  const w = (LARG - MARG * 2) / itens.length;
+  itens.forEach((it, i) => {
+    const x = MARG + i * w;
+    if (i) t.svg(`<path d="M${x},${y + 24} L${x},${y + 80}" stroke="${cor}" stroke-width="2" opacity="0.6"/>`);
+    t.icone(it.icone, x + 56, y + 52, 66).txt(it.rotulo.toUpperCase(), x + 98, y + 34, 22, { fonte: "rotulo", esp: 2, cor }).txt(it.valor, x + 98, y + 70, 30, { max: w - 112, min: 19 });
+  });
+}
+
+/** Arte do evento inteira no topo, sumindo no azul-noite de baixo (o título entra na transição). */
+function capa(t: Tela, nome: string): void {
+  const h = Math.round((LARG * 2) / 3);
+  t.cenario(null).arte(nome, 0, 0, LARG, h, { fit: "cover" });
+  t.svg(`<defs><linearGradient id="cp" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="0.78" stop-color="${COR.noite}" stop-opacity="0.82"/><stop offset="1" stop-color="${COR.noite}"/></linearGradient></defs><rect width="${LARG}" height="${h + 1}" fill="url(#cp)"/><rect y="${h}" width="${LARG}" height="${t.h - h}" fill="${COR.noite}"/>`);
+}
+
+/** Tarja dourada que some nas pontas. */
+const tarja = (t: Tela, texto: string, y: number) =>
+  t.svg(`<defs><linearGradient id="fa"><stop offset="0" stop-color="${COR.ouro}" stop-opacity="0"/><stop offset="0.18" stop-color="${COR.ouro}"/><stop offset="0.82" stop-color="${COR.ouro}"/><stop offset="1" stop-color="${COR.ouro}" stop-opacity="0"/></linearGradient></defs><rect x="150" y="${y - 27}" width="700" height="54" fill="url(#fa)"/>`).txt(texto.toUpperCase(), LARG / 2, y, 35, { a: "c", fonte: "titulo", cor: COR.noite, esp: 1.5, max: 520 });
+
+/** Pôster dos Jogos Regionais: a taça, a chamada, as oito escolas e as informações do torneio. */
+export async function posterRegionalArt(o: { faixa: string; quando: string }): Promise<Buffer> {
+  const t = new Tela(LARG, 920, COR.ouro);
+  capa(t, "banner-regional");
+  t.metal("Jogos Regionais", LARG / 2, 486, 136, { a: "c", tilt: 0.1, max: LARG - 100 });
+  tarja(t, o.faixa, 582);
+  const w = (LARG - MARG * 2) / REGIONAL_TEAMS.length;
+  REGIONAL_TEAMS.forEach((e, i) => brasao(t, e.id, MARG + w * (i + 0.5), 692, 112));
+  rodapePoster(t, 780, [{ icone: "calendario-evento", rotulo: "Início", valor: o.quando }, { icone: "trofeu-regional", rotulo: "Formato", valor: "Grupos e mata-mata" }, { icone: "apito", rotulo: "Partidas", valor: "5 na linha + goleiro" }], COR.ouro);
+  return t.render();
+}
+
+/** Convite para a etapa Blue Lock: a entrada da instalação. */
+export async function posterBlueLockArt(inscritos: number): Promise<Buffer> {
+  const t = new Tela(LARG, 780, COR.neon);
+  capa(t, "banner-bluelock");
+  t.txt("ETAPA 2 · O CONVITE CHEGOU", LARG / 2, 440, 27, { a: "c", fonte: "rotulo", esp: 7, cor: COR.neon });
+  t.metal("Blue Lock", LARG / 2, 540, 170, { a: "c", tilt: 0.12, max: LARG - 100, tom: "gelo" });
+  rodapePoster(t, 642, [{ icone: "area-trancada", rotulo: "Regra", valor: "Só um vence" }, { icone: "trofeu-bluelock", rotulo: "Quem entra", valor: "Todo mundo" }, { icone: "check-in", rotulo: "Pré-inscritos", valor: String(inscritos) }], COR.neon);
+  return t.render();
+}
+
+/** A grande final: escola contra escola. */
+export async function posterFinalArt(home: string, away: string, at: number): Promise<Buffer> {
+  const t = new Tela(LARG, 800, COR.ouro);
+  capa(t, "banner-final");
+  t.metal("A grande final", LARG / 2, 470, 124, { a: "c", tilt: 0.1, tom: "ouro", max: LARG - 120 });
+  ([[home, 0], [away, 1]] as const).forEach(([id, i]) => {
+    const x = i ? LARG - 120 : 120;
+    t.svg(`<defs><radialGradient id="pf${i}"><stop offset="0" stop-color="${corEscola(id)}" stop-opacity="0.7"/><stop offset="1" stop-color="${corEscola(id)}" stop-opacity="0"/></radialGradient></defs><circle cx="${x}" cy="664" r="150" fill="url(#pf${i})"/>`);
+    brasao(t, id, x, 664, 190);
+    t.txt(nomeEscola(id).toUpperCase(), i ? x - 112 : x + 112, 664, 58, { a: i ? "d" : "e", fonte: "titulo", tilt: 0.1, max: 220, min: 30 });
+  });
+  t.metal("x", LARG / 2, 648, 96, { a: "c" }).etiqueta(hourLabel(at), LARG / 2 - 72, 728, 144, { cor: COR.ouro, cheia: true, size: 30, h: 48 });
+  return t.render();
 }

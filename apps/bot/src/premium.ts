@@ -36,7 +36,9 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { publicBase } from "./guides";
-import { BAD, ButtonStyle, OK, btn, card, e, edit, emo, emojiUrl, notice, num, row, section, select, sep, text, view, type Part } from "./ui";
+import { faixaArt, faixaFixa, lojaArt, pacotesArt } from "./art/telas";
+import { RAR } from "./art/kit";
+import { ButtonStyle, OK, btn, comArte, e, emo, emojiUrl, mostrar, notice, num, row, section, select, sep, text, type Cena, type Part } from "./ui";
 
 /** Roxo da moeda de apoio (o mesmo do portal). */
 export const PREMIUM_COLOR = 0x8b5cf6;
@@ -59,27 +61,40 @@ const RARITY_NAME: Record<string, string> = { comum: "Comum", rara: "Rara", epic
 
 // ---------- telas ----------
 
-export function home(repo: Repo, uid: string, msg = ""): Part[] {
+const ICONE_VISUAL: Record<CosmeticKind, string> = { aura: "fluxo", moldura: "ficha-aparencia", trilha: "acao-corrida", entrada: "portal", comemoracao: "trofeu-copa" };
+
+export const homeScene = (repo: Repo, uid: string, msg = ""): Promise<Cena> => comArte("loja", `Loja Premium: saldo de ${num(repo.premium.view(uid, 0).balance)} Ego Shards`, () => lojaArt(repo, uid), (art) => home(repo, uid, msg, art));
+export const sourcesScene = (repo: Repo, uid: string): Promise<Cena> => comArte("pacotes", "Pacotes de Ego Shards", () => pacotesArt(repo, uid), (art) => sources(repo, uid, art));
+export const faqScene = (uid: string): Promise<Cena> => comArte("perguntas", "Perguntas frequentes da loja", () => faixaFixa("loja:faq", { icone: "guia", rotulo: "Loja Premium", titulo: "Perguntas frequentes", cor: "#8B5CF6", cenario: "bg-loja" }), (art) => faq(uid, art));
+export function detailScene(repo: Repo, uid: string, id: string, msg = ""): Promise<Cena> {
+  const x = repo.premium.view(uid, 0).collection.find((c) => c.def.id === id);
+  if (!x) return homeScene(repo, uid, "Esse visual não está na sua coleção.");
+  const k = kindOf(x.def.kind);
+  return comArte("visual", `${k.label}: ${x.def.name}`, () => faixaArt({ icone: ICONE_VISUAL[x.def.kind], rotulo: `${k.label} · ${RARITY_NAME[x.def.rarity]}${x.equipped ? " · equipado" : ""}`, titulo: x.def.name, resumo: x.def.desc, cor: RAR[x.def.rarity], cenario: "bg-loja" }), (art) => detail(repo, uid, id, msg, art));
+}
+
+export function home(repo: Repo, uid: string, msg = "", art?: Part): Part[] {
   const v = repo.premium.view(uid, 5);
   const pass = repo.pass.view(uid);
   const wk = repo.weekly.view(uid);
-  const parts: Part[] = [
+  const parts: Part[] = art ? [art] : [
     section(
       `## ${shard()} Loja Premium\nSaldo: **${num(v.balance)} Ego Shards**\n-# Moeda de apoio da sua conta: a mesma do portal, não expira e não se transfere. Nada aqui muda atributos em campo.`,
       emojiUrl("moeda-premium"),
     ),
   ];
   if (msg) parts.push(text(msg));
-  parts.push(sep());
+  if (!art) parts.push(sep());
   // Passe Premium
   const passLine = !pass.season
     ? "Nenhuma temporada ativa agora."
     : pass.premium
       ? `**${pass.season.name}** · 💜 Premium ativo · nível ${pass.level}/50`
       : `**${pass.season.name}** · Premium por ${shard()} **${num(pass.season.premiumPrice)}** · você está no nível ${pass.level}/50`;
-  parts.push(text(`### ${e("passe-temporada")} Passe de Batalha\n${passLine}`));
+  if (!art) parts.push(text(`### ${e("passe-temporada")} Passe de Batalha\n${passLine}`));
   // loja semanal (a mesma seleção do portal)
-  if (wk.visible) {
+  if (wk.visible && art) parts.push(text(`${wk.offers.length ? "" : `${wk.emptyReason === "tudo" ? "Você já tem todos os visuais disponíveis." : "Nenhum visual publicado ainda."}\n`}-# Vitrine só sua${wk.enabled ? "" : " · desligada (só o dev vê)"} · novo giro ${wk.rotation ? `<t:${Math.floor(wk.rotation.endsAt / 1000)}:R>` : ""} · nada aqui muda atributos em campo`));
+  else if (wk.visible) {
     const lines = wk.offers.length
       ? wk.offers.map((o) => (o.purchased ? `▸ **${o.def.name}** · ${o.kindLabel} — ✅ comprado` : `▸ Carta **${RARITY_NAME[o.def.rarity]}** (virada) — ${o.discountPct ? `~~${num(o.basePrice)}~~ ` : ""}${shard()} ${num(o.price)}`)).join("\n")
       : wk.emptyReason === "tudo"
@@ -100,19 +115,19 @@ export function home(repo: Repo, uid: string, msg = ""): Part[] {
   return parts;
 }
 
-export function detail(repo: Repo, uid: string, id: string, msg = ""): Part[] {
+export function detail(repo: Repo, uid: string, id: string, msg = "", art?: Part): Part[] {
   const v = repo.premium.view(uid, 0);
   const x = v.collection.find((c) => c.def.id === id);
   if (!x) return home(repo, uid, "Esse visual não está na sua coleção.");
   const k = kindOf(x.def.kind);
-  const parts: Part[] = [text(`-# Sua coleção · ${k.label}\n## ${x.def.name}\n${x.def.desc}\n**Onde aparece:** ${k.dest}\n**Situação:** ${x.equipped ? "✅ equipado" : "na coleção"}`)];
+  const parts: Part[] = art ? [art, text(`**Onde aparece:** ${k.dest}`)] : [text(`-# Sua coleção · ${k.label}\n## ${x.def.name}\n${x.def.desc}\n**Onde aparece:** ${k.dest}\n**Situação:** ${x.equipped ? "✅ equipado" : "na coleção"}`)];
   if (msg) parts.push(text(msg));
   parts.push(sep());
   parts.push(row(x.equipped ? btn(pid(uid, "tirar", x.def.kind, id), "Tirar") : btn(pid(uid, "equipar", id), "Equipar", { style: ButtonStyle.Primary }), btn(pid(uid, "ver"), "Voltar")));
   return parts;
 }
 
-export function sources(repo: Repo, uid: string): Part[] {
+export function sources(repo: Repo, uid: string, art?: Part): Part[] {
   const v = repo.premium.view(uid, 0);
   const active = v.sources.filter((s) => s.active).map((s) => {
     const d = SHARD_SOURCES.find((x) => x.id === s.id)!;
@@ -132,6 +147,14 @@ export function sources(repo: Repo, uid: string): Part[] {
     ? `-# Pagamento por ${v.payments.methods.map((m) => PAYMENT_METHOD_LABEL[m]).join(" ou ")} (Mercado Pago) no portal. O saldo entra só depois da confirmação.`
     : "-# A venda de Ego Shards ainda não abriu. Quando abrir: PIX ou cartão (Mercado Pago) no portal, com crédito só depois da confirmação do pagamento.";
   const orders = v.orders.length ? `\n### Seus pedidos\n${v.orders.slice(0, 5).map((o) => `▸ ${o.packName} · ${brl(o.amountCents)} — **${ORDER_STATUS_LABEL[o.status]}**`).join("\n")}` : "";
+  if (art)
+    return [
+      art,
+      text(`${pay}${orders}`),
+      sep(),
+      text(`### Como conseguir Ego Shards\n${active.join("\n")}${later.length ? `\n-# Em definição: ${later.join(", ")}.` : ""}`),
+      row(btn(pid(uid, "ver"), "Voltar à loja", { icon: "loja" })),
+    ];
   return [
     text(`-# Loja Premium\n## Como conseguir Ego Shards\n${active.join("\n")}${later.length ? `\n-# Em definição: ${later.join(", ")}.` : ""}`),
     sep(),
@@ -140,8 +163,8 @@ export function sources(repo: Repo, uid: string): Part[] {
   ];
 }
 
-export function faq(uid: string): Part[] {
-  return [text(`-# Loja Premium\n## Perguntas frequentes\n${SHARD_FAQ.map((f) => `**${f.q}**\n${f.a}`).join("\n\n")}`), row(btn(pid(uid, "ver"), "Voltar ao catálogo"))];
+export function faq(uid: string, art?: Part): Part[] {
+  return [...(art ? [art] : []), text(`${art ? "" : "-# Loja Premium\n## Perguntas frequentes\n"}${SHARD_FAQ.map((f) => `**${f.q}**\n${f.a}`).join("\n\n")}`), row(btn(pid(uid, "ver"), "Voltar ao catálogo"))];
 }
 
 // ---------- comando e botões ----------
@@ -151,41 +174,40 @@ export const PREMIUM_COMMAND = { name: "loja-premium", description: "Ego Shards:
 export function setupPremium(repo: Repo) {
   return {
     onCommand(i: ChatInputCommandInteraction) {
-      return i.reply(view(card(PREMIUM_COLOR, home(repo, i.user.id)), { ephemeral: true }));
+      return mostrar(i, PREMIUM_COLOR, () => homeScene(repo, i.user.id));
     },
 
     async onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       const [, owner, action, ...args] = i.customId.split("|");
       if (owner !== i.user.id) return i.reply(notice("Esse painel é de outra pessoa. Use **/loja-premium** você mesmo."));
       const uid = owner;
-      let parts: Part[];
-      let color = PREMIUM_COLOR;
+      let cena: () => Promise<Cena>;
       switch (action) {
         case "item": {
           const id = i.isStringSelectMenu() ? i.values[0] : args[0];
-          parts = detail(repo, uid, id);
+          cena = () => detailScene(repo, uid, id);
           break;
         }
         case "equipar": {
           const r = repo.premium.equip(uid, args[0]);
-          parts = detail(repo, uid, args[0], r.ok ? "Visual equipado." : `**Não deu:** ${r.error}`);
+          cena = () => detailScene(repo, uid, args[0], r.ok ? "Visual equipado." : `**Não deu:** ${r.error}`);
           break;
         }
         case "tirar": {
           const r = repo.premium.unequip(uid, args[0] as CosmeticKind);
-          parts = detail(repo, uid, args[1], r.ok ? "Visual tirado." : `**Não deu:** ${r.error}`);
+          cena = () => detailScene(repo, uid, args[1], r.ok ? "Visual tirado." : `**Não deu:** ${r.error}`);
           break;
         }
         case "fontes":
-          parts = sources(repo, uid);
+          cena = () => sourcesScene(repo, uid);
           break;
         case "faq":
-          parts = faq(uid);
+          cena = () => faqScene(uid);
           break;
         default:
-          parts = home(repo, uid);
+          cena = () => homeScene(repo, uid);
       }
-      return i.update(edit(card(color, parts)));
+      return mostrar(i, PREMIUM_COLOR, cena, { noLugar: true });
     },
   };
 }
