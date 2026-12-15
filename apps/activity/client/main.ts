@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, STAMINA_TIER_LABEL, type ModeId } from "@ego/content";
+import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
 import {
   DRIBBLE_INFO,
   actionOptions,
@@ -27,7 +27,7 @@ import {
 import { playCutin } from "./cutin";
 import { playRoll } from "./dice";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
-import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo } from "./lobby";
+import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
 
@@ -36,10 +36,12 @@ declare const __DISCORD_CLIENT_ID__: string;
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
 const stage = new Stage($("stage"));
-stage.setMode(getMode("5v5"));
+stage.setMode(getMode("5v5"), "bluelock");
+// saguão: o campo escolhido aparece ao fundo
+onCampo((modo, campo) => { if (!s) stage.setMode(getMode(modo), campo); });
 const qs = new URLSearchParams(location.search);
 
-type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL };
+type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL; campo?: Area };
 type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number };
 type EvView = { label: string; home: TeamInfo; away: TeamInfo; pens: { A: number; B: number } | null };
 type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null };
@@ -487,6 +489,15 @@ function renderHud(msg: StateMsg) {
   $("tb").innerHTML = evView ? `${evView.away.tag}<span class="dot" style="background:${evView.away.color}"></span>` : `VERMELHO<span class="dot" style="background:var(--b)"></span>`;
   clockBase = evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`;
   drawClock();
+  stage.setPlacar({
+    a: evView?.home.name ?? "Azul",
+    b: evView?.away.name ?? "Vermelho",
+    corA: evView?.home.color ?? TEAM_COLOR.A,
+    corB: evView?.away.color ?? TEAM_COLOR.B,
+    golsA: st.score.A,
+    golsB: st.score.B,
+    tempo: st.finished ? "Fim de jogo" : `${st.half}º tempo`,
+  });
   $("afk").classList.toggle("show", !!msg.afk && !st.finished);
   const actor = getPlayer(st, st.actor);
   const mine = actor.id === you;
@@ -525,7 +536,7 @@ function renderHud(msg: StateMsg) {
       const side = (t: "A" | "B") => (ev ? (t === "A" ? ev.home.name : ev.away.name) : t === "A" ? "Azul" : "Vermelho");
       $("endText").innerHTML = `${wonEv ? icon("trofeu-regional", "ico big") : ""}${winner === "draw" ? "Empate" : wonEv ? "Vitória!" : `${side(winner as "A")} venceu`} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
       const cfg = msg.cfg;
-      $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
+      $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.campo ? `${CAMPO_INFO[cfg.campo].nome} · ` : ""}${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
       ($("endAgain") as HTMLButtonElement).style.display = ev ? "none" : "";
       $("endLobby").textContent = ev ? "Voltar ao saguão" : "Saguão";
       $("endStats").innerHTML = p
@@ -638,7 +649,7 @@ async function applyState(msg: StateMsg) {
   deadline = msg.deadline;
   if (msg.cfg) lastCfg = msg.cfg;
   if (you || msg.ev) hideLobby();
-  stage.setMode(getMode(s.setup.mode));
+  stage.setMode(getMode(s.setup.mode), msg.cfg?.campo);
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
   if (kickoff) stage.playEntrances();
@@ -745,8 +756,8 @@ async function demo(kind: string) {
 
 function connect(join: Record<string, unknown>) {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil] já começa a partida
-  const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal" } : undefined;
+  // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil][&campo=copa] já começa a partida
+  const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal", campo: qs.get("campo") ?? undefined } : undefined;
   ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", start, ...join })));
   ws.addEventListener("message", (ev) => {
     const msg = JSON.parse(ev.data);

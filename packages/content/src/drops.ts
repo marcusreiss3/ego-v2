@@ -42,6 +42,17 @@ export const DRILL_LEVEL_AREA: Record<1 | 2 | 3, Area> = { 1: 'regional', 2: 'bl
 /** Maior raridade de drop por área (Regional: comum/rara; Blue Lock: épica; Liga Neo em diante: lendária). */
 export const AREA_MAX_RARITY: Record<Area, ItemRarity> = { regional: 'rara', bluelock: 'epica', liganeo: 'lendaria', copa: 'lendaria' };
 
+/**
+ * Campo (arena da Activity) de cada campeonato. Só aparência: as regras e o tamanho do campo vêm do modo.
+ * `lema` corre nas placas de LED.
+ */
+export const CAMPO_INFO: Record<Area, { nome: string; desc: string; lema: string }> = {
+  regional: { nome: 'Liga Nacional', desc: 'Estádio aberto no fim da tarde', lema: 'Toda lenda começa aqui' },
+  bluelock: { nome: 'Blue Lock', desc: 'Instalação fechada, sem torcida', lema: 'Só um sai como o melhor' },
+  liganeo: { nome: 'Liga Neo', desc: 'A instalação evoluída, em neon', lema: 'O mundo está assistindo' },
+  copa: { nome: 'Copa do Mundo', desc: 'Três anéis lotados à noite', lema: 'O mundo inteiro parou' },
+};
+
 export const areaReached = (reached: Area, need: Area) => AREAS.indexOf(reached) >= AREAS.indexOf(need);
 
 // ---------- drops ----------

@@ -24,6 +24,8 @@ import {
   isBotRef,
   schoolBots,
   schoolBotPortrait,
+  AREAS,
+  type Area,
   areaReached,
   friendlyReward,
   getLineage,
@@ -151,7 +153,8 @@ type EventRoom = {
 /** Tipo de partida: treino contra bots (com dificuldade e drops) ou entre jogadores (humanos alternando times). */
 type MatchKind = "bots" | "jogadores";
 /** `official`: partida oficial de evento (só o servidor marca; o cliente nunca escolhe). Não conta para missões de Campo. */
-type MatchCfg = { mode: ModeId; kind: MatchKind; difficulty: BotDifficulty; official?: boolean };
+/** `campo`: arena do campeonato (só aparência). */
+type MatchCfg = { mode: ModeId; kind: MatchKind; difficulty: BotDifficulty; campo: Area; official?: boolean };
 
 /** Recompensas de fim de partida de cada usuário (mostradas na tela final). O XP é de maestria da linhagem. */
 type Progress = {
@@ -639,13 +642,15 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
   const kind: MatchKind = raw?.kind === "jogadores" ? "jogadores" : "bots";
   const difficulty: BotDifficulty = DIFFICULTIES.includes(raw?.difficulty) ? raw.difficulty : fallback.difficulty;
   if (kind === "bots" && !unlocked(c).difficulties[difficulty]) return "Dificuldade ainda trancada";
-  return { mode, kind, difficulty };
+  // o campo é só visual: qualquer um pode escolher qualquer arena
+  const campo: Area = AREAS.includes(raw?.campo) ? raw.campo : fallback.campo;
+  return { mode, kind, difficulty, campo };
 }
 
 // ---------- partida oficial de evento ----------
 
 function newRoom(id: string): Room {
-  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set() };
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set() };
 }
 
 /** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
@@ -658,7 +663,7 @@ function eventRoomFor(matchId: number): Room | string {
   if (m.status === "jogando") return "Essa partida está sendo simulada agora.";
   if (Date.now() < m.scheduledAt - EVENT_RULES.roomOpensMs) return "A sala abre 10 minutos antes do apito.";
   const room = newRoom(`ev:${m.id}`);
-  room.cfg = { mode: EVENT_RULES.mode, kind: "jogadores", difficulty: "normal", official: true };
+  room.cfg = { mode: EVENT_RULES.mode, kind: "jogadores", difficulty: "normal", campo: "regional", official: true };
   room.event = {
     matchId: m.id,
     eventId: m.eventId,
@@ -938,6 +943,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         room = rooms.get(home) ?? null;
         if (!room) {
           room = newRoom(home);
+          // sala nova começa no campo da área de quem abriu
+          room.cfg.campo = char.area;
           rooms.set(room.id, room);
         }
         room.sockets.set(ws, conn);

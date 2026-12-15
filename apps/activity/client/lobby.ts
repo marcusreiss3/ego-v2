@@ -3,6 +3,8 @@
 
 import {
   AREA_LABEL,
+  AREAS,
+  CAMPO_INFO,
   DIFFICULTIES,
   DIFFICULTY_AREA,
   DIFFICULTY_LABEL,
@@ -18,6 +20,7 @@ import {
   itemName,
   itemStats,
   statLabel,
+  type Area,
   type BotDifficulty,
   type Drop,
   type DrillId,
@@ -55,7 +58,7 @@ export interface Profile {
 export interface LobbyMsg {
   type: "lobby";
   phase: "lobby" | "match";
-  cfg: { mode: ModeId; kind: "bots" | "jogadores"; difficulty: BotDifficulty };
+  cfg: { mode: ModeId; kind: "bots" | "jogadores"; difficulty: BotDifficulty; campo?: Area };
   profile: Profile;
   players: string[];
   inMatch: boolean;
@@ -200,7 +203,11 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const num = (n: number) => n.toLocaleString("pt-BR");
 
 // escolha do saguão (fica entre mensagens)
-const pick = { mode: "5v5" as ModeId, kind: "bots" as "bots" | "jogadores", difficulty: "normal" as BotDifficulty, drillLevel: 1 as 1 | 2 | 3, init: false };
+const pick = { mode: "5v5" as ModeId, kind: "bots" as "bots" | "jogadores", difficulty: "normal" as BotDifficulty, campo: "regional" as Area, drillLevel: 1 as 1 | 2 | 3, init: false };
+
+/** Avisa quando o modo ou o campo escolhido muda (o palco mostra a arena atrás do saguão). */
+let avisaCampo: (modo: ModeId, campo: Area) => void = () => {};
+export const onCampo = (f: typeof avisaCampo) => { avisaCampo = f; };
 let lastLobby: LobbyMsg | null = null;
 
 export function itemTitle(it: Item): string {
@@ -243,7 +250,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   const focused = document.activeElement;
   if (focused instanceof HTMLSelectElement && $("lobby").contains(focused)) return;
   if (!pick.init) {
-    Object.assign(pick, { mode: msg.cfg.mode, kind: msg.cfg.kind, difficulty: msg.cfg.difficulty, init: true });
+    Object.assign(pick, { mode: msg.cfg.mode, kind: msg.cfg.kind, difficulty: msg.cfg.difficulty, campo: msg.cfg.campo ?? msg.profile.area, init: true });
     if (!msg.profile.unlocked.difficulties[pick.difficulty]) pick.difficulty = "normal";
   }
   const p = msg.profile;
@@ -251,6 +258,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   const busy = msg.phase === "match";
   const modeBtn = (m: ModeId) => `<button class="seg${pick.mode === m ? " on" : ""}" data-mode="${m}" ${m === "6v6" ? `title="5 na linha + goleiro · campo oficial dos eventos (17×13)"` : ""}>${m === "6v6" ? "5+G" : m}</button>`;
   const kindBtn = (k: "bots" | "jogadores", label: string) => `<button class="seg${pick.kind === k ? " on" : ""}" data-kind="${k}">${label}</button>`;
+  const campoBtn = (a: Area) => `<button class="campo c-${a}${pick.campo === a ? " on" : ""}" data-campo="${a}" title="${CAMPO_INFO[a].desc}" style="background-image:linear-gradient(180deg,rgba(6,9,20,.05) 35%,rgba(6,9,20,.92)),url(/arenas/mini-${a}.webp)"><img src="/arenas/emblema-${a}.webp" alt=""><b>${CAMPO_INFO[a].nome}</b><small>${CAMPO_INFO[a].desc}</small></button>`;
   const diffBtn = (d: BotDifficulty) => {
     const open = p.unlocked.difficulties[d];
     const r = DIFFICULTY_REWARDS[d];
@@ -268,6 +276,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
       ${msg.event ? eventHtml(msg.event) : ""}
       <div class="sec">
         <h3>${icon("apito")}Partida</h3>
+        <div class="campos">${AREAS.map(campoBtn).join("")}</div>
         <div class="segs">${kindBtn("bots", "Contra bots")}${kindBtn("jogadores", "Entre jogadores")}</div>
         <div class="segs">${modeBtn("3v3")}${modeBtn("4v4")}${modeBtn("5v5")}${modeBtn("6v6")}</div>
         ${pick.kind === "bots" ? `<div class="diffs">${DIFFICULTIES.map(diffBtn).join("")}</div>` : `<div class="note">Humanos alternam entre Azul e Vermelho · sem equipamento, só moedas e XP</div>`}
@@ -289,11 +298,13 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   document.body.classList.toggle("in-lobby", root.classList.contains("show"));
 
   root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => (b.onclick = () => { pick.mode = b.dataset.mode as ModeId; renderLobby(msg, send); }));
+  root.querySelectorAll<HTMLButtonElement>("[data-campo]").forEach((b) => (b.onclick = () => { pick.campo = b.dataset.campo as Area; renderLobby(msg, send); }));
+  avisaCampo(pick.mode, pick.campo);
   root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => (b.onclick = () => { pick.kind = b.dataset.kind as "bots"; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((b) => (b.onclick = () => { pick.difficulty = b.dataset.diff as BotDifficulty; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-lvl]").forEach((b) => (b.onclick = () => { pick.drillLevel = Number(b.dataset.lvl) as 1; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-drill]").forEach((b) => (b.onclick = () => send({ type: "drill_start", drill: b.dataset.drill, level: pick.drillLevel })));
-  $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty } });
+  $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
   root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));
 }
@@ -303,7 +314,7 @@ export function hideLobby() {
   document.body.classList.remove("in-lobby");
 }
 
-export const currentPick = () => ({ mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty });
+export const currentPick = () => ({ mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo });
 
 // ---------- treino focado ----------
 

@@ -19,6 +19,7 @@
         --bad: #ff7a85;
         --flow: #22d3ee;
       }
+      @font-face { font-family: Anton; src: url(/fonts/Anton-Regular.ttf); font-display: swap; }
       * { box-sizing: border-box; }
       html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: system-ui, sans-serif; }
       #stage { position: fixed; inset: 0; }
@@ -33,7 +34,8 @@
       #score .team { display: flex; align-items: center; gap: 8px; font-size: 13px; letter-spacing: 1px; color: var(--muted); }
       #score .dot { width: 10px; height: 10px; border-radius: 50%; }
       #score .num { min-width: 22px; text-align: center; }
-      #clock { font-size: 11px; color: var(--muted); font-weight: 600; }
+      #clock { font-size: 11px; color: var(--text); font-weight: 600; padding: 2px 10px; border-radius: 99px; background: rgba(8, 11, 22, 0.72); }
+      #clock:empty { display: none; }
       #turn { padding: 6px 14px; font-size: 14px; display: grid; gap: 5px; justify-items: center; min-width: 220px; }
       #turn.mine { border-color: var(--you); }
       #timer { height: 4px; width: 100%; border-radius: 2px; background: var(--line); overflow: hidden; }
@@ -216,6 +218,14 @@
       }
       .seg.on, .diff.on { background: var(--you); color: #111; border-color: var(--you); }
       .seg:disabled, .diff:disabled, .drill-card:disabled { opacity: .45; cursor: not-allowed; }
+      .campos { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 8px; }
+      .campo { position: relative; min-height: 104px; padding: 8px 10px; border: 2px solid var(--line); border-radius: 12px; background-color: #101729; background-size: cover; background-position: center; color: var(--text); cursor: pointer; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; text-align: left; overflow: hidden; transition: border-color .15s, transform .15s; }
+      .campo:hover { transform: translateY(-2px); }
+      .campo.on { border-color: var(--you); box-shadow: 0 0 0 1px var(--you), 0 6px 20px rgba(245,197,66,.22); }
+      .campo:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+      .campo img { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; }
+      .campo b { font-size: 14px; text-shadow: 0 1px 4px #000; }
+      .campo small { font-size: 11px; color: #c9d0e4; text-shadow: 0 1px 3px #000; }
       .diffs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
       .diff { flex-direction: column; gap: 2px; }
       .diff small { font-weight: 600; font-size: 11px; color: var(--muted); display: inline-flex; align-items: center; gap: 3px; }
@@ -266,7 +276,8 @@
         #banner { font-size: 17px; white-space: normal; text-align: center; max-width: calc(100% - 32px); }
         #banner.goal { font-size: 32px; }
         #dice { min-width: 0; width: calc(100% - 32px); }
-        .diffs { grid-template-columns: repeat(2, 1fr); }
+        .diffs, .campos { grid-template-columns: repeat(2, 1fr); }
+        .campo { min-height: 84px; }
         .overlay { place-items: start center; }
         .card { width: 88px; height: 124px; }
         .btn-ico { width: 20px; height: 20px; }

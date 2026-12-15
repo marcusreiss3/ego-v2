@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { FLOW_EFFECT_COLORS, STAMINA, auraColors, getCosmetic, type ModeConfig } from "@ego/content";
+import { FLOW_EFFECT_COLORS, STAMINA, auraColors, getCosmetic, type Area, type ModeConfig } from "@ego/content";
 import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
+import { Arena, type Placar } from "./arena";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
 
@@ -8,7 +9,6 @@ const S = 2; // tamanho de uma casa em unidades do mundo
 
 // dimensões do campo atual (mudam com o modo)
 let W = 15, H = 11;
-let GOAL_ROWS = [4, 5, 6];
 
 export const TEAM_COLOR: Record<Team, string> = { A: "#3b6cff", B: "#ff4d5e" };
 const KEEPER_COLOR: Record<Team, string> = { A: "#f5c542", B: "#35d07f" };
@@ -46,64 +46,6 @@ function canvasTex(w: number, h: number, draw: (ctx: CanvasRenderingContext2D) =
   return t;
 }
 
-function fieldTexture(m: ModeConfig): THREE.CanvasTexture {
-  const P = 100; // px por casa
-  const M = 60; // margem fora das linhas
-  const Wp = m.width * P + M * 2;
-  const Hp = m.height * P + M * 2;
-  return canvasTex(Wp, Hp, (ctx) => {
-    for (let i = 0; i < m.width + 2; i++) {
-      ctx.fillStyle = i % 2 ? "#2f8a3e" : "#348f43";
-      ctx.fillRect(M + (i - 1) * P, 0, P, Hp);
-    }
-    for (let i = 0; i < 14000; i++) {
-      ctx.fillStyle = `rgba(${Math.random() < 0.5 ? "0,0,0" : "255,255,255"},${Math.random() * 0.05})`;
-      ctx.fillRect(Math.random() * Wp, Math.random() * Hp, 2, 2);
-    }
-    ctx.strokeStyle = "rgba(255,255,255,0.10)";
-    ctx.lineWidth = 2;
-    for (let x = 1; x < m.width; x++) {
-      ctx.beginPath(); ctx.moveTo(M + x * P, M); ctx.lineTo(M + x * P, M + m.height * P); ctx.stroke();
-    }
-    for (let y = 1; y < m.height; y++) {
-      ctx.beginPath(); ctx.moveTo(M, M + y * P); ctx.lineTo(M + m.width * P, M + y * P); ctx.stroke();
-    }
-    // faixas de ponta (onde dá para cruzar), bem discretas
-    ctx.fillStyle = "rgba(255,255,255,0.035)";
-    ctx.fillRect(M, M, m.width * P, m.wingLanes * P);
-    ctx.fillRect(M, M + (m.height - m.wingLanes) * P, m.width * P, m.wingLanes * P);
-    ctx.strokeStyle = "rgba(255,255,255,0.92)";
-    ctx.lineWidth = 6;
-    ctx.strokeRect(M, M, m.width * P, m.height * P);
-    const cx = M + (m.width * P) / 2, cy = M + (m.height * P) / 2;
-    ctx.beginPath(); ctx.moveTo(cx, M); ctx.lineTo(cx, M + m.height * P); ctx.stroke();
-    ctx.beginPath(); ctx.arc(cx, cy, P * 1.5, 0, Math.PI * 2); ctx.stroke();
-    ctx.fillStyle = "white";
-    ctx.beginPath(); ctx.arc(cx, cy, 8, 0, Math.PI * 2); ctx.fill();
-    const ay = M + m.areaRows[0] * P, ah = (m.areaRows[1] - m.areaRows[0] + 1) * P;
-    ctx.strokeRect(M, ay, m.areaDepth * P, ah);
-    ctx.strokeRect(M + (m.width - m.areaDepth) * P, ay, m.areaDepth * P, ah);
-    ctx.beginPath(); ctx.arc(M + m.areaDepth * P, cy, P * 0.9, -Math.PI / 2, Math.PI / 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(M + (m.width - m.areaDepth) * P, cy, P * 0.9, Math.PI / 2, (3 * Math.PI) / 2); ctx.stroke();
-    for (const [x, y, a] of [[M, M, 0], [M + m.width * P, M, Math.PI / 2], [M + m.width * P, M + m.height * P, Math.PI], [M, M + m.height * P, -Math.PI / 2]] as const) {
-      ctx.beginPath(); ctx.arc(x, y, P * 0.3, a, a + Math.PI / 2); ctx.stroke();
-    }
-  });
-}
-
-function netTexture(): THREE.CanvasTexture {
-  const t = canvasTex(128, 128, (ctx) => {
-    ctx.strokeStyle = "rgba(255,255,255,0.85)";
-    ctx.lineWidth = 3;
-    for (let i = 0; i <= 128; i += 16) {
-      ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke();
-    }
-  });
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
-
 function ballTexture(): THREE.CanvasTexture {
   return canvasTex(256, 128, (ctx) => {
     ctx.fillStyle = "#f4f4f4";
@@ -119,21 +61,6 @@ function ballTexture(): THREE.CanvasTexture {
       ctx.fill();
     }
   });
-}
-
-function crowdTexture(): THREE.CanvasTexture {
-  const t = canvasTex(512, 128, (ctx) => {
-    ctx.fillStyle = "#1a1d2a";
-    ctx.fillRect(0, 0, 512, 128);
-    const cols = ["#3b6cff", "#ff4d5e", "#e8eaf0", "#f5c542", "#2b2f3d", "#5a6078"];
-    for (let i = 0; i < 2200; i++) {
-      ctx.fillStyle = cols[Math.floor(Math.random() * cols.length)];
-      ctx.globalAlpha = 0.35 + Math.random() * 0.5;
-      ctx.fillRect(Math.random() * 512, Math.random() * 128, 3, 4);
-    }
-  });
-  t.wrapS = THREE.RepeatWrapping;
-  return t;
 }
 
 export function textSprite(text: string, opts: { color?: string; bg?: string; size?: number } = {}): THREE.Sprite {
@@ -546,7 +473,9 @@ export class Stage {
   ballHolder: string | null = null;
   ballFlying = false;
   field: THREE.Mesh | null = null;
-  arena = new THREE.Group();
+  arena: Arena | null = null;
+  private hemi = new THREE.HemisphereLight();
+  private sun = new THREE.DirectionalLight();
   markers = new THREE.Group();
   activeRing: THREE.Mesh;
   activeArrow: THREE.Mesh;
@@ -576,11 +505,8 @@ export class Stage {
     host.appendChild(this.renderer.domElement);
 
     const sc = this.scene;
-    sc.background = new THREE.Color("#0b1020");
-    sc.fog = new THREE.Fog("#0b1020", 45, 120);
-    sc.add(new THREE.HemisphereLight("#cfe0ff", "#1d3b22", 0.9));
-    const sun = new THREE.DirectionalLight("#fff4e0", 2.2);
-    sun.position.set(-14, 30, 12);
+    // cor, força e posição das luzes vêm da arena (Arena.ilumina)
+    const sun = this.sun;
     sun.castShadow = true;
     const shadowRes = Stage.touch ? 1024 : 2048;
     sun.shadow.mapSize.set(shadowRes, shadowRes);
@@ -588,7 +514,7 @@ export class Stage {
     sh.left = -26; sh.right = 26; sh.top = 18; sh.bottom = -18; sh.near = 1; sh.far = 80;
     sun.shadow.bias = -0.0005;
     sun.shadow.normalBias = 0.04;
-    sc.add(sun, this.arena);
+    sc.add(this.hemi, sun);
 
     this.ball = new THREE.Mesh(new THREE.SphereGeometry(0.22, 28, 18), new THREE.MeshStandardMaterial({ map: ballTexture(), roughness: 0.4 }));
     this.ball.castShadow = true;
@@ -607,107 +533,26 @@ export class Stage {
     this.renderer.setAnimationLoop((t) => this.frame(t));
   }
 
-  /** Monta o campo do modo (só reconstrói se mudou). */
-  setMode(m: ModeConfig) {
-    if (this.modeId === m.id) return;
-    this.modeId = m.id;
+  /** Monta a arena do campeonato no tamanho do modo (só reconstrói se mudou). */
+  setMode(m: ModeConfig, campo: Area = "regional") {
+    if (this.modeId === `${m.id}|${campo}`) return;
+    this.modeId = `${m.id}|${campo}`;
     W = m.width;
     H = m.height;
-    GOAL_ROWS = m.goalRows;
-    for (const c of [...this.arena.children]) this.arena.remove(c);
     for (const t of this.tokens.values()) this.scene.remove(t.group);
     this.tokens.clear();
-    const margin = 0.6 * S;
-    const fw = W * S + margin * 2, fh = H * S + margin * 2;
-    this.field = new THREE.Mesh(new THREE.PlaneGeometry(fw, fh), new THREE.MeshStandardMaterial({ map: fieldTexture(m), roughness: 0.95 }));
-    this.field.rotation.x = -Math.PI / 2;
-    this.field.receiveShadow = true;
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(fw + 16, fh + 16), new THREE.MeshStandardMaterial({ color: "#1f5c2a", roughness: 1 }));
-    apron.rotation.x = -Math.PI / 2;
-    apron.position.y = -0.02;
-    apron.receiveShadow = true;
-    this.arena.add(this.field, apron);
-    this.buildGoals();
-    this.buildStands(fw + 16, fh + 16);
+    if (this.arena) {
+      this.scene.remove(this.arena.grupo);
+      this.arena.dispose();
+    }
+    this.arena = new Arena(campo, m);
+    this.arena.ilumina(this.scene, this.hemi, this.sun, this.renderer);
+    this.field = this.arena.gramado;
+    this.scene.add(this.arena.grupo);
   }
 
-  private buildGoals() {
-    const HALF_W = (W * S) / 2;
-    const GOAL_HALF = (GOAL_ROWS.length * S) / 2;
-    const postMat = new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.3, metalness: 0.2 });
-    const netMat = new THREE.MeshBasicMaterial({ map: netTexture(), transparent: true, side: THREE.DoubleSide, depthWrite: false });
-    const Hg = 2.2, D = 1.6, R = 0.08;
-    for (const side of [-1, 1]) {
-      const g = new THREE.Group();
-      const x0 = side * HALF_W;
-      for (const z of [-GOAL_HALF, GOAL_HALF]) {
-        const post = new THREE.Mesh(new THREE.CylinderGeometry(R, R, Hg, 12), postMat);
-        post.position.set(x0, Hg / 2, z);
-        post.castShadow = true;
-        g.add(post);
-      }
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(R, R, GOAL_HALF * 2 + R * 2, 12), postMat);
-      bar.rotation.x = Math.PI / 2;
-      bar.position.set(x0, Hg, 0);
-      bar.castShadow = true;
-      g.add(bar);
-      const net = (w: number, h: number) => {
-        const mm = netMat.clone();
-        mm.map = netMat.map!.clone();
-        mm.map.repeat.set(w / 0.5, h / 0.5);
-        mm.map.needsUpdate = true;
-        return new THREE.Mesh(new THREE.PlaneGeometry(w, h), mm);
-      };
-      const back = net(GOAL_HALF * 2, Hg);
-      back.position.set(x0 + side * D, Hg / 2, 0);
-      back.rotation.y = Math.PI / 2;
-      const top = net(D, GOAL_HALF * 2);
-      top.position.set(x0 + (side * D) / 2, Hg, 0);
-      top.rotation.x = -Math.PI / 2;
-      g.add(back, top);
-      for (const z of [-GOAL_HALF, GOAL_HALF]) {
-        const sn = net(D, Hg);
-        sn.position.set(x0 + (side * D) / 2, Hg / 2, z);
-        g.add(sn);
-      }
-      this.arena.add(g);
-    }
-  }
-
-  private buildStands(w: number, h: number) {
-    const crowd = crowdTexture();
-    const mat = (rep: number) => {
-      const t = crowd.clone();
-      t.repeat.set(rep, 1);
-      t.needsUpdate = true;
-      return new THREE.MeshStandardMaterial({ map: t, roughness: 1 });
-    };
-    const mk = (len: number, x: number, z: number, rotY: number) => {
-      const g = new THREE.Group();
-      for (let i = 0; i < 4; i++) {
-        const step = new THREE.Mesh(new THREE.BoxGeometry(len, 1.2, 2.2), mat(len / 8));
-        step.position.set(0, 0.6 + i * 1.2, i * 2.2);
-        step.receiveShadow = true;
-        g.add(step);
-      }
-      g.position.set(x, 0, z);
-      g.rotation.y = rotY;
-      this.arena.add(g);
-    };
-    mk(w, 0, -h / 2 - 1, Math.PI);
-    mk(w, 0, h / 2 + 1, 0);
-    mk(h, -w / 2 - 1, 0, -Math.PI / 2);
-    mk(h, w / 2 + 1, 0, Math.PI / 2);
-    const poleMat = new THREE.MeshStandardMaterial({ color: "#3a3f52", metalness: 0.6, roughness: 0.4 });
-    const lampMat = new THREE.MeshBasicMaterial({ color: "#fff7d6" });
-    for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 22, 10), poleMat);
-      pole.position.set(x * (w / 2 + 6), 11, z * (h / 2 + 6));
-      const lamp = new THREE.Mesh(new THREE.BoxGeometry(3, 1.6, 0.4), lampMat);
-      lamp.position.set(x * (w / 2 + 6), 22.5, z * (h / 2 + 6));
-      lamp.lookAt(0, 0, 0);
-      this.arena.add(pole, lamp);
-    }
+  setPlacar(p: Placar) {
+    this.arena?.setPlacar(p);
   }
 
   resize() {
@@ -1001,6 +846,7 @@ export class Stage {
   }
 
   burst(team: Team) {
+    this.arena?.vibra();
     if (this.confetti) this.scene.remove(this.confetti);
     const n = 400;
     const pos = new Float32Array(n * 3), vel: THREE.Vector3[] = [], col = new Float32Array(n * 3);
@@ -1125,6 +971,7 @@ export class Stage {
       if (k >= 1) { this.scene.remove(f.obj); disposeTree(f.obj); this.fx.splice(i, 1); }
     }
 
+    this.arena?.tick(now);
     if (this.followBall) this.focusTarget.copy(this.ball.position).setY(0);
     this.focus.lerp(this.focusTarget, 1 - Math.exp(-dt * 4));
     const want = this.distTarget * this.zoom * (this.portrait ? 1.45 : 1);

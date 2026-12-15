@@ -259,3 +259,12 @@ Progressão linear: **Regionais → Blue Lock → Sub-20 → NEL**. Só os Regio
 - **Cartas, escudos e pôsteres**: `scripts/recortar-cartas.ts <pasta>` prepara `cartas/<linhagem>.png`, `escudos/<escola>.png` (fundo magenta) e `banners/<nome>.png`. Linhagem nova sem `carta-<id>.webp` usa a pose genérica da especialidade. Pôsteres em `src/event-art.ts` (Regionais, Blue Lock, final).
 - **Passe**: uma fileira de 5 níveis por página (`PASSE_POR_PAGINA`).
 - As cores das escolas (`packages/content/src/events.ts`) seguem os escudos novos, no bot e na Activity.
+
+## Campos da Activity: uma arena por campeonato (15/12/2026)
+
+- **Quatro arenas** (`apps/activity/client/arena.ts`, tema por área em `TEMAS`): Liga Nacional (estádio aberto no fim da tarde), Blue Lock (instalação fechada), Liga Neo (a mesma instalação em neon) e Copa do Mundo (três anéis à noite, fachos e papel picado). Só aparência: casas, gols e regras são iguais. **Blue Lock e Liga Neo não têm público.**
+- **Escolha**: o saguão mostra os quatro campos; o padrão é a área do jogador. O servidor valida `campo` em `parseCfg`; partida oficial dos Regionais usa sempre a Liga Nacional. Nomes e lemas em `CAMPO_INFO` (`packages/content/src/drops.ts`).
+- **Torcida**: recortes desenhados (12 pessoas × assistindo/comemorando) num atlas só, `client/public/arenas/torcida.webp`, em malha instanciada: 2 triângulos por pessoa e uma chamada de desenho. Poses, pulo e espelho ficam no shader; no toque há menos gente. A cena mais pesada (Copa 6v6) tem cerca de 68 mil triângulos.
+- **Logo do Blue Lock**: `emblema-bluelock.svg` é a fonte do `.webp`.
+- **Prévia sem servidor** (de `apps/activity`): `node_modules/.bin/vite client --port 5199` e abrir `/previa-campo.html?campo=copa&modo=5v5` (opções no topo de `client/previa-campo.ts`). As miniaturas `mini-<campo>.webp` saem dela com `limpo=1&pitch=0.3&zoom=1.3`.
+- **Arte nova**: `scripts/recortar-arena.ts` (céu, paredes, emblemas) e `scripts/montar-torcida.ts` (folhas com 6 pessoas em fundo #00FF00).
