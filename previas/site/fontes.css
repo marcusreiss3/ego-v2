@@ -1,0 +1,13 @@
+@font-face{font-family:Anton;src:url(img/fonte/Anton-Regular.ttf);font-display:swap}
+@font-face{font-family:Barlow;src:url(img/fonte/Barlow-Regular.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:Barlow;src:url(img/fonte/Barlow-SemiBold.ttf);font-weight:600;font-display:swap}
+@font-face{font-family:BarlowC;src:url(img/fonte/BarlowSemiCondensed-SemiBold.ttf);font-weight:600;font-display:swap}
+*{box-sizing:border-box;margin:0}button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit;touch-action:manipulation}
+img{display:block;max-width:100%}a{color:inherit;text-decoration:none}ul{list-style:none;padding:0}
+.ic{object-fit:contain;flex:none}
+:root{--comum:#8b93a3;--rara:#3b82f6;--epica:#a855f7;--lendaria:#f0b429;--mitica:#22d3ee}
+.r-comum{--r:var(--comum)}.r-rara{--r:var(--rara)}.r-epica{--r:var(--epica)}.r-lendaria{--r:var(--lendaria)}.r-mitica{--r:var(--mitica)}
+#aviso{position:fixed;left:50%;bottom:28px;transform:translate(-50%,80px);opacity:0;transition:transform .25s,opacity .25s;z-index:99;pointer-events:none;font-family:BarlowC,sans-serif;font-size:19px;padding:12px 22px}
+#aviso.on{transform:translate(-50%,0);opacity:1}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html,body{overflow-x:clip}

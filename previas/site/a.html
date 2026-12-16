@@ -1,0 +1,118 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EGO, estilo A: Mangá</title>
+<link rel="stylesheet" href="fontes.css"><style>
+:root{--papel:#f3f6fc;--tinta:#0a0f24;--azul:#2453f0;--claro:#dfe8ff;--ponto:radial-gradient(circle,#2453f0 28%,transparent 31%) 0 0/9px 9px}
+body{background:var(--papel);color:var(--tinta);font:400 17px/1.45 Barlow,sans-serif}
+:focus-visible{outline:4px solid #ffb800;outline-offset:2px}
+nav{display:flex;align-items:center;gap:4px;max-width:1240px;margin:auto;padding:14px 20px;font:600 20px BarlowC,sans-serif}
+nav .marca{font:34px/1 Anton,sans-serif;margin-right:22px}
+nav button{padding:6px 16px;transition:background-color .15s,color .15s;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+nav button:hover{background:var(--claro)}nav button[aria-current]{background:var(--tinta);color:#fff}
+.saldo{margin-left:auto;display:flex;gap:16px}.saldo span{display:flex;align-items:center;gap:6px}
+#tela{max-width:1240px;margin:auto;padding:6px 20px 60px}
+h1{font:400 clamp(40px,5vw,60px)/1.2 Anton,sans-serif}h2{font:400 28px/1.1 Anton,sans-serif}h3{font:600 21px/1.2 BarlowC,sans-serif}
+.foco,.q.foco,.no .in.foco,.tq .in.foco{background:repeating-conic-gradient(from 3deg at var(--x,60%) var(--y,45%),#fff 0 1.6deg,var(--c,#2453f0) 1.8deg 6deg,#fff 6.2deg 6.9deg,var(--c,#2453f0) 7deg 11deg)}
+.bt{background:var(--azul);color:#fff;font:600 20px BarlowC,sans-serif;padding:12px 26px;clip-path:polygon(10px 0,100% 0,calc(100% - 10px) 100%,0 100%);transition:background-color .15s}.bt:hover{background:var(--tinta)}
+.nota{font:600 18px BarlowC,sans-serif;color:#4a5578}
+/* início: página de mangá */
+.pag{position:relative;aspect-ratio:1200/700}
+.q{position:absolute;inset:0;clip-path:var(--p);display:block;overflow:hidden;background:#fff}
+.q>.arte{position:absolute;transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.q:hover>.arte,.q:focus-visible>.arte{transform:scale(1.05)}
+.pag svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.leg{position:absolute;background:var(--tinta);color:#fff;padding:10px 20px 12px;max-width:300px}
+.leg b{font:400 clamp(24px,2.7vw,36px)/1.1 Anton,sans-serif;display:block}.leg span{font-size:16px;line-height:1.3;display:block}
+.leg.cl{background:#fff;color:var(--tinta);border:3px solid var(--tinta)}
+.entra .q{animation:abre .5s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i)*70ms)}
+@keyframes abre{from{opacity:0;transform:translate(var(--dx,0),var(--dy,18px))}}
+.xp{height:12px;border:3px solid currentColor;margin:8px 0 4px;position:relative}.xp i{position:absolute;inset:0;background:#22d3ee;transform-origin:left}
+.faz{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:18px}
+.faz button{display:flex;gap:14px;align-items:center;border:3px solid var(--tinta);background:#fff;padding:12px 16px;transition:background-color .15s}.faz button:hover{background:var(--claro)}
+.faz b{font:600 19px/1.2 BarlowC,sans-serif;display:block}.faz span span{color:var(--azul);font-weight:600}
+.mais{display:flex;gap:28px;margin-top:20px;font:600 20px BarlowC,sans-serif}.mais button{border-bottom:3px solid var(--azul)}.mais button:hover{color:var(--azul)}
+/* topo das telas */
+.topo{display:flex;align-items:end;gap:24px;margin:4px 0 16px;flex-wrap:wrap}.topo p{max-width:80ch}.topo .dir{margin-left:auto;display:flex;gap:10px;align-items:center}
+.pt{font:400 46px/1 Anton,sans-serif;color:var(--azul)}
+.lt{display:flex;align-items:center;gap:10px;border:3px solid var(--tinta);background:#fff;padding-right:16px;font:600 19px BarlowC,sans-serif}.lt img{width:54px;height:54px;object-fit:cover;object-position:50% 12%}.lt[aria-pressed=true]{background:var(--tinta);color:#fff}
+/* habilidades: tirinhas */
+.arv{display:grid;grid-template-columns:1fr 320px;gap:14px}
+.tira{display:flex;height:132px;margin-bottom:12px}
+.no{position:relative;flex:1;margin-left:-22px;clip-path:polygon(34px 0,100% 0,calc(100% - 34px) 100%,0 100%);background:var(--tinta);transition:transform .2s}
+.no:first-child{flex:1.55;margin-left:0;clip-path:polygon(0 0,100% 0,calc(100% - 34px) 100%,0 100%)}.no:last-child{clip-path:polygon(34px 0,100% 0,100% 100%,0 100%)}
+.no .in{position:absolute;inset:4px;clip-path:inherit;background:#fff;display:grid;place-items:center;overflow:hidden}
+.no .in .ic{width:100px;height:100px;transition:transform .25s}.no:hover .in .ic{transform:scale(1.1)}
+.no .nm{position:absolute;left:0;bottom:0;background:var(--tinta);color:#fff;font:600 18px/1.15 BarlowC,sans-serif;padding:7px 26px 8px 18px;max-width:88%}.no:not(:first-child) .nm{left:6px}
+.no.pode .in{background:var(--ponto),#fff;background-blend-mode:normal}.no.pode .in::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 50% 42%,#fff 34%,#fff0 70%)}.no.pode .in .ic{position:relative}
+.no.fechado .in{background:#cfd6e6}.no.fechado .in .ic{filter:grayscale(1) opacity(.45)}.no.fechado .nm{background:#5b6580}
+.no .pr{position:absolute;top:8px;right:40px;font:400 26px/1 Anton,sans-serif;color:var(--azul);background:#fff;padding:2px 8px}.no.fechado .pr{color:#5b6580}
+.no[aria-pressed=true]{background:#ffb800}.no[aria-pressed=true] .in{inset:7px}
+.no.novo .in{animation:bum .5s}@keyframes bum{0%{filter:invert(1)}40%{transform:scale(1.06)}}
+.desp{position:relative;border:4px solid var(--tinta);overflow:hidden;min-height:400px;display:block;width:100%}.desp>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 10%;transition:transform .5s}.desp:hover>img{transform:scale(1.04)}.desp.fechado>img{filter:grayscale(1) contrast(1.15) brightness(1.1)}.desp[aria-pressed=true]{border-color:#ffb800}
+.desp .leg{left:0;bottom:0;right:0;max-width:none}
+.tal{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:4px}.tl{display:flex;gap:10px;align-items:center;border:3px solid var(--tinta);padding:8px 12px;background:#fff;font:600 17px/1.2 BarlowC,sans-serif}.tl.tem{background:var(--azul);color:#fff}.tl.fechado{background:#cfd6e6;color:#4a5578}.tl[aria-pressed=true]{outline:4px solid #ffb800}
+.det{position:sticky;bottom:14px;margin-top:18px;border:4px solid var(--tinta);background:#fff;padding:10px 22px;display:flex;gap:20px;align-items:center;z-index:5}.det .tx{flex:1}.det small{font:600 17px BarlowC,sans-serif;color:var(--azul)}
+/* linhagens */
+.lin{display:grid;grid-template-columns:minmax(340px,430px) 1fr;gap:34px;align-items:start}
+.lg{position:sticky;top:14px}.lg .art{position:relative;border:4px solid var(--tinta);aspect-ratio:4/4.5;overflow:hidden}.lg .art img{width:100%;height:100%;scale:1.09;object-fit:cover;object-position:50% 20%}
+.lg .art h1{position:absolute;left:0;bottom:0;background:var(--tinta);color:#fff;padding:6px 26px 10px 18px;clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%)}
+.lg dl{margin:14px 0}.lg dt{font:600 19px BarlowC,sans-serif;margin-top:8px}.lg dd{margin:0;color:#36405f}
+.faixa{display:flex;align-items:center;gap:12px;margin:0 0 10px}.faixa:not(:first-child){margin-top:26px}.faixa i{flex:1;height:4px;background:var(--r)}
+.cs{display:grid;grid-template-columns:repeat(auto-fill,minmax(126px,1fr));gap:12px}
+.c{position:relative;border:3px solid var(--tinta);background:#fff;transition:transform .18s}.c:hover{transform:translateY(-5px)}.c img{width:100%;aspect-ratio:4/4.4;object-fit:cover;object-position:50% 10%}.c b{display:block;font:600 18px BarlowC,sans-serif;padding:4px 8px 6px}
+.c.nao img{filter:grayscale(1) contrast(.75) brightness(1.25)}.c.nao b{color:#5b6580}.c[aria-pressed=true]{outline:4px solid #ffb800}
+.c em{position:absolute;top:0;left:0;background:var(--azul);color:#fff;font:600 15px BarlowC,sans-serif;padding:2px 8px}
+/* mochila */
+.moc{display:grid;grid-template-columns:270px 1fr 340px;gap:22px;align-items:start}
+.sl{display:flex;gap:12px;align-items:center;width:100%;padding:10px 12px;border:3px solid transparent;border-bottom-color:#c4cde3}.sl:hover{background:var(--claro)}.sl[aria-pressed=true]{background:#fff;border-color:var(--tinta)}.sl b{font:600 20px/1.1 BarlowC,sans-serif;display:block}.sl span span{color:#4a5578;font-size:16px}
+.its{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:14px}
+.it{border:3px solid var(--tinta);background:#fff;padding:14px;position:relative;text-align:center;border-bottom:9px solid var(--r)}.it .ic{margin:auto;width:104px;height:104px;transition:transform .2s}.it:hover .ic{transform:rotate(-6deg) scale(1.06)}.it b{font:600 20px BarlowC,sans-serif;display:block}.it em{position:absolute;top:0;left:0;background:var(--azul);color:#fff;font:600 15px BarlowC,sans-serif;padding:2px 8px}.it[aria-pressed=true]{outline:4px solid #ffb800}
+.fi{border:4px solid var(--tinta);background:#fff;padding:0 20px 20px}.fi .cab{margin:0 -20px 14px;height:170px;display:grid;place-items:center;border-bottom:4px solid var(--tinta)}.fi .cab .ic{width:140px;height:140px}
+.fi li{padding:6px 0;border-bottom:2px solid #dbe2f2;font-weight:600}.fi .cmp{margin:14px 0;color:#4a5578}.fi .bt{width:100%;text-align:center;margin-top:8px}
+/* traços */
+.usa{display:grid;grid-template-columns:1fr 1fr .7fr;margin-bottom:26px}
+.tq{position:relative;height:250px;background:var(--tinta);margin-left:-26px;clip-path:polygon(40px 0,100% 0,calc(100% - 40px) 100%,0 100%)}.tq:first-child{margin-left:0;clip-path:polygon(0 0,100% 0,calc(100% - 40px) 100%,0 100%)}.tq:last-child{clip-path:polygon(40px 0,100% 0,100% 100%,0 100%)}
+.tq .in{position:absolute;inset:4px;clip-path:inherit;display:grid;place-items:center;background-color:#fff}.tq .in .ic{width:165px;height:165px;margin-top:-34px}
+.tq .leg{left:0;bottom:0;max-width:86%;padding-right:40px}.tq:not(:first-child) .leg{padding-left:34px}.tq .leg b{font-size:28px}
+.fil{display:flex;flex-wrap:wrap;gap:6px 18px;font:600 19px BarlowC,sans-serif;margin-bottom:14px}.fil button{border-bottom:4px solid transparent;padding:2px 0}.fil button:hover{border-color:#c4cde3}.fil button[aria-pressed=true]{border-color:var(--azul)}
+.alb{display:grid;grid-template-columns:1fr 330px;gap:26px;align-items:start}.ts{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:12px}
+.t{border:3px solid var(--tinta);border-bottom:8px solid var(--r);background:#fff;padding:12px 8px;text-align:center}.t .ic{margin:0 auto 6px;width:78px;height:78px}.t b{font:600 17px/1.15 BarlowC,sans-serif;display:block}.t.nao{background:#e4e9f5;border-color:#9aa5c0;border-bottom-color:var(--r)}.t.nao .ic{filter:grayscale(1) opacity(.5)}.t.nao b{color:#5b6580}.t[aria-pressed=true]{outline:4px solid #ffb800}
+.lado{position:sticky;top:14px}
+#aviso{background:var(--tinta);color:#fff}
+@media(max-width:900px){nav{flex-wrap:wrap;padding:10px 14px;font-size:18px}nav button{padding:6px 11px}nav .marca{margin-right:8px}#tela{padding:6px 14px 50px}
+.pag{aspect-ratio:auto;display:grid;gap:10px}.pag svg{display:none}.q{position:relative;inset:auto;height:230px;clip-path:none;border:3px solid var(--tinta)}.q.h{height:420px}.q .leg{left:0!important;top:auto!important;bottom:0!important;width:auto!important;padding-left:18px!important}.q.h .arte{left:0!important;top:0!important;width:100%!important;height:100%!important}.q[data-go=habilidades] .arte{top:3%!important;height:150%!important;right:2%!important}.q.l .arte:not(span){width:32%!important;top:6%!important}.q.l img:nth-of-type(1){left:4%!important}.q.l img:nth-of-type(2){left:64%!important}.q.l img:nth-of-type(3){left:34%!important}.q[data-go=mochila] img:nth-of-type(1){inset:0!important;width:100%!important;height:100%!important}.q[data-go=mochila] img:nth-of-type(2){width:46%!important;top:8%!important;right:4%!important}.q[data-go=tracos] .arte{width:42%!important;bottom:12%!important;right:4%!important}.mais{flex-wrap:wrap}.faz,.arv,.lin,.moc,.alb,.usa{grid-template-columns:1fr}.lg,.lado{position:static}.tal{grid-template-columns:1fr 1fr}.tira{height:120px}.no .in .ic{width:64px;height:64px}.no .nm{font-size:14px;padding:4px 20px 4px 10px}.no .pr{font-size:18px;right:30px}.det{padding:10px 12px;gap:10px;bottom:8px}.det h2{font-size:19px}.det p{font-size:15px;line-height:1.3}.det small{display:none}.det .bt{font-size:16px;padding:10px 16px}.det>.ic{display:none}.tq,.tq:first-child,.tq:last-child{margin:0 0 8px;clip-path:none}.saldo{margin-left:0}.topo .dir{margin-left:0;flex-wrap:wrap}}
+</style>
+<body><nav><button class="marca" data-go="inicio" aria-label="Início">EGO</button><button data-go="inicio">Início</button><button data-go="habilidades">Habilidades</button><button data-go="linhagens">Linhagens</button><button data-go="tracos">Traços</button><button data-go="mochila">Mochila</button><div class="saldo"><span><img src="img/ic/moeda-jogo.webp" width="28" height="28" alt="Moedas">12.480</span><span><img src="img/ic/moeda-premium.webp" width="28" height="28" alt="Shards">340</span></div></nav>
+<main id="tela"></main><div id="aviso" role="status"></div>
+<script src="dados.js"></script><script src="proto.js"></script><script>
+const P={h:"0,0 560,0 440,700 0,700",a:"575,0 1200,0 1200,300 517,340",l:"514,355 850,335 800,700 455,700",m:"866,334 1200,315 1200,508 841,529",t:"839,544 1200,523 1200,700 816,700"};
+const poly=(k)=>`polygon(${P[k].split(" ").map((p)=>{const[x,y]=p.split(",");return `${x/12}% ${y/7}%`}).join(",")})`;
+const q=(k,i,go,cls,arte,leg,dir)=>`<button class="q ${cls}" data-go="${go}" style="--p:${poly(k)};--i:${i};${dir}">${arte}${leg}</button>`;
+const abas=()=>J.lins.map((id)=>bt("arvore",id,`<img src="img/carta/p-${id}.webp" alt="">${linDe(id).nome}`,"lt",`aria-pressed="${V.lin===id}"`)).join("");
+const TELAS={
+inicio(){const l=linDe(J.lins[0]);return `<div class="pag">
+${q("h",0,"linhagens","h",`<img class="arte" src="${carta(l.id)}" alt="" style="left:-4%;top:-8%;width:54%;height:112%;object-fit:cover;object-position:50% 20%">`,`<span class="leg" style="left:0;bottom:0;width:33%;max-width:none"><b>${J.nome}</b><span>Nível ${J.nivel}, joga com ${l.nome}</span><span class="xp" style="display:block"><i style="transform:scaleX(${J.xp/J.xpMax})"></i></span><span>Faltam ${num(J.xpMax-J.xp)} XP para o nível ${J.nivel+1}</span></span>`,"--dx:-30px;--dy:0")}
+${q("a",1,"habilidades","foco",`<img class="arte" src="img/pose/pose-finalizacao.webp" alt="" style="right:5%;top:1%;height:62%">`,`<span class="leg" style="left:45.5%;top:27%"><b>Habilidades</b><span>Gaste pontos e evolua suas técnicas</span></span>`,"--dy:-24px")}
+${q("l",2,"linhagens","l",`<span class="arte" style="inset:0;background:var(--ponto)"></span><img class="arte" src="img/carta/sae.webp" alt="" style="left:38%;top:49%;width:16%;border:3px solid var(--tinta);rotate:-9deg"><img class="arte" src="img/carta/bachira.webp" alt="" style="left:56%;top:49%;width:16%;border:3px solid var(--tinta);rotate:8deg"><img class="arte" src="img/carta/kaiser.webp" alt="" style="left:46.5%;top:52%;width:17%;border:3px solid var(--tinta)">`,`<span class="leg" style="left:36%;bottom:0;padding-left:40px"><b>Linhagens</b><span>${J.tem.length} de ${DADOS.lin.length} na coleção</span></span>`,"")}
+${q("m",3,"mochila","",`<img class="arte" src="img/bg/bg-vestiario.webp" alt="" style="left:68%;top:40%;width:34%;height:38%;object-fit:cover"><img class="arte" src="img/ic/chuteira.webp" alt="" style="right:2%;top:47%;width:14%">`,`<span class="leg cl" style="left:71.3%;top:54%"><b>Mochila</b><span>${J.itens.length} equipamentos</span></span>`,"--dx:24px;--dy:0")}
+${q("t",4,"tracos","foco",`<span class="arte" style="right:3%;bottom:2%;width:13%">${icTraco(tracoDe("metavisao"),150).replace('class="ic"','class="ic" style="width:100%;height:auto"')}</span>`,`<span class="leg" style="left:67%;bottom:0;padding-left:36px"><b>Traços</b><span>${J.tracos.length} equipados</span></span>`,"--x:90%;--y:88%;--c:#0a0f24")}
+<svg viewBox="0 0 1200 700" preserveAspectRatio="none" fill="none" stroke="#0a0f24" stroke-width="5">${Object.values(P).map((p)=>`<polygon points="${p}" vector-effect="non-scaling-stroke"/>`).join("")}</svg></div>
+<div class="faz">${pendencias().map((p)=>`<button data-go="${p.go}" ${p.slot?`data-slot="${p.slot}"`:""}>${ic(p.ic,52)}<span><b>${p.t}</b><span>${p.b}</span></span></button>`).join("")}</div>
+<div class="mais">${["Missões","Passe de batalha","Loja de Shards","Guias do jogo"].map((x)=>`<button data-go="breve">${x}</button>`).join("")}</div>`},
+habilidades(){const ns=nos(V.lin),l=linDe(V.lin),s=noSel(),ra=l.tecs.filter((t)=>t.k!=="despertar"),d=ns.find((n)=>n.tipo==="despertar");
+const no=(n)=>bt("no",n.id,`<span class="in ${n.est==="tem"?"foco":""}" style="--x:50%;--y:50%">${ic(n.ic,112)}</span>${n.est==="tem"?"":`<span class="pr">${n.preco}</span>`}<span class="nm">${n.grau?`Evolução ${n.grau}`:n.n}</span>`,`no ${n.est} ${V.novo===n.id?"novo":""}`,`aria-pressed="${s.id===n.id}" aria-label="${n.n}"`);
+return `<div class="topo"><div><h1>Habilidades</h1><p>Cada tira é uma técnica. Leia da esquerda para a direita: libere e depois evolua.</p></div><div class="dir"><span class="pt">${pontos()}</span><h3>pontos para<br>gastar</h3>${abas()}</div></div>
+<div class="arv"><div>${ra.map((t,r)=>`<div class="tira">${ns.filter((n)=>n.ramo===r&&(n.tipo==="tecnica"||n.tipo==="evolucao")).map(no).join("")}</div>`).join("")}<div class="tal">${ns.filter((n)=>n.tipo==="talento").map((n)=>bt("no",n.id,`${ic(n.ic,40)}${n.n}`,`tl ${n.est}`,`aria-pressed="${s.id===n.id}"`)).join("")}</div></div>
+${d?bt("no",d.id,`<img src="${carta(l.id)}" alt=""><span class="leg"><b>${d.n}</b><span>Despertar de ${l.nome}</span></span>`,`desp ${d.est}`,`aria-pressed="${s.id===d.id}"`):""}</div>
+<div class="det">${ic(s.ic,84)}<div class="tx"><small>${s.tipo==="talento"?"Talento":s.tipo==="evolucao"?"Evolução":TIPO[s.tec.k]}${s.tipo==="tecnica"?`, custa ${s.tec.custo} de fôlego, recarga de ${s.tec.rec} turnos`:""}</small><h2>${s.n}</h2><p>${s.d}</p></div>${btNo(s)}</div>`},
+linhagens(){const l=linDe(V.sel),tem=J.tem.includes(l.id);return `<div class="topo"><div><h1>Linhagens</h1><p>A principal define seus tetos de atributo. Novas linhagens saem no giro, no Discord.</p></div></div>
+<div class="lin"><div class="lg r-${l.rar}"><div class="art"><img src="${carta(l.id)}" alt="${l.nome}"><h1>${l.nome}</h1></div><h3 style="margin-top:14px">${RAR[l.rar]}, ${l.estilo}</h3><dl>${l.passivas.map((p)=>`<dt>${p.n}</dt><dd>${p.d}</dd>`).join("")}</dl>${J.lins[0]===l.id?`<p class="nota">É a sua linhagem principal</p>`:tem?bt("principal",l.id,"Usar como principal","bt"):`<p class="nota">Você ainda não tem esta linhagem</p>`}</div>
+<div>${[...ORD].reverse().map((r)=>`<div class="faixa r-${r}"><h2>${RAR[r]}</h2><i></i></div><div class="cs">${DADOS.lin.filter((x)=>x.rar===r).sort((a,b)=>J.tem.includes(b.id)-J.tem.includes(a.id)).map((x)=>bt("sel",x.id,`<img src="img/carta/p-${x.id}.webp" alt="" loading="lazy"><b>${x.nome}</b>${J.lins.includes(x.id)?`<em>${J.lins[0]===x.id?"Principal":"Secundária"}</em>`:""}`,`c ${J.tem.includes(x.id)?"":"nao"}`,`aria-pressed="${V.sel===x.id}"`)).join("")}</div>`).join("")}</div></div>`},
+mochila(){const i=itemDe(V.item),u=itemDe(J.usa[V.slot]);return `<div class="topo"><div><h1>Mochila</h1><p>Escolha a peça, compare e equipe.</p></div></div><div class="moc"><div>${Object.keys(SLOT_IC).map((s)=>{const e=itemDe(J.usa[s]);return bt("slot",s,`${ic(SLOT_IC[s],56)}<span><b>${DADOS.slots[s]}</b><span>${e?`${RAR[e.r]}${e.p?` +${e.p}`:""}`:"Nada equipado"}</span></span>`,"sl",`aria-pressed="${V.slot===s}"`)}).join("")}</div>
+<div class="its">${J.itens.filter((x)=>x.s===V.slot).map((x)=>bt("item",x.id,`${ic(SLOT_IC[x.s],104)}<b>${nomeItem(x)}</b>${RAR[x.r]}${J.usa[x.s]===x.id?"<em>Em uso</em>":""}`,`it r-${x.r}`,`aria-pressed="${V.item===x.id}"`)).join("")}</div>
+${i?`<div class="fi"><div class="cab foco" style="--x:50%;--y:50%">${ic(SLOT_IC[i.s],140)}</div><h2>${nomeItem(i)}</h2><p>${RAR[i.r]}</p><ul>${i.st.map((x)=>`<li>${x}</li>`).join("")}${i.u?`<li>${i.u}</li>`:""}</ul>${u&&u!==i?`<p class="cmp">No lugar de ${nomeItem(u)} (${RAR[u.r].toLowerCase()}): ${u.st.join(", ")}</p>`:""}${bt("equipar",i.id,u===i?"Guardar":"Equipar","bt")}</div>`:""}</div>`},
+tracos(){const t=tracoDe(V.traco),tem=J.temTracos.includes(t.id),us=J.tracos.map(tracoDe);return `<div class="topo"><div><h1>Traços</h1><p>O dom natural do seu jogador. Traços novos são sorteados no bot, no Discord.</p></div></div>
+<div class="usa">${[0,1].map((k)=>us[k]?bt("traco",us[k].id,`<span class="in foco" style="--x:50%;--y:42%;--c:${k?"#0a0f24":"#2453f0"}">${icTraco(us[k],165)}</span><span class="leg"><b>${us[k].n}</b><span>${us[k].d}</span></span>`,"tq"):`<div class="tq"><span class="in"><h3>Espaço livre</h3></span></div>`).join("")}<div class="tq"><span class="in" style="background:#cfd6e6">${ic("area-trancada",165)}</span><span class="leg"><b>Terceiro espaço</b><span>350 Shards na loja</span></span></div></div>
+<div class="fil">${[["todos","Todos"],["meus","Meus"],...Object.entries(DADOS.attr)].map(([k,n])=>bt("foco",k,n,"",`aria-pressed="${V.foco===k}"`)).join("")}</div>
+<div class="alb"><div class="ts">${[...DADOS.tr].reverse().filter((x)=>V.foco==="todos"||(V.foco==="meus"?J.temTracos.includes(x.id):x.foco===V.foco)).map((x)=>bt("traco",x.id,`${icTraco(x,78)}<b>${x.n}</b>`,`t r-${x.rar} ${J.temTracos.includes(x.id)?"":"nao"}`,`aria-pressed="${V.traco===x.id}"`)).join("")}</div>
+<div class="fi lado"><div class="cab foco" style="--x:50%;--y:50%">${icTraco(t,140)}</div><h2>${t.n}</h2><p>${RAR[t.rar]}, ${DADOS.attr[t.foco]}</p><p style="margin:10px 0">${t.d}</p>${tem?bt("usartraco",t.id,J.tracos.includes(t.id)?"Guardar":"Equipar","bt"):`<p class="nota">Você ainda não tem este traço</p>`}</div></div>`}
+};
+</script>
