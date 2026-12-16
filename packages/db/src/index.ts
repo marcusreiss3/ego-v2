@@ -258,7 +258,7 @@ export interface Repo {
   /** Escolhe o Traço Mítico entre as três opções pendentes. */
   chooseTrait(discordId: string, traitId: string): TraitResult;
   /** Compra um espaço de traço (Ego Shards) e já sorteia o traço dele. */
-  buyTraitSlot(discordId: string, rng?: () => number): TraitResult;
+  buyTraitSlot(discordId: string): ForgeResult;
   /** Escolhe o Flow inicial (grátis, nível 15). */
   chooseStarterFlow(discordId: string, flowId: string): ForgeResult;
   /** Giro de Flow com Ego Shards (1× ou 10×). Repetido devolve parte do preço. */
@@ -714,18 +714,19 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
-    buyTraitSlot(discordId, rng = Math.random) {
+    buyTraitSlot(discordId) {
       return tx(() => {
         const c = repo.getCharacter(discordId);
         if (!c) return { ok: false as const, error: 'Sem ficha' };
         if (c.traitPending) return { ok: false as const, error: 'Escolha primeiro o seu Traço Mítico.' };
-        if (c.traits.length < c.traitSlots) return { ok: false as const, error: 'Você já tem um espaço livre: sorteie o traço dele.' };
+        if (c.traits.length < c.traitSlots) return { ok: false as const, error: 'Você já tem um espaço livre: gire o traço dele no Discord, em /perfil.' };
         if (c.traitSlots >= MAX_TRAIT_SLOTS) return { ok: false as const, error: `Máximo de ${MAX_TRAIT_SLOTS} espaços de traço.` };
         const bal = shardBalance(discordId);
         if (bal < TRAIT_SLOT_COST) return { ok: false as const, error: `Custa ${TRAIT_SLOT_COST} Ego Shards (você tem ${bal}).` };
         ledgerStmt.run(discordId, 'shards', -TRAIT_SLOT_COST, bal - TRAIT_SLOT_COST, `espaço de traço ${c.traitSlots + 1}`, Date.now());
         c.traitSlots++;
-        return giveTrait(c, rng);
+        repo.saveCharacter(c);
+        return { ok: true as const, item: null, character: c };
       });
     },
 

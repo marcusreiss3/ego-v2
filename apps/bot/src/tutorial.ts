@@ -160,7 +160,7 @@ function stepBody(repo: Repo, c: CharacterRow, v: TutorialView, showTree: boolea
       const free = techPointsFree(c);
       parts.push(
         text(
-          `A **árvore de habilidades** fica no portal (**/site** → Árvore). Você tem **${free}** de **${techPointsAt(c.level)}** pontos de técnica livres (nível + 2).\n` +
+          `A **árvore de habilidades** fica no portal (**/site** → Habilidades). Você tem **${free}** de **${techPointsAt(c.level)}** pontos de técnica livres (nível + 2).\n` +
             `• Técnica **3** pt · evolução **2** · talento **1** · Despertar **5** (nível ${AWAKENING_LEVEL}, linhagem lendária ou mítica)\n` +
             `• A **compra automática** já gasta por você; comprar na mão desliga\n` +
             `• Depois, escolha as técnicas da partida em **/site** → Montagem`,

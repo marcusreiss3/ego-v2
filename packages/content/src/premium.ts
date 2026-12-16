@@ -151,12 +151,18 @@ export const SHARD_CURRENCY = 'BRL';
 
 /** Pacotes iniciais (proposta: quantidade, preço, ordem e disponibilidade editáveis por /admin loja-pacote). */
 export const DEFAULT_SHARD_PACKS: ShardPack[] = [
-  { id: 'shards-100', name: '100 Ego Shards', base: 100, bonus: 0, priceCents: 490, order: 1, enabled: true },
-  { id: 'shards-250', name: '250 Ego Shards', base: 250, bonus: 0, priceCents: 990, order: 2, enabled: true },
-  { id: 'shards-550', name: '550 Ego Shards', base: 550, bonus: 0, priceCents: 1990, order: 3, enabled: true },
-  { id: 'shards-1200', name: '1.200 Ego Shards', base: 1200, bonus: 0, priceCents: 3990, order: 4, enabled: true },
-  { id: 'shards-2600', name: '2.600 Ego Shards', base: 2600, bonus: 0, priceCents: 7990, order: 5, enabled: true },
+  { id: 'shards-100', name: 'Primeiro Toque', base: 100, bonus: 0, priceCents: 490, order: 1, enabled: true },
+  { id: 'shards-250', name: 'Drible Certo', base: 250, bonus: 0, priceCents: 990, order: 2, enabled: true },
+  { id: 'shards-550', name: 'Golaço', base: 550, bonus: 0, priceCents: 1990, order: 3, enabled: true },
+  { id: 'shards-1200', name: 'Hat-trick', base: 1200, bonus: 0, priceCents: 3990, order: 4, enabled: true },
+  { id: 'shards-2600', name: 'Ego Supremo', base: 2600, bonus: 0, priceCents: 7990, order: 5, enabled: true },
 ];
+
+/** Arte do pacote (assets/icons) pelo tamanho: do cristal solto ao cofre. Vale também para pacotes criados pela staff. */
+export const packIcon = (total: number) => (total < 200 ? 'moeda-premium' : total < 400 ? 'pacote-punhado' : total < 900 ? 'pacote-bolsa' : total < 2000 ? 'pacote-bau' : 'pacote-cofre');
+
+/** Nome do pacote: os que ficaram salvos com o nome antigo ("100 Ego Shards") recebem o nome novo. */
+export const packName = (id: string, name: string) => (/^[\d.]+ Ego Shards$/.test(name) ? DEFAULT_SHARD_PACKS.find((p) => p.id === id)?.name ?? name : name);
 
 export type PaymentMethod = 'pix' | 'cartao';
 export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = { pix: 'PIX', cartao: 'Cartão' };

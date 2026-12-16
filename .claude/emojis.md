@@ -64,3 +64,5 @@ partir do base64 num comando. Ao receber `usage_limit_reached`, parar e listar o
 ## Histórico de lotes
 - Lote original: 67 ícones de `assets/icons/LISTA.md`.
 - 15/12/2026, telas do bot: 20 ícones (`ficha-*`, `concluido`, `recusado`, `aviso`, `presente`, `premium`, `relogio`, `guia`, `portal`, `lixeira`, `editar`, `trocar`, `anterior`, `proxima`), pedidos em fundo verde #00FF00 e recortados por `apps/bot/scripts/recortar-arte.ts`. Enquanto não subirem com `corepack pnpm emojis`, `ou()` e `emoOu()` (`ui.ts`) mostram o emoji genérico.
+- 16/12/2026, portal novo: 36 ícones `traco-<id>` (um por traço, sem cor de raridade; a raridade é da interface), pedidos em fundo verde #00FF00 (`output/emojis/pedido-tracos.md`).
+- 16/12/2026, portal novo: 23 ícones `flow-<id>` (um por Flow) e 5 `visual-<tipo>` (visuais da loja), mesmo método dos traços (`output/emojis/pedido-flow.md`), e 4 `pacote-*` para os pacotes de Shards.

@@ -97,3 +97,72 @@
 - `trocar.png` — duas setas em círculo.
 - `anterior.png` — seta para a esquerda (navegação).
 - `proxima.png` — seta para a direita (navegação).
+
+- `traco-artilheiro.png` — traço Artilheiro.
+- `traco-constituicao-atletica.png` — traço Constituição Atlética.
+- `traco-passo-leve.png` — traço Passo Leve.
+- `traco-controle-hipnotico.png` — traço Controle Hipnótico.
+- `traco-distribuidor-tatico.png` — traço Distribuidor Tático.
+- `traco-olhos-de-gato.png` — traço Olhos de Gato.
+- `traco-carrapato.png` — traço Carrapato.
+- `traco-faro-de-gol.png` — traço Faro de Gol.
+- `traco-arranque-explosivo.png` — traço Arranque Explosivo.
+- `traco-corpo-de-aco.png` — traço Corpo de Aço.
+- `traco-ginga-de-rua.png` — traço Ginga de Rua.
+- `traco-passe-de-trivela.png` — traço Passe de Trivela.
+- `traco-leitura-defensiva.png` — traço Leitura Defensiva.
+- `traco-reflexo-felino.png` — traço Reflexo Felino.
+- `traco-canhao-de-fora.png` — traço Canhão de Fora da Área.
+- `traco-visao-espacial.png` — traço Visão Espacial.
+- `traco-pernas-de-borracha.png` — traço Pernas de Borracha.
+- `traco-velocista-nato.png` — traço Velocista Nato.
+- `traco-dominio-aereo.png` — traço Domínio Aéreo.
+- `traco-cao-de-caca.png` — traço Cão de Caça.
+- `traco-muralha-viva.png` — traço Muralha Viva.
+- `traco-ego-de-artilheiro.png` — traço Ego de Artilheiro.
+- `traco-metavisao.png` — traço Metavisão.
+- `traco-danca-caotica.png` — traço Dança Caótica.
+- `traco-relampago.png` — traço Relâmpago.
+- `traco-fisico-monstruoso.png` — traço Físico Monstruoso.
+- `traco-imperador-da-zaga.png` — traço Imperador da Zaga.
+- `traco-guardiao-absoluto.png` — traço Guardião Absoluto.
+- `traco-devorador-de-gols.png` — traço Devorador de Gols.
+- `traco-olho-do-predador.png` — traço Olho do Predador.
+- `traco-visao-do-imperador.png` — traço Visão do Imperador.
+- `traco-monstro-interior.png` — traço Monstro Interior.
+- `traco-explosao-supersonica.png` — traço Explosão Supersônica.
+- `traco-rei-do-campo.png` — traço Rei do Campo.
+- `traco-sombra-implacavel.png` — traço Sombra Implacável.
+- `traco-muralha-divina.png` — traço Muralha Divina.
+- `pacote-punhado.png` — pacote de Shards Drible Certo: pilha do cristal `moeda-premium`.
+- `pacote-bolsa.png` — pacote Golaço: bolsa cheia de cristais.
+- `pacote-bau.png` — pacote Hat-trick: baú transbordando (também o botão da loja).
+- `pacote-cofre.png` — pacote Ego Supremo: cofre aberto com cristal coroado.
+- `flow-asas_do_ponta.png` — Flow Asas do Ponta.
+- `flow-bote_preciso.png` — Flow Bote Preciso.
+- `flow-cerco.png` — Flow Cerco.
+- `flow-coracao_de_ferro.png` — Flow Coração de Ferro.
+- `flow-coroa_do_campeao.png` — Flow Coroa do Campeão.
+- `flow-danca_sob_pressao.png` — Flow Dança sob Pressão.
+- `flow-disparada.png` — Flow Disparada.
+- `flow-ego_desperto.png` — Flow Ego Desperto.
+- `flow-flow_absoluto.png` — Flow Flow Absoluto.
+- `flow-ginga_viva.png` — Flow Ginga Viva.
+- `flow-instinto_de_gol.png` — Flow Instinto de Gol.
+- `flow-leitura_total.png` — Flow Leitura Total.
+- `flow-maestro.png` — Flow Maestro.
+- `flow-mente_de_xadrez.png` — Flow Mente de Xadrez.
+- `flow-olhar_imperial.png` — Flow Olhar Imperial.
+- `flow-passe_da_virada.png` — Flow Passe da Virada.
+- `flow-pe_de_vento.png` — Flow Pé de Vento.
+- `flow-reflexo_de_ouro.png` — Flow Reflexo de Ouro.
+- `flow-sangue_frio.png` — Flow Sangue Frio.
+- `flow-segundo_folego.png` — Flow Segundo Fôlego.
+- `flow-trem_desgovernado.png` — Flow Trem Desgovernado.
+- `flow-ultima_barreira.png` — Flow Última Barreira.
+- `flow-zona_do_artilheiro.png` — Flow Zona do Artilheiro.
+- `visual-aura.png` — visual da loja: aura do jogador.
+- `visual-moldura.png` — visual da loja: moldura do perfil.
+- `visual-trilha.png` — visual da loja: rastro da chuteira.
+- `visual-entrada.png` — visual da loja: entrada em campo.
+- `visual-comemoracao.png` — visual da loja: comemoração de gol.

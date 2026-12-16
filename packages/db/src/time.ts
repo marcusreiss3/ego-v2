@@ -42,3 +42,17 @@ export function weekKey(now = Date.now(), tz = TZ): string {
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
+
+/** Quando a chave do período (dia ou semana) muda: próxima meia-noite ou próximo domingo 00:00 no fuso configurado. */
+export function nextReset(period: 'daily' | 'weekly', now = Date.now()): number {
+  const key = period === 'daily' ? dayKey : weekKey;
+  const atual = key(now);
+  let a = now;
+  let b = now + (period === 'daily' ? 26 : 7 * 24 + 2) * 3_600_000;
+  while (b - a > 1000) {
+    const m = Math.floor((a + b) / 2);
+    if (key(m) === atual) a = m;
+    else b = m;
+  }
+  return b;
+}

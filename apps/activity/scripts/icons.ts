@@ -1,4 +1,4 @@
-// Gera cópias leves (128 px, WebP) dos ícones do Codex para a Activity.
+// Gera cópias leves (192 px, WebP) dos ícones do Codex para a Activity.
 // Só LÊ assets/icons/ (pasta do Codex, nunca editada) e escreve em client/public/icons/.
 // Uso: corepack pnpm --filter @ego/activity icons
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ for (const f of files) {
   try {
     if (statSync(dest).mtimeMs >= statSync(join(src, f)).mtimeMs) { skipped++; continue; }
   } catch { /* ainda não existe */ }
-  await sharp(join(src, f)).resize(128, 128, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 88, alphaQuality: 100 }).toFile(dest);
+  await sharp(join(src, f)).resize(192, 192, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp({ quality: 88, alphaQuality: 100 }).toFile(dest);
 }
 // lista do que existe, para o cliente cair no texto quando faltar ícone
 writeFileSync(join(out, "icons.json"), JSON.stringify(names.sort()));

@@ -9,3 +9,9 @@ data/
 coverage
 *.tsbuildinfo
 apps/activity/client/public/icons/
+output/
+# prévias: só código e arte-fonte; brutas e vídeos renderizados ficam no disco (os finais estão em apps/bot/assets/art/giro)
+previas/giro/fonte/bruta/
+previas/**/*.mp4
+previas/giro/*.webp
+previas/giro-isagi/*.webp

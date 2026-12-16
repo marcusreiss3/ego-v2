@@ -1,4 +1,4 @@
-// Ícones do Codex (assets/icons → client/public/icons em WebP 128 px, gerados por scripts/icons.ts).
+// Ícones do Codex (assets/icons → client/public/icons em WebP 192 px, gerados por scripts/icons.ts).
 // Sem o arquivo, a <img> some sozinha e fica só o texto.
 
 import type { Drop, GearSlot, Item, MaterialId, Rarity } from "@ego/content";

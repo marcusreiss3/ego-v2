@@ -3,7 +3,7 @@
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot, type PaymentMethod } from "@ego/content";
-import { capsOf, lineageSlotsAt, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
+import { capsOf, lineageSlotsAt, nextReset, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
 import { createCheckout, handleWebhook, mpReady, publicBase, PROVIDER } from "./payments";
 
 const COOKIE = "ego_session";
@@ -75,6 +75,8 @@ function state(repo: Repo, uid: string) {
     // progressão completa (nível/prestígio, atributos distribuídos/treinados/guardados, maestria, treino, missões,
     // builds, histórico). Só leitura: o servidor calcula tudo, o site nunca muda XP/maestria/pontos sozinho.
     progression: repo.progress.snapshot(uid),
+    // contagem até a renovação das missões
+    resets: { daily: nextReset("daily"), weekly: nextReset("weekly") },
     techPoints: { total: techPointsAt(c.level), free: techPointsFree(c) },
     treeResetCost: treeResetCost(c.level),
     slots: { lineages: lineageSlotsAt(c.level), actives: activeSlotsAt(c.level), awakening: c.level >= AWAKENING_LEVEL },
@@ -134,10 +136,7 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.progress.builds.swap(uid, Number(a.slot));
     case "dismantle":
       return repo.dismantle(uid, s(a.item));
-    case "traitRoll":
-      return repo.rollTrait(uid);
-    case "traitChoose":
-      return repo.chooseTrait(uid, s(a.id));
+    // girar e escolher traço é só no Discord (/perfil); aqui só abre o espaço
     case "traitBuySlot":
       return repo.buyTraitSlot(uid);
     case "testTrait":
@@ -202,7 +201,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     setSession(req, res, r.session, 7 * 86400);
     // /loja-premium manda direto para a aba Shards
     const aba = url.searchParams.get("aba") ?? "";
-    redirect(res, ["shards", "guias", "tracos", "passe", "missoes"].includes(aba) ? `/site/#${aba}` : "/site/");
+    redirect(res, ["shards", "guias", "tracos", "flow", "passe", "missoes", "mochila", "arvore", "linhagens"].includes(aba) ? `/site/#${aba}` : "/site/");
     return true;
   }
 
@@ -217,7 +216,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     if (!repo.getCharacter(id)) repo.createCharacter({ discordId: id, name });
     setSession(req, res, repo.createSession(id), 7 * 86400);
     const tab = url.searchParams.get("aba") ?? "";
-    redirect(res, ["perfil", "missoes", "passe", "arvore", "montagem", "linhagens", "mochila", "shards", "guias"].includes(tab) ? `/site/#${tab}` : "/site/");
+    redirect(res, ["perfil", "missoes", "passe", "arvore", "montagem", "linhagens", "tracos", "flow", "mochila", "shards", "guias"].includes(tab) ? `/site/#${tab}` : "/site/");
     return true;
   }
 
@@ -319,8 +318,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     }
     const r = act(repo, uid, body);
     const extra: Record<string, unknown> = "success" in r ? { success: r.success, chance: r.chance } : {};
-    // resultados de giro (traço e Flow) para a página animar
-    if (r.ok && "roll" in r) extra.roll = r.roll;
+    // resultados do giro de Flow para a página animar
     for (const k of ["claimed", "unlocked", "bought", "kindLabel", "preview", "reset"]) if (r.ok && k in r) extra[k] = (r as Record<string, unknown>)[k];
     if (r.ok && "results" in r) extra.results = (r.results as { flow: { id: string }; duplicate: boolean }[]).map((x) => ({ id: x.flow.id, duplicate: x.duplicate }));
     json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, ...state(repo, uid) } });

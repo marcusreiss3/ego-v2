@@ -29,7 +29,7 @@ import {
   itemName,
   itemStats,
   levelFromXp,
-  packTotal,
+  packIcon, packTotal,
   statLabel,
   upgradeChance,
   type AttrKey,
@@ -603,7 +603,7 @@ export async function pacotesArt(repo: Repo, uid: string): Promise<Buffer> {
     const naLinha = Math.min(cols, ps.length - Math.floor(i / cols) * cols);
     const x = (W - w * naLinha - 14 * (naLinha - 1)) / 2 + (i % cols) * (w + 14), y = 162 + Math.floor(i / cols) * 312;
     const extra = fp.enabled && !fp.used ? Math.floor((p.base * fp.percent) / 100) : 0;
-    t.painel(x, y, w, 296, { cor: COR.roxo, corte: 22, fundo: "#150F36" }).icone("moeda-premium", x + w / 2, y + 74, 100 + Math.min(3, i) * 8);
+    t.painel(x, y, w, 296, { cor: COR.roxo, corte: 22, fundo: "#150F36" }).icone(packIcon(packTotal(p)), x + w / 2, y + 74, 112 + Math.min(4, i) * 6);
     t.txt(p.name, x + w / 2, y + 150, 27, { a: "c", cor: COR.suave, max: w - 24 }).txt(mil(packTotal(p) + extra), x + w / 2, y + 192, 46, { a: "c", fonte: "titulo", max: w - 24 });
     if (p.bonus + extra) t.txt(`+${mil(p.bonus + extra)} de bônus`, x + w / 2, y + 226, 23, { a: "c", cor: COR.ok, max: w - 20 });
     t.etiqueta(brl(p.priceCents), x + 22, y + 264, w - 44, { cor: COR.ouro, cheia: true, size: 28, h: 44 });

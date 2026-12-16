@@ -110,7 +110,7 @@ function home(): string {
   const start = ["primeiros-passos", "criar-ficha", "tutorial"].map((s) => getGuide(s)!);
   return `<div class="card g-hero">
       <div>${glyph("guia", "gl xl")}</div>
-      <div><h1>Guias do EGO</h1><p>Tudo para começar a jogar e para consultar as regras no meio de uma partida ou montando a build. Os números vêm direto do jogo.</p></div>
+      <div><h1>Guias do EGO PROJECT</h1><p>Tudo para começar a jogar e para consultar as regras no meio de uma partida ou montando a build. Os números vêm direto do jogo.</p></div>
     </div>
     <div class="card g-start"><h2>${glyph("bola", "gl md")}Comece por aqui</h2><div class="g-start-list">${start
       .map((g, k) => `<a href="#guias/${g.slug}"><span class="n">${k + 1}</span><div><b>${esc(g.title)}</b><small>${md(g.summary)}</small></div></a>`)

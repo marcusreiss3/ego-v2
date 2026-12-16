@@ -22,6 +22,7 @@ import {
   PREMIUM_LIMITS,
   SHARD_SOURCES,
   getCosmetic,
+  packName,
   packTotal,
   type CosmeticDef,
   type CosmeticKind,
@@ -237,7 +238,7 @@ function sanitize(raw: unknown): PremiumConfig {
     const priceCents = int(p.priceCents, 0, PREMIUM_LIMITS.packPriceCents) ?? 0;
     packs.push({
       id: p.id,
-      name: String(p.name ?? p.id).slice(0, 40),
+      name: packName(p.id, String(p.name ?? p.id)).slice(0, 40),
       base,
       bonus: int(p.bonus, 0, PREMIUM_LIMITS.packShards) ?? 0,
       priceCents,
