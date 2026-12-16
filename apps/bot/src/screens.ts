@@ -298,14 +298,14 @@ export function gacha(c: CharacterRow, art?: Part): Part[] {
   ];
 }
 
-export function gachaResult(c: CharacterRow, results: SpinResult[], art?: Part): Part[] {
+export function gachaResult(c: CharacterRow, results: SpinResult[], art?: Part, mostrarNova = false): Part[] {
   const order = ["comum", "rara", "epica", "lendaria", "mitica"];
   const best = results.reduce((a, b) => (order.indexOf(b.rarity) > order.indexOf(a.rarity) ? b : a));
   const list = results
     .map((r) => `${e(`raridade-${r.rarity}`)} **${r.lineage.name}** · ${RARITY_LABEL[r.rarity]}${r.isNew ? " · **NOVA!**" : ` · Ressonância ${Math.min(MAX_RESONANCE, r.copies - 1)}`}`)
     .join("\n");
   return [
-    ...(art ? [art, text(results.length === 1 ? lineageBlock(best.lineage.id) : `### ${e(`raridade-${best.rarity}`)} Melhor do giro: ${best.lineage.name}\n-# ${RARITY_LABEL[best.rarity]} · ${best.lineage.style} · toque em Linhagens para ver e equipar`)] : [section(`## ${e(`raridade-${best.rarity}`)} ${best.lineage.name}\n**${RARITY_LABEL[best.rarity]}** · ${best.lineage.style}${best.isNew ? " · nova na coleção!" : ""}`, emojiUrl(`raridade-${best.rarity}`)), sep(), text(list)]),
+    ...(art ? [art, ...(mostrarNova ? [text(list)] : []), text(results.length === 1 ? lineageBlock(best.lineage.id) : `### ${e(`raridade-${best.rarity}`)} Melhor do giro: ${best.lineage.name}\n-# ${RARITY_LABEL[best.rarity]} · ${best.lineage.style} · toque em Linhagens para ver e equipar`)] : [section(`## ${e(`raridade-${best.rarity}`)} ${best.lineage.name}\n**${RARITY_LABEL[best.rarity]}** · ${best.lineage.style}${best.isNew ? " · nova na coleção!" : ""}`, emojiUrl(`raridade-${best.rarity}`)), sep(), text(list)]),
     text(`-# ${e("moeda-jogo")} ${num(c.coins)} moedas restantes`),
     row(
       btn(id("giro", c.discordId, "girar", 1), `De novo 1× · ${num(SPIN_COST)}`, { icon: "giro", disabled: c.coins < SPIN_COST }),

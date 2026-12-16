@@ -39,6 +39,7 @@ import {
   type RESTPostAPIChatInputApplicationCommandsJSONBody,
   type StringSelectMenuInteraction,
 } from "discord.js";
+import { animacaoScene, melhorAnimada, tocarAnimacao } from "./giro-linhagem";
 import { announceScene, profileColor, profileScene, profileView, spinningScene, type RankKind, type Who } from "./screens";
 import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaScene, itemScene, lineagesScene, missionsScene, rankingScene, trainingScene, traitsScene } from "./cenas";
 import { faixaFixa } from "./art/telas";
@@ -664,7 +665,9 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         if (!r.ok) return i.reply(notice(`${e("moeda-jogo")} ${r.error}`));
         await i.update(cenaEdit(RARITY_COLOR.lendaria, spinningScene(n === 10 ? "Girando 10×" : "Girando")));
         // o resultado é desenhado enquanto a animação roda
-        const [cena] = await Promise.all([gachaResultScene(r.character, r.results), new Promise((ok) => setTimeout(ok, 2200))]);
+        const animada = melhorAnimada(r.results.map((x) => x.lineage.id));
+        const [cena] = await Promise.all([gachaResultScene(r.character, r.results, animada), new Promise((ok) => setTimeout(ok, 2200))]);
+        if (animada) await tocarAnimacao(animada, () => i.editReply(cenaEdit(RARITY_COLOR.lendaria, animacaoScene(animada))));
         const best = r.results.map((x) => x.rarity).sort((a, b) => ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(b) - ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(a))[0];
         return i.editReply(cenaEdit(RARITY_COLOR[best], cena));
       }

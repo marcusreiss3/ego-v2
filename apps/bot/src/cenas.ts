@@ -4,6 +4,7 @@
 import { ATTR_LABEL, getLineage, itemName, type AttrKey, type Item } from "@ego/content";
 import type { CharacterRow, Repo, SpinResult } from "@ego/db";
 import { atributosArt, buildsArt, giroArt, itemArt, linhagemArt, linhagensArt, missoesArt, mochilaArt, rankingArt, resultadoGiroArt, tracosDaFicha, treinoArt } from "./art/telas";
+import { finalScene } from "./giro-linhagem";
 import { buildsScreen, missionsScreen, trainingScreen, type MissionTab } from "./progress-screens";
 import { RANK_LABEL, attributes, backpack, gacha, gachaResult, itemDetail, lineages, ranking, traitsScreen, type RankKind } from "./screens";
 import { comArte, num, type Cena } from "./ui";
@@ -13,7 +14,16 @@ export const attributesScene = (c: CharacterRow, amount: number, msg = ""): Prom
 
 export const gachaScene = (c: CharacterRow): Promise<Cena> => comArte("giro", `Giro de linhagem: chances e garantias. Saldo de ${num(c.coins)} moedas`, () => giroArt(c), (art) => gacha(c, art));
 
-export const gachaResultScene = (c: CharacterRow, rs: SpinResult[]): Promise<Cena> =>
+/** Resultado do giro. Com linhagem animada, o final da animação abre a tela (no giro de 10, seguido dos dez resultados). */
+export async function gachaResultScene(c: CharacterRow, rs: SpinResult[], animada: string | null = null): Promise<Cena> {
+  if (!animada) return resultadoScene(c, rs);
+  const fim = finalScene(animada);
+  if (rs.length === 1) return { parts: gachaResult(c, rs, fim.parts[0], true), files: fim.files };
+  const todos = await resultadoScene(c, rs);
+  return { parts: [...fim.parts, ...todos.parts], files: [...fim.files, ...todos.files] };
+}
+
+const resultadoScene = (c: CharacterRow, rs: SpinResult[]): Promise<Cena> =>
   comArte("resultado", `Resultado do giro: ${rs.map((r) => `${r.lineage.name}${r.isNew ? " (nova)" : ""}`).join(", ")}`, () => resultadoGiroArt(c, rs), (art) => gachaResult(c, rs, art));
 
 export function lineagesScene(c: CharacterRow, picked: string | null, msg = ""): Promise<Cena> {

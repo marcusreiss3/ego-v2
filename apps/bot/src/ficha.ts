@@ -40,6 +40,7 @@ import {
 } from "discord.js";
 import { etapasArt, faixaArt, fichaArt, linhagemArt, tracosArt, type Etapa, type Faixa } from "./art/telas";
 import { COR } from "./art/kit";
+import { animacaoScene, finalScene, temGiroAnimado, tocarAnimacao } from "./giro-linhagem";
 import { lineageBlock, spinningScene } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, comArte, e, emoOu, emojiUrl, gallery, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 import { isStaff } from "./staff";
@@ -104,6 +105,8 @@ export interface PanelCtx {
   image: FichaImage | null;
   /** Giro em andamento (animação). */
   spinning?: boolean;
+  /** Linhagem cuja animação própria está tocando (dentro do giro em andamento). */
+  animada?: string | null;
   /** Giro inicial de traço (null = ainda não girou). */
   traitRoll?: FichaTraitRoll | null;
   /** Estado final (enviada). */
@@ -146,10 +149,15 @@ function oddsLine(): string {
 
 /** Corpo da etapa atual: o que fazer, conteúdo e botões. */
 async function resultScene(d: FichaDraft, ctx: PanelCtx): Promise<Cena | null> {
+  if (ctx.spinning && ctx.animada) return animacaoScene(ctx.animada);
   if (ctx.spinning) return d.step === "linhagem" || d.step === "traco" ? spinningScene(d.step === "linhagem" ? "Girando sua linhagem" : "Sorteando seu traço") : null;
   if (d.step === "linhagem") {
     const show = d.rolled ?? d.lineage;
     if (!show) return null;
+    if (d.rolled && temGiroAnimado(d.rolled)) {
+      const fim = finalScene(d.rolled);
+      return { parts: [...fim.parts, text(lineageBlock(d.rolled))], files: fim.files };
+    }
     return comArte("linhagem", `Linhagem ${getLineage(show)!.name}`, () => linhagemArt(show, { rotulo: d.rolled ? "Resultado do giro" : "Linhagem atual" }), (art) => [art ?? section(`## ${lineageLine(show)}`, emojiUrl(`raridade-${getLineage(show)!.rarity}`)), text(lineageBlock(show))]);
   }
   const tr = ctx.traitRoll;
@@ -304,6 +312,8 @@ export async function fichaPanel(d: FichaDraft, ctx: PanelCtx): Promise<Panel> {
   if (d.reviewing && d.step !== "revisao") nav.push(btn(fid(d.discordId, "ir", "revisao"), "Voltar à revisão").setEmoji(emoOu("check-in", "📋")));
   else if (!d.reviewing && d.step !== "nome") nav.push(btn(fid(d.discordId, "voltar"), "Etapa anterior").setEmoji(emoOu("anterior", "◀️")));
   nav.push(btn(fid(d.discordId, "cancelar"), "Cancelar ficha", { style: ButtonStyle.Danger }));
+  // durante o giro, sair da etapa faria o resultado aparecer por cima da tela nova
+  if (ctx.spinning) for (const b of nav) b.setDisabled(true);
   parts.push(row(...nav));
   return { container: card(color, parts), files };
 }
@@ -508,6 +518,8 @@ export function setupFicha(repo: Repo, client: Client) {
       await i.deferUpdate();
       await i.editReply(editOf(await panelOf(draft, { spinning: true })));
       const [fim] = await Promise.all([panelOf(F.getDraft(uid) ?? draft), new Promise((ok) => setTimeout(ok, 2200))]);
+      const animada = draft.step === "linhagem" && draft.rolled && temGiroAnimado(draft.rolled) ? draft.rolled : null;
+      if (animada) await tocarAnimacao(animada, async () => i.editReply(editOf(await panelOf(draft, { spinning: true, animada }))));
       return i.editReply(editOf(fim));
     };
 

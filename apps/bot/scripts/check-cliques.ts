@@ -3,11 +3,12 @@
 // Uso (de apps/bot): node --import tsx scripts/check-cliques.ts
 import { MessageFlags, MessagePayload } from "discord.js";
 import sharp from "sharp";
-import { REGIONAL_TEAMS } from "@ego/content";
+import { REGIONAL_TEAMS, allLineages } from "@ego/content";
 import { openDb } from "@ego/db";
 import * as CE from "../src/cenas";
 import { setupEvents } from "../src/events";
 import { setupFicha } from "../src/ficha";
+import { animacaoScene, melhorAnimada, temGiroAnimado } from "../src/giro-linhagem";
 import { setupPass } from "../src/passe";
 import { setupPremium } from "../src/premium";
 import { spinningScene } from "../src/screens";
@@ -108,6 +109,16 @@ const c = repo.getCharacter(uid)!;
 const paineis: Record<string, () => Cena | Promise<Cena>> = { atributos: () => CE.attributesScene(c, 1), mochila: () => CE.backpackScene(repo, c), girando: () => spinningScene("Girando") };
 for (const eph of [true, false]) for (const [n, f] of Object.entries(paineis)) await clica(`${n} ${eph ? "privado" : "público"}`, (i) => mostrar(i, 1, f), { eph });
 
+// giro das linhagens com animação própria: a animação, o final do giro de 1 e o do giro de 10
+const animadas = allLineages().filter((l) => temGiroAnimado(l.id));
+if (!animadas.length) erro("nenhuma linhagem com animação de giro");
+const tirada = (l: (typeof animadas)[number], k: number) => ({ lineage: l, rarity: l.rarity, isNew: k === 0, copies: k + 1 });
+for (const l of animadas) {
+  const um = [tirada(l, 0)], dez = Array.from({ length: 10 }, (_, k) => tirada(l, k));
+  for (const f of [() => animacaoScene(l.id), () => CE.gachaResultScene(c, um, l.id), () => CE.gachaResultScene(c, dez, l.id)]) await clica(`giro ${l.id}`, (i) => mostrar(i, 1, f));
+}
+if (melhorAnimada(["isagi", "sae", "kaiser"]) !== "sae") erro("o giro de 10 deveria animar a mais rara");
+
 // evento do anúncio ao campeão
 const ev = setupEvents(repo, client);
 const escola = REGIONAL_TEAMS[1].id;
@@ -130,6 +141,13 @@ await painelEvento(true);
 // criação de ficha até a aprovação
 repo.deleteCharacter(uid);
 const F = repo.fichas;
+const girar = F.roll;
+F.roll = (id, pos, rng) => {
+  // sai sempre o Isagi, para passar pela animação
+  const r = girar(id, pos, rng);
+  if (r.ok) F.saveDraft(Object.assign(r.draft, { rolled: "isagi" }));
+  return r;
+};
 const ficha = setupFicha(repo, client);
 F.saveDraft(Object.assign(F.createDraft(uid), { name: "Kenji Mori", age: 15, step: "sexo" }));
 for (const a of ["sexo|masculino", "girar|linha", "aceitar", "tgirar"]) await clica(`fc|${uid}|${a}`, ficha.onComponent);
