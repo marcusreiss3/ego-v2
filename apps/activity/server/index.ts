@@ -874,6 +874,13 @@ httpServer.on("request", async (req, res) => {
     }
     return;
   }
+  // arte, ícones e fontes ficam no aparelho de quem abre pelo endereço público (celular não baixa tudo de novo);
+  // em localhost continua sem cache, para ver a arte nova na hora
+  if (req.headers["cf-connecting-ip"] && /^\/(arte|icons|fonts)\//.test(req.url ?? "")) {
+    const writeHead = res.writeHead.bind(res) as (status: number, headers?: Record<string, unknown>) => typeof res;
+    res.writeHead = ((status: number, headers?: Record<string, unknown>) =>
+      writeHead(status, status === 200 || status === 304 ? { ...headers, "Cache-Control": "public, max-age=3600, stale-while-revalidate=604800" } : headers)) as typeof res.writeHead;
+  }
   vite.middlewares(req, res);
 });
 

@@ -58,7 +58,7 @@ import { ATTR_ICON, flowArte, glyph } from "./glyphs";
 import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
 import { contar, faiscas, festa } from "./festa";
 import { irNivel, ligarTrilha, passTab, premio, rolarTrilha } from "./passe";
-import { missoesTela, type MissionPeriodView } from "./missoes";
+import { missoesTela, poseDe, type MissionPeriodView } from "./missoes";
 import { bindTryOn, hideTryOn } from "./tryon";
 import { cartazes, collectionSection, flipCard, hiddenCount, left, lojaHero, packModal, packsSection, passBuyModal, resetModal, weeklyBuyModal, weeklyTab, type Compra, type PassView, type StorePremium, type WeeklyView } from "./store";
 
@@ -262,7 +262,7 @@ function loginScreen() {
 /** Guias sem login: só a marca, os guias e Entrar. */
 function anonGuides() {
   S = null;
-  $("#nav").innerHTML = `<a class="marca" href="#guias">EGO PROJECT</a><div class="m1"><button aria-current="page"><b>Guias do jogo</b></button></div><div class="m2"><button data-anon="entrar">Entrar</button></div>`;
+  $("#nav").innerHTML = `<a class="marca" href="#guias">EGO PROJECT</a><div class="m1"><button aria-current="page"><b>Guias do jogo</b></button></div><div class="m2"><button data-anon="entrar">Entrar</button></div><div class="m-topo"><button onclick="location.hash='guias'">EGO PROJECT</button><button class="btn primary" data-anon="entrar">Entrar</button></div>`;
   setSala("guias");
   $("#app").innerHTML = guidesTab();
 }
@@ -321,6 +321,50 @@ const MENU: [Tab, string, string][] = [
 ];
 const MENU2: [Tab, string][] = [["missoes", "Missões"], ["passe", "Passe de batalha"], ["guias", "Guias do jogo"]];
 const ABAS: Tab[] = ["inicio", "perfil", "missoes", "passe", "arvore", "montagem", "linhagens", "tracos", "flow", "mochila", "shards", "guias"];
+/** Celular: o que fica sempre na barra de baixo; o resto sobe no Menu. */
+const BARRA: [Tab, string, string][] = [["inicio", "Início", "bola"], ["perfil", "Jogador", "ficha-nome"], ["arvore", "Habilidades", "despertar"], ["mochila", "Mochila", "chuteira"]];
+const NO_MENU: [Tab, string, string][] = [["missoes", "Missões", "missao"], ["passe", "Passe", "passe-temporada"], ["linhagens", "Linhagens", "ficha-linhagem"], ["tracos", "Traços e Flow", "ficha-traco"], ["guias", "Guias", "guia"]];
+const menuCelular = () => `<div class="m-topo"><button data-tab="inicio" aria-label="EGO PROJECT, início">EGO PROJECT</button><span class="m-saldo"></span></div>
+  <div class="m-fundo" data-act="fecharFolha"></div>
+  <div class="m-folha" id="mfolha"><button class="loja" data-tab="shards">${icon("pacote-bau")}<span>Loja de Shards<small></small></span></button>${NO_MENU.map(([k, n, ic]) => `<button data-tab="${k}">${icon(ic)}${n}<i></i></button>`).join("")}<button class="sair" data-act="sair">Sair</button></div>
+  <div class="m-barra">${BARRA.map(([k, n, ic]) => `<button data-tab="${k}">${icon(ic)}${n}</button>`).join("")}<button data-act="menu" aria-expanded="false" aria-controls="mfolha"><span class="m-riscos"><u></u><u></u><u></u></span>Menu<em hidden></em></button></div>`;
+const celular = () => matchMedia("(max-width: 700px)").matches;
+
+/** Abre ou fecha o menu completo do celular. */
+function abrirMenu(on: boolean) {
+  document.body.classList.toggle("menu-on", on);
+  document.querySelector('[data-act="menu"]')?.setAttribute("aria-expanded", String(on));
+}
+/** Painel que sobe no celular com uma cópia do cartão `sel` (o toque nos botões vale igual). */
+function abrirFolha(sel: string) {
+  const el = document.querySelector<HTMLElement>(`#app ${sel}`);
+  if (!el || !celular()) return;
+  let f = document.getElementById("folha");
+  if (!f) {
+    f = document.createElement("div");
+    f.id = "folha";
+    f.setAttribute("role", "dialog");
+    document.body.append(f);
+  }
+  f.innerHTML = `<div class="x"><button data-act="fecharFolha">Fechar</button></div>`;
+  f.append(el.cloneNode(true));
+  f.setAttribute("aria-label", el.querySelector("h1,h2")?.textContent ?? "Detalhe");
+  f.scrollTop = 0;
+  document.body.classList.add("folha-on");
+  f.querySelector("button")!.focus({ preventScroll: true });
+}
+const fecharFolha = () => document.body.classList.remove("folha-on");
+addEventListener("keydown", (e) => { if (e.key === "Escape") { abrirMenu(false); fecharFolha(); } });
+// linhagens no celular: deslizar o dedo troca de carta
+let dedo: [number, number] | null = null;
+document.addEventListener("touchstart", (e) => { dedo = (e.target as HTMLElement).closest(".cor") ? [e.touches[0].clientX, e.touches[0].clientY] : null; }, { passive: true });
+document.addEventListener("touchend", (e) => {
+  if (!dedo) return;
+  const dx = e.changedTouches[0].clientX - dedo[0], dy = e.changedTouches[0].clientY - dedo[1];
+  dedo = null;
+  if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) document.querySelector<HTMLElement>(`.seta[data-seta="${dx < 0 ? "p" : "a"}"]`)?.click();
+}, { passive: true });
+
 /** Aba que fica acesa no menu. */
 const PAI: Partial<Record<Tab, Tab>> = { montagem: "arvore", flow: "tracos" };
 /** Sala de fundo de cada aba (public/arte/sala-*.webp). */
@@ -357,8 +401,13 @@ function menu() {
     nav.innerHTML = `<button class="marca" data-tab="inicio" aria-label="EGO PROJECT, início">EGO PROJECT</button>
       <div class="m1">${MENU.map(([k, n, d]) => `<button data-tab="${k}"><b>${n}</b><small>${d}</small></button>`).join("")}</div>
       <button class="m-loja" data-tab="shards">${icon("pacote-bau")}<span><b>Loja de Shards</b><small></small></span><em aria-hidden="true">!</em></button>
-      <div class="m2">${MENU2.map(([k, n]) => `<button data-tab="${k}">${n}<i></i></button>`).join("")}<button data-act="sair">Sair</button></div>`;
-  nav.querySelectorAll<HTMLElement>("[data-tab]:not(.marca)").forEach((b) => {
+      <div class="m2">${MENU2.map(([k, n]) => `<button data-tab="${k}">${n}<i></i></button>`).join("")}<button data-act="sair">Sair</button></div>${menuCelular()}`;
+  nav.querySelector(".m-saldo")!.innerHTML = saldo();
+  nav.querySelector(".m-barra [data-act=menu]")?.classList.toggle("aqui", !BARRA.some(([b]) => b === at));
+  const avisoMenu = nav.querySelector<HTMLElement>(".m-barra em");
+  if (avisoMenu) avisoMenu.hidden = !passClaimable() && !novidadeLoja();
+  nav.querySelector(".m-folha .loja small")!.textContent = novidadeLoja() ?? `Você tem ${num(S!.premium.balance)}`;
+  nav.querySelectorAll<HTMLElement>("[data-tab]:not(.marca, .m-topo *, .m-folha .loja)").forEach((b) => {
     const on = b.dataset.tab === at;
     const r = b.getBoundingClientRect();
     if (on && !b.hasAttribute("aria-current") && nav.scrollWidth > nav.clientWidth && (r.left < 0 || r.right > nav.clientWidth)) nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.offsetWidth / 2, behavior: novo ? "auto" : "smooth" });
@@ -398,6 +447,8 @@ function render() {
     return;
   }
   if (!S?.char) return aviso(`${icon("ficha-nome", "ico xl")}<h1>Falta a sua ficha</h1><p>Use <b>/ficha</b> no Discord para criar o seu jogador. Depois de aprovada, ela aparece aqui.</p>`);
+  fecharFolha();
+  abrirMenu(false);
   const c = S.char;
   if (tab === "shards") marcarLoja();
   menu();
@@ -433,6 +484,7 @@ function render() {
   else for (const [k, x] of rolagem) { const n = app.querySelector<HTMLElement>(`[data-rola="${k}"]`); if (n) n.scrollLeft = x; }
   // a tela é redesenhada inteira: devolve o foco ao mesmo botão (teclado e leitor de tela)
   if (focado !== "{}") [...app.querySelectorAll<HTMLElement>("button,a,input")].find((x) => assina(x) === focado)?.focus({ preventScroll: true });
+  if (tab === "mochila") ligarSetas();
   if (tab === "linhagens") girarFila();
   if (tab === "passe") {
     ligarTrilha();
@@ -554,58 +606,78 @@ function profile(c: Char) {
   const ph = photoUrl();
   const st = staminaOf(c);
   const frame = getCosmetic(s.premium.equipped.moldura);
-  const fato = (ic: string, v: string, n: string) => `<li>${icon(ic)}<b>${v}</b><span>${n}</span></li>`;
-  return `${topo("Jogador", `${c.position === "goleiro" ? "Goleiro" : "Jogador de linha"}${f ? `, ${f.age} anos` : ""}`, saldo())}
-  <div class="prof">
-    <div>
-      <div class="portrait ${frame ? `cframe fx-${frame.fx}` : ""}" style="${RVAR(l.rarity)}${frame ? `;--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}">
-        ${ph ? `<img class="ph" src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo>` : `<img class="ph sem" src="${figura("camisa")}" alt="">`}
-        <div class="plate"><b>${esc(c.name)}</b><span>Nível ${c.level}, ${l.name}</span></div>
-      </div>
-      ${f ? `<p class="muted look">Aparência: ${esc(f.appearance.character)}, de ${esc(f.appearance.work)}</p>` : ""}
-      <ul class="fatos">
-        ${fato("trofeu-regional", AREA_LABEL[c.area], "área")}
-        ${fato("estado-embalado", String(c.streak), c.streak === 1 ? "vitória seguida" : "vitórias seguidas")}
-        ${fato("folego", String(st.max), "de fôlego máximo")}
-        ${fato("acao-corrida", `+${st.regen}`, `de fôlego por turno, +${st.rest} parado`)}
-        ${fato("estado-cansado", String(st.sprint), `de fôlego por corrida; cansa abaixo de ${st.tired}`)}
+  const nas = nomeCamisa(c.name);
+  const foto = ph
+    ? `<div class="jg-foto ${frame ? `cframe fx-${frame.fx}` : ""}" style="${frame ? `--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}"><img src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo></div>`
+    : `<div class="jg-cam ${mulher() ? "mulher" : ""}" style="--n:${Math.min(1, 7 / nas.length)}"><img src="${figura("camisa")}" alt=""><b>${esc(nas)}</b><i>${c.level}</i></div>`;
+  const cansa = (st.tired / st.max) * 100;
+  return `<section class="jg" style="${RVAR(l.rarity)}">
+    <span class="pal-raio" aria-hidden="true"></span>${faiscas(14)}
+    ${foto}
+    <div class="jg-id">
+      <h1>${esc(c.name)}</h1>
+      <p class="jg-sub">${c.position === "goleiro" ? "Goleiro" : "Jogador de linha"}${f ? `, ${f.age} anos` : ""}${f ? `<br>Aparência: ${esc(f.appearance.character)}, de ${esc(f.appearance.work)}` : ""}</p>
+      <ul class="jg-sel">
+        <li class="nv"><img src="${arte("emblema")}" alt=""><b>${c.level}</b><span>Nível</span></li>
+        <li><img class="mi" src="${arte(`mini-${l.id}`)}" alt=""><b>${l.name}</b><span>Linhagem</span></li>
+        <li>${icon("trofeu-regional")}<b>${AREA_LABEL[c.area]}</b><span>Área</span></li>
+        <li class="${c.streak > 1 ? "quente" : ""}">${icon("estado-embalado")}<b>${c.streak}</b><span>${c.streak === 1 ? "Vitória seguida" : "Vitórias seguidas"}</span></li>
       </ul>
     </div>
-    ${attributes(c)}
-  </div>
+    <div class="jg-dir">${saldo()}
+      <div class="fol">
+        <div class="fol-n">${icon("folego")}<b data-conta="${st.max}">${st.max}</b><span>de fôlego<br>máximo</span></div>
+        <div class="fol-b" title="Abaixo de ${st.tired} o jogador cansa"><u></u><i style="width:${cansa}%"></i></div>
+        <p>Cansa abaixo de <b>${st.tired}</b></p>
+        <ul><li><b>+${st.regen}</b>por turno</li><li><b>+${st.rest}</b>parado</li><li class="gasta"><b>${st.sprint}</b>por corrida</li></ul>
+      </div>
+    </div>
+  </section>
+  ${attributes(c)}
   ${history()}`;
 }
+
+/** Cena da carta de cada atributo: sala de fundo e jogada. */
+const ATTR_CENA: Record<AttrKey, string> = { finalizacao: "estadio", passe: "estadio", drible: "treino", velocidade: "corredor", defesa: "estadio", fisico: "treino", reflexo: "estadio" };
+/** Atributo que acabou de subir (a carta comemora uma vez). */
+let subiu: { attr: AttrKey; de: number } | null = null;
 
 function attributes(c: Char) {
   const s = S!;
   const keys: AttrKey[] = c.position === "goleiro" ? ["reflexo", "passe", "drible", "velocidade", "defesa", "fisico"] : ["finalizacao", "passe", "drible", "velocidade", "defesa", "fisico"];
   const by = s.progression?.attrs.byAttr;
   const spentTotal = s.progression?.attrs.spent ?? keys.reduce((n, k) => n + (by?.[k]?.spent ?? 0), 0);
-  const scale = Math.max(20, ...keys.map((k) => Math.max(s.caps[k], c.attrs[k])));
   const free = c.freePoints;
   const cantPay = !!s.respecCost && c.coins < s.respecCost;
   const respecWhy = !spentTotal ? "Nenhum ponto distribuído para devolver" : cantPay ? `Faltam ${num(s.respecCost - c.coins)} moedas` : "Devolve todos os pontos distribuídos";
-  const rows = keys
-    .map((k) => {
+  const cartas = keys
+    .map((k, i) => {
       const v = c.attrs[k], cap = s.caps[k], b = by?.[k], full = v >= cap;
+      const n = Math.min(attrStep, free, cap - v);
+      const novo = subiu?.attr === k && v > subiu.de ? subiu.de : null;
       const meta = b ? [b.spent ? `${b.spent} de pontos` : "", b.trained ? `${b.trained} de treino` : "", b.stored ? `${b.stored} guardado${b.stored > 1 ? "s" : ""}` : ""].filter(Boolean).join(", ") : "";
-      return `<div class="attr ${full ? "full" : ""}">${icon(ATTR_ICON[k])}
-        <div><div class="attr-top"><b>${ATTR_LABEL[k]}</b><span class="muted">${meta}</span></div>
-          <div class="abar" title="${v} de ${cap}, o teto da sua linhagem principal"><i class="cap" style="width:${(cap / scale) * 100}%"></i><i class="fill" style="width:${(v / scale) * 100}%"></i></div></div>
-        <span class="val"><b>${v}</b> de ${cap}</span>
-        ${full ? `<span class="teto">No teto</span>` : free ? `<button class="btn primary" data-spend="${k}" aria-label="Gastar ${Math.min(attrStep, free, cap - v)} em ${ATTR_LABEL[k]}">+${Math.min(attrStep, free, cap - v)}</button>` : "<span></span>"}
-      </div>`;
+      // um gomo por ponto até o teto; os que o próximo clique acende ficam piscando
+      const gomos = Array.from({ length: cap }, (_, g) => `<i style="--g:${g}" class="${g < v ? (novo !== null && g >= novo ? "on novo" : "on") : g < v + n ? "prox" : ""}"></i>`).join("");
+      return `<article class="ac ${full ? "full" : ""} ${novo !== null ? "subiu" : ""}" style="--i:${i}">
+        <div class="ac-cena"><img class="mc-sala" src="${arte(`sala-${ATTR_CENA[k]}`)}" alt=""><img class="ac-fig ${k}" src="${poseDe(k, mulher())}" alt="">
+          <h3><b data-conta="${v}">${v}</b>${ATTR_LABEL[k]}</h3>
+          ${full ? `<span class="carimbo ouro">No teto</span>` : ""}</div>
+        <div class="ac-pe">${icon(ATTR_ICON[k])}
+          <div><div class="gomos" title="${v} de ${cap}, o teto da sua linhagem principal">${gomos}</div><p><b>${v}</b> de ${cap}<small>${meta}</small></p></div>
+          ${!full && free ? `<button class="ac-mais" data-spend="${k}" aria-label="Gastar ${n} em ${ATTR_LABEL[k]}">+${n}</button>` : ""}</div>
+      </article>`;
     })
     .join("");
-  return `<div class="card">
-    <div class="attr-head"><h2>Atributos</h2>
-      <span class="pts ${free ? "has" : ""}"><b>${free}</b> ${free === 1 ? "ponto livre" : "pontos livres"}</span>
-      ${free > 1 ? `<div class="seg" role="group" aria-label="Pontos por clique">${[1, 5].map((n) => `<button class="${attrStep === n ? "on" : ""}" data-step="${n}">+${n}</button>`).join("")}</div>` : ""}</div>
-    <div class="attrs">${rows}</div>
-    <div class="attr-pe"><button class="toggle ${c.autoAttrs ? "on" : ""}" data-act="autoAttrs" aria-pressed="${c.autoAttrs}"><i></i>Distribuir sozinho ao subir de nível</button>
-      <button class="btn" data-act="resetAttrs" title="${respecWhy}" ${!spentTotal || cantPay ? "disabled" : ""}>Redistribuir ${s.respecCost ? `${icon("moeda-jogo")}${num(s.respecCost)}` : "de graça"}</button></div>
-    <p class="muted">A parte clara da barra vai até o teto da sua linhagem principal. Linhagens secundárias e talentos da árvore aumentam o teto.</p>
-  </div>`;
+  return `<section class="ats">
+    <header class="at-cab ${free ? "tem" : ""}">
+      <div class="at-pts"><b>${free}</b><div><h2>Atributos</h2><span>${free === 1 ? "ponto livre" : "pontos livres"}</span></div></div>
+      ${free > 1 ? `<div class="seg" role="group" aria-label="Pontos por clique">${[1, 5].map((n) => `<button class="${attrStep === n ? "on" : ""}" data-step="${n}" aria-pressed="${attrStep === n}">+${n}</button>`).join("")}</div>` : ""}
+      <div class="at-ac"><button class="toggle ${c.autoAttrs ? "on" : ""}" data-act="autoAttrs" aria-pressed="${c.autoAttrs}"><i></i>Distribuir sozinho ao subir de nível</button>
+        <button class="btn" data-act="resetAttrs" title="${respecWhy}" ${!spentTotal || cantPay ? "disabled" : ""}>Redistribuir ${s.respecCost ? `${icon("moeda-jogo")}${num(s.respecCost)}` : "de graça"}</button></div>
+    </header>
+    <div class="ac-grid">${cartas}</div>
+    <p class="at-nota">Cada barra vai até o teto da sua linhagem principal. Linhagens secundárias e talentos da árvore aumentam o teto.</p>
+  </section>`;
 }
 
 function history() {
@@ -614,9 +686,11 @@ function history() {
   const LBL = { w: "Vitória", d: "Empate", l: "Derrota" };
   const n = { w: 0, d: 0, l: 0 };
   for (const m of ms) n[res(m)]++;
-  return `<section class="hist"><h2>Últimas partidas ${ms.length ? `<small>${plural(n.w, "vitória", "vitórias")}, ${plural(n.d, "empate", "empates")}, ${plural(n.l, "derrota", "derrotas")}</small>` : ""}</h2>
-    ${ms.length ? `<div class="mlist">${ms.map((m) => { const r = res(m); return `<div class="match ${r}"><b>${LBL[r]}</b><span>${esc(MODE_LABEL(m.mode))}${m.xp ? `, +${num(m.xp)} XP` : ""}</span><small class="muted">${ago(m.createdAt)}</small></div>`; }).join("")}</div>`
-      : `<div class="empty">${icon("apito", "ico lg")}<b>Nenhuma partida ainda</b><p>Abra a Activity do EGO no Discord e jogue contra bots ou outros jogadores. O resultado e o XP aparecem aqui.</p></div>`}</section>`;
+  const conta = (r: "w" | "d" | "l", um: string, mais: string) => `<li class="${r}"><b>${n[r]}</b>${n[r] === 1 ? um : mais}</li>`;
+  return `<section class="hist">
+    <header><h2>Últimas partidas</h2>${ms.length ? `<ul>${conta("w", "vitória", "vitórias")}${conta("d", "empate", "empates")}${conta("l", "derrota", "derrotas")}</ul>` : ""}</header>
+    ${ms.length ? `<div class="mlist">${ms.map((m, i) => { const r = res(m); return `<div class="match ${r}" style="--i:${i}"><b>${LBL[r]}</b><span>${esc(MODE_LABEL(m.mode))}</span>${m.xp ? `<em>${icon("xp")}+${num(m.xp)} XP</em>` : ""}<small>${ago(m.createdAt)}</small></div>`; }).join("")}</div>`
+      : `<div class="hist-vz">${icon("apito")}<div><b>Nenhuma partida ainda</b><p>Abra a Activity do EGO no Discord e jogue contra bots ou outros jogadores. O resultado e o XP aparecem aqui.</p></div></div>`}</section>`;
 }
 
 // ---------- missões (desenho em missoes.ts) ----------
@@ -878,7 +952,7 @@ function tree(c: Char) {
   return `${topo("Habilidades", gol ? "Avance pelo campo até o gol: o Despertar." : "Avance pelo campo e evolua cada técnica.", `<span class="pt"><b>${s.techPoints.free}</b>${s.techPoints.free === 1 ? "ponto" : "pontos"}<br>para gastar</span>`)}
   <div class="hab-cab">${subabas(HAB)}${linTabs(c)}</div>
   <div class="hab"><div>
-      <div class="cpo"><svg viewBox="0 0 1500 880" preserveAspectRatio="none" aria-hidden="true">${linhas}</svg>${campo.map(no).join("")}</div>
+      <div class="cpo"><svg viewBox="0 0 1500 880" preserveAspectRatio="none" aria-hidden="true">${linhas}</svg>${campo.map(no).join("")}</div><p class="dica so-mob">Toque numa técnica ou num talento para ver e liberar.</p>
       ${talents.length ? `<div class="bco"><h3>Talentos</h3>${talents.map((n) => { const st = nodeState(c, n), t = nodeTitle(n); return `<button class="tl ${NODE_STATE[st]}" data-node="${n.id}" aria-pressed="${selNode === n.id}">${icon(t.icon)}${esc(t.name)}</button>`; }).join("")}</div>` : ""}
       <dl class="pas">${l.passives.map((p) => `<div><dt>${esc(p.name)}</dt><dd>${esc(p.desc)}</dd></div>`).join("")}</dl>
     </div>${nodePanel(c, l)}</div>
@@ -997,8 +1071,36 @@ function lineagesTab(c: Char) {
 // ---------- mochila ----------
 
 const gearSlots = (c: Char) => (Object.keys(SLOTS) as GearSlot[]).filter((x) => !SLOTS[x].keeperOnly || c.position === "goleiro");
-/** Peça no corpo: caixa (x, y) e o ponto da figura para onde a linha aponta, em %. */
-const CORPO: Record<GearSlot, [number, number, number, number]> = { faixa: [9, 12, 23, 18], munhequeira: [86, 12, 66, 23], meiao: [62, 89, 31, 79], caneleira: [9, 68, 24, 70], chuteira: [91, 62, 60, 57], luvas: [9, 42, 19, 36] };
+/** Lado do palco em que cada espaço fica (o Isagi no meio). */
+const LADO: Record<"esq" | "dir", GearSlot[]> = { esq: ["faixa", "luvas", "caneleira"], dir: ["munhequeira", "meiao", "chuteira"] };
+/** Onde cada peça fica no desenho do Isagi (fração da imagem, que é 2:3). */
+const NO_CORPO: Record<GearSlot, [number, number]> = { faixa: [0.42, 0.09], luvas: [0.28, 0.545], caneleira: [0.352, 0.8], munhequeira: [0.722, 0.495], meiao: [0.645, 0.745], chuteira: [0.7, 0.955] };
+/** Desenha as setas da caixa de cada peça até o corpo (a caixa muda de lugar conforme a tela). */
+function ligarSetas() {
+  const cor = document.querySelector<HTMLElement>(".mo-cor");
+  const svg = cor?.querySelector("svg"), img = cor?.querySelector<HTMLElement>(":scope > img");
+  if (!cor || !svg || !img) return;
+  const desenhar = () => {
+    const w = cor.clientWidth, h = cor.clientHeight, alt = img.offsetHeight, larg = (alt * 2) / 3;
+    svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+    cor.querySelectorAll<HTMLElement>("[data-slotgear]").forEach((b) => {
+      const sl = b.dataset.slotgear as GearSlot, caixa = b.firstElementChild as HTMLElement, col = b.parentElement!;
+      const dir = LADO.dir.includes(sl) ? -1 : 1;
+      const x0 = col.offsetLeft + b.offsetLeft + (dir > 0 ? b.offsetWidth + 5 : -5), y0 = col.offsetTop + b.offsetTop + caixa.offsetHeight / 2;
+      const x1 = (w - larg) / 2 + NO_CORPO[sl][0] * larg, y1 = h - alt + NO_CORPO[sl][1] * alt;
+      const dobra = x0 + (x1 - x0) * 0.4;
+      svg.querySelector(`[data-seta-de="${sl}"]`)?.setAttribute("points", `${x0},${y0} ${dobra},${y0} ${x1},${y1}`);
+    });
+  };
+  desenhar();
+  new ResizeObserver(desenhar).observe(cor);
+}
+/** Peça que acabou de ser aprimorada ou equipada (a carta comemora uma vez). */
+let pecaUp: { id: string; plus: number } | null = null;
+let vestiu: GearSlot | null = null;
+
+/** Efeitos da peça: o número grande e o que ele faz. */
+const efeitosPeca = (xs: string[]) => xs.map((x) => { const m = /^([+-]\d+%?) (.+)$/.exec(x); return m ? `<li class="${x.startsWith("-") !== /custo/.test(x) ? "ruim" : ""}"><b>${m[1]}</b><span>${m[2]}</span></li>` : `<li><span>${x}</span></li>`; }).join("");
 
 function bag(c: Char) {
   const s = S!;
@@ -1009,44 +1111,59 @@ function bag(c: Char) {
   const usando = c.equipped[alvo];
   const itens = s.items.filter((i) => i.slot === alvo).sort((a, b) => Number(b.id === usando) - Number(a.id === usando) || RARS.indexOf(b.rarity) - RARS.indexOf(a.rarity) || b.plus - a.plus);
   if (!itens.some((i) => i.id === selItem)) selItem = itens[0]?.id ?? null;
+  const peca = itens.find((i) => i.id === selItem);
   const mats = (Object.entries(c.materials) as [MaterialId, number][]).filter(([, q]) => q > 0);
-  const corpo = slots
+  const emUso = slots.filter((sl) => c.equipped[sl] && byId.has(c.equipped[sl]!));
+  const coluna = (lado: "esq" | "dir") => `<div class="${lado}">${LADO[lado]
+    .filter((sl) => slots.includes(sl))
     .map((sl) => {
       const it = c.equipped[sl] ? byId.get(c.equipped[sl]!) : undefined;
       const n = s.items.filter((i) => i.slot === sl).length;
-      return `<button class="sl ${it ? "" : "vz"}" data-slotgear="${sl}" style="--x:${CORPO[sl][0]}%;--y:${CORPO[sl][1]}%;${it ? RVAR(it.rarity) : ""}" aria-pressed="${alvo === sl}" aria-label="${SLOTS[sl].name}: ${it ? itemName(it) : "vazio"}, ${plural(n, "peça", "peças")}" title="${SLOTS[sl].name}">${icon(slotIcon(sl))}${it?.plus ? `<b>+${it.plus}</b>` : ""}</button>`;
+      return `<button class="sl ${it ? "" : "vz"} ${vestiu === sl ? "vestiu" : ""}" data-slotgear="${sl}" style="${it ? RVAR(it.rarity) : ""}" aria-pressed="${alvo === sl}" aria-label="${SLOTS[sl].name}: ${it ? itemName(it) : "vazio"}, ${plural(n, "peça", "peças")}"><span>${icon(slotIcon(sl))}${it?.plus ? `<b>+${it.plus}</b>` : ""}</span><em>${SLOTS[sl].name}</em></button>`;
     })
-    .join("");
-  return `${topo("Mochila", "Toque numa peça do corpo para ver as opções dela.", saldo())}
-  <div class="moc"><div class="cpo2"><img src="${figura("finalizacao")}" alt=""><svg viewBox="0 0 100 100" aria-hidden="true">${slots.map((sl) => { const p = sl === "faixa" && mulher() ? [9, 12, 28, 22] : CORPO[sl]; return `<line class="${alvo === sl ? "on" : ""}" x1="${p[0]}" y1="${p[1]}" x2="${p[2]}" y2="${p[3]}"/>`; }).join("")}</svg>${corpo}</div>
-    <div><h2>${SLOTS[alvo].name} <small>${plural(itens.length, "peça", "peças")}</small></h2>
-      ${itens.length ? itens.map((it) => itemRow(c, it)).join("") : `<div class="empty">${icon(slotIcon(alvo), "ico lg")}<b>Nenhuma peça deste tipo</b><p>Elas caem nas partidas contra bots e nas cartas do fim de partida.</p></div>`}
-      <div class="mats"><h3>Materiais</h3>${mats.map(([m, q]) => `<span>${icon(MATERIAL_ICON[m])}<b>${num(q)}</b>${MATERIAL_LABEL[m]}</span>`).join("") || `<p class="muted">Nenhum ainda. Partidas, missões e desmontar peças rendem materiais.</p>`}</div>
+    .join("")}</div>`;
+  return `<div class="moc">
+    <section class="mo-pal"><span class="pal-raio" aria-hidden="true"></span>${faiscas(14)}
+      <header><h1>Mochila</h1><p><b>${emUso.length}</b> de ${slots.length} peças em uso</p></header>
+      <div class="mo-cor">${coluna("esq")}<img src="${arte("mochila-isagi")}" alt="Yoichi Isagi"><svg aria-hidden="true"><defs>${["n", "on"].map((m) => `<marker id="seta-${m}" class="${m}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="${m === "on" ? 4.5 : 6}" markerHeight="${m === "on" ? 4.5 : 6}" orient="auto"><path d="M0 0L10 5L0 10Z"/></marker>`).join("")}</defs>${slots.map((sl) => `<polyline data-seta-de="${sl}" class="${alvo === sl ? "on" : ""}" marker-end="url(#seta-${alvo === sl ? "on" : "n"})"/>`).join("")}</svg>${coluna("dir")}</div>
+    </section>
+    <div class="mo-lado">${saldo()}
+      <div class="mo-tira" role="group" aria-label="Trocar de peça">${slots.map((sl) => { const it = c.equipped[sl] ? byId.get(c.equipped[sl]!) : undefined; return `<button data-slotgear="${sl}" class="${it ? "" : "vz"}" style="${it ? RVAR(it.rarity) : ""}" aria-pressed="${alvo === sl}" aria-label="${SLOTS[sl].name}">${icon(slotIcon(sl))}</button>`; }).join("")}</div>
+      ${peca ? cartaPeca(c, peca) : `<section class="pc vazia"><div class="pc-ic">${icon(slotIcon(alvo))}</div><div class="pc-tx"><h2>${SLOTS[alvo].name}</h2><p>Nenhuma peça deste tipo. Elas caem nas partidas contra bots e nas cartas do fim de partida.</p></div></section>`}
+      ${itens.length ? `<section class="prat"><h2>${SLOTS[alvo].name} <small>${plural(itens.length, "peça", "peças")}</small></h2><div>${itens.map((it, i) => `<button class="pz" data-item="${it.id}" aria-pressed="${it.id === selItem}" style="${RVAR(it.rarity)};--i:${i}">${icon(slotIcon(it.slot))}<span><b>${RARITY_LABEL[it.rarity]}${it.plus ? ` +${it.plus}` : ""}</b>${itemStats(it).map(statLabel).join(", ")}</span>${it.id === usando ? `<em>Em uso</em>` : ""}</button>`).join("")}</div></section>` : ""}
+      <section class="mats"><h2>Materiais</h2>${mats.length ? `<div>${mats.map(([m, q]) => `<span>${icon(MATERIAL_ICON[m])}<b data-conta="${q}">${num(q)}</b><small>${MATERIAL_LABEL[m]}</small></span>`).join("")}</div>` : `<p class="muted">Nenhum ainda. Partidas, missões e desmontar peças rendem materiais.</p>`}</section>
     </div></div>`;
 }
 
-/** Linha da peça; a escolhida abre com equipar, aprimorar, reforjar e desmontar. */
-function itemRow(c: Char, it: Item) {
+/** Carta da peça escolhida: efeitos, aprimoramento e o que dá para fazer com ela. */
+function cartaPeca(c: Char, it: Item) {
   const on = c.equipped[it.slot] === it.id;
-  const aberto = selItem === it.id;
-  const linha = `<button class="it" data-item="${it.id}" aria-expanded="${aberto}">${icon(slotIcon(it.slot))}<span><b>${RARITY_LABEL[it.rarity]}${it.plus ? ` +${it.plus}` : ""}</b>${itemStats(it).map(statLabel).join(", ")}</span><em>${on ? "Em uso" : ""}</em></button>`;
-  if (!aberto) return `<div class="itw" style="${RVAR(it.rarity)}">${linha}</div>`;
   const up = upgradeCost(it), rf = reforgeCost(it), dm = dismantleYield(it);
   const temMat = c.materials[up.material] ?? 0;
   const max = it.plus >= MAX_PLUS;
   const canUp = !max && c.coins >= up.coins && temMat >= up.qty;
   const canRf = c.coins >= rf.coins && (c.materials.fragmento ?? 0) >= rf.qty;
   const keeperOnly = SLOTS[it.slot].keeperOnly && c.position !== "goleiro";
-  const preco = (moedas: number, ic: string, q: number) => `${icon("moeda-jogo")}${num(moedas)} ${icon(ic)}${q}`;
-  return `<div class="itw on" style="${RVAR(it.rarity)}">${linha}<div class="ita">
-    <p>${it.unique ? `<b>${UNIQUE_INFO[it.unique].name}:</b> ${UNIQUE_INFO[it.unique].desc}. ` : ""}Qualidade ${it.quality}%.</p>
-    <div class="row">${on ? `<button class="btn" data-unequip="${it.slot}">Guardar</button>` : `<button class="btn primary" data-equip="${it.id}" ${keeperOnly ? "disabled" : ""}>Equipar</button>`}
-      <button class="btn" data-up="${it.id}" ${canUp ? "" : "disabled"}>${max ? "No nível máximo" : `Aprimorar para +${it.plus + 1} ${preco(up.coins, MATERIAL_ICON[up.material], up.qty)}`}</button>
-      <button class="btn danger" data-dismantle="${it.id}">${confirmDismantle ? "Confirmar: desmontar" : "Desmontar"}</button></div>
-    ${max ? "" : `<p class="muted">Chance de aprimorar: ${Math.round(upgradeChance(it) * 100)}%${it.fails ? `, já com +${it.fails * 15}% pelas falhas` : ""}.${temMat >= up.qty ? "" : ` Você tem ${num(temMat)} de ${up.qty} em ${MATERIAL_LABEL[up.material].toLowerCase()}.`}${c.coins >= up.coins ? "" : ` Faltam ${num(up.coins - c.coins)} moedas.`}</p>`}
-    ${confirmDismantle ? `<p>A peça some e rende ${Object.entries(dm).map(([m, q]) => `${q} ${MATERIAL_LABEL[m as MaterialId].toLowerCase()}`).join(" e ")}.</p>` : ""}
-    ${it.secondaries.length ? `<details ${reforjaAberta ? "open" : ""}><summary>Reforjar um efeito</summary><div class="row">${it.secondaries.map((st, i) => `<button class="btn" data-reforge="${it.id}" data-index="${i}" ${canRf ? "" : "disabled"}>Trocar ${statLabel(st)} ${preco(rf.coins, "fragmento", rf.qty)}</button>`).join("")}</div></details>` : ""}
-  </div></div>`;
+  const subiuPeca = pecaUp?.id === it.id && it.plus > pecaUp.plus;
+  const preco = (moedas: number, ic: string, q: number) => `<span class="preco">${icon("moeda-jogo")}${num(moedas)} ${icon(ic)}${q}</span>`;
+  return `<section class="pc r-${it.rarity} ${subiuPeca ? "subiu" : ""}" style="${RVAR(it.rarity)}">${faiscas(8)}
+    <div class="pc-ic"><span class="pal-raio" aria-hidden="true"></span>${icon(slotIcon(it.slot))}${on ? `<em>Em uso</em>` : ""}</div>
+    <div class="pc-tx">
+      <h2>${SLOTS[it.slot].name} <small>${RARITY_LABEL[it.rarity]}</small>${it.plus ? ` <b>+${it.plus}</b>` : ""}</h2>
+      <ul>${efeitosPeca(itemStats(it).map(statLabel))}</ul>
+      ${it.unique ? `<p class="pc-un"><b>${UNIQUE_INFO[it.unique].name}</b>${UNIQUE_INFO[it.unique].desc}</p>` : ""}
+      <p class="pc-q">Qualidade <b>${it.quality}%</b><span class="xpbar"><span style="width:${it.quality}%"></span></span></p>
+    </div>
+    <div class="pc-up">
+      <div><div class="gomos" title="+${it.plus} de +${MAX_PLUS}">${Array.from({ length: MAX_PLUS }, (_, g) => `<i class="${g < it.plus ? (subiuPeca && g === it.plus - 1 ? "on novo" : "on") : g === it.plus && canUp ? "prox" : ""}"></i>`).join("")}</div>
+        <p>${max ? "Aprimoramento completo" : `Chance de aprimorar: <b>${Math.round(upgradeChance(it) * 100)}%</b>${it.fails ? `, já com +${it.fails * 15}% pelas falhas` : ""}.${temMat >= up.qty ? "" : ` Você tem ${num(temMat)} de ${up.qty} em ${MATERIAL_LABEL[up.material].toLowerCase()}.`}${c.coins >= up.coins ? "" : ` Faltam ${num(up.coins - c.coins)} moedas.`}`}</p></div>
+      <button class="pc-bt ${canUp ? "brilha" : ""}" data-up="${it.id}" ${canUp ? "" : "disabled"}>${max ? "No nível máximo" : `<b>Aprimorar para +${it.plus + 1}</b>${preco(up.coins, MATERIAL_ICON[up.material], up.qty)}`}</button>
+    </div>
+    <div class="pc-ac">${on ? `<button class="btn" data-unequip="${it.slot}">Guardar</button>` : `<button class="btn branco" data-equip="${it.id}" ${keeperOnly ? "disabled" : ""}>Equipar</button>`}
+      <button class="btn danger" data-dismantle="${it.id}">${confirmDismantle ? "Confirmar: desmontar" : "Desmontar"}</button>
+      ${confirmDismantle ? `<p>A peça some e rende ${Object.entries(dm).map(([m, q]) => `${q} ${MATERIAL_LABEL[m as MaterialId].toLowerCase()}`).join(" e ")}.</p>` : ""}
+      ${it.secondaries.length ? `<details ${reforjaAberta ? "open" : ""}><summary>Reforjar um efeito</summary><div class="row">${it.secondaries.map((st, i) => `<button class="btn" data-reforge="${it.id}" data-index="${i}" ${canRf ? "" : "disabled"}>Trocar ${statLabel(st)} ${preco(rf.coins, "fragmento", rf.qty)}</button>`).join("")}</div></details>` : ""}</div>
+  </section>`;
 }
 
 // ---------- cliques ----------
@@ -1131,7 +1248,7 @@ document.addEventListener("click", (ev) => {
     verPalco();
     return;
   }
-  if (d.slotgear) { selSlot = d.slotgear as GearSlot; selItem = null; confirmDismantle = false; reforjaAberta = false; render(); return; }
+  if (d.slotgear) { selSlot = d.slotgear as GearSlot; selItem = null; confirmDismantle = false; reforjaAberta = false; render(); if (celular() && el.closest(".mo-cor")) document.querySelector(".mo-tira")?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
   if (d.sellin) { selLin = d.sellin; render(); return; }
   if (d.tab) {
     tab = d.tab as Tab;
@@ -1143,7 +1260,9 @@ document.addEventListener("click", (ev) => {
     render();
     return;
   }
-  if (d.act === "sair") { void fetch("/api/site/sair", { method: "POST" }).then(() => loginScreen()); return; }
+  if (d.act === "menu") { fecharFolha(); abrirMenu(!document.body.classList.contains("menu-on")); return; }
+  if (d.act === "fecharFolha") { abrirMenu(false); fecharFolha(); return; }
+  if (d.act === "sair") { abrirMenu(false); void fetch("/api/site/sair", { method: "POST" }).then(() => loginScreen()); return; }
   if (d.act === "autoAttrs") return void act({ type: "autoAttrs", on: !c.autoAttrs });
   if (d.act === "resetAttrs") return void act({ type: "resetAttrs" }, "Pontos devolvidos");
   if (d.act === "autoTree") return void act({ type: "autoTree", on: !c.autoTree });
@@ -1151,20 +1270,29 @@ document.addEventListener("click", (ev) => {
   if (d.act === "saveLoadout") { const ids = draft; draft = null; return void act({ type: "loadout", ids }, "Montagem salva"); }
   if (d.act === "cancelLoadout") { draft = null; render(); return; }
   if (d.step) { attrStep = Number(d.step); render(); return; }
-  if (d.spend) return void act({ type: "spend", attr: d.spend, n: attrStep });
+  if (d.spend) {
+    subiu = { attr: d.spend as AttrKey, de: c.attrs[d.spend as AttrKey] };
+    return void act({ type: "spend", attr: d.spend, n: attrStep }).finally(() => (subiu = null));
+  }
   if (d.lin) { treeLin = d.lin; selNode = null; render(); return; }
   if (d.buy) {
     const id = d.buy;
     return void guarded({ type: "buy", node: id }, "Liberada!", () => { novoNo = id; setTimeout(() => (novoNo = null), 700); });
   }
-  if (d.node) { selNode = d.node; render(); return; }
+  if (d.node) { selNode = d.node; render(); abrirFolha(".dt"); return; }
   if (d.tech) return toggleTech(d.tech);
   if (d.lset) return void act({ type: "lineage", slot: Number(d.lset), id: d.lid }, "Linhagem trocada");
   if (d.lout) return void act({ type: "lineage", slot: c.lineages.indexOf(d.lout), id: null }, "Linhagem tirada");
   if (d.tree) { treeLin = d.tree; tab = "arvore"; location.hash = tab; selNode = null; render(); return; }
-  if (d.equip) return void act({ type: "equip", item: d.equip }, "Equipado");
+  if (d.equip) {
+    vestiu = S.items.find((i) => i.id === d.equip)?.slot ?? null;
+    return void act({ type: "equip", item: d.equip }, "Equipado").finally(() => (vestiu = null));
+  }
   if (d.unequip) return void act({ type: "unequip", slot: d.unequip }, "Desequipado");
-  if (d.up) return void act({ type: "upgrade", item: d.up });
+  if (d.up) {
+    pecaUp = { id: d.up, plus: S.items.find((i) => i.id === d.up)?.plus ?? 0 };
+    return void act({ type: "upgrade", item: d.up }).finally(() => (pecaUp = null));
+  }
   if (d.reforge) reforjaAberta = true;
   if (d.reforge) return void act({ type: "reforge", item: d.reforge, index: Number(d.index) }, "Efeito reforjado");
   if (d.dismantle) {
@@ -1248,6 +1376,7 @@ async function startCheckout(d: DOMStringMap) {
 
 /** Se o palco saiu da tela (telas baixas e celular), volta até ele. */
 function verPalco() {
+  if (celular()) return abrirFolha(".palco");
   const p = document.querySelector<HTMLElement>(".palco");
   if (p && p.getBoundingClientRect().bottom < 120) p.scrollIntoView({ behavior: "smooth", block: "start" });
 }

@@ -32,8 +32,8 @@ const CENA: Record<MissionStat, [string, string | null]> = {
   saves: ["sala-estadio", "reflexo"],
   missions: ["sala-missoes", null],
 };
-/** Poses que existem na versão mulher; as outras usam o chute. */
-const figuraDe = (pose: string, mulher: boolean) => `/arte/jogador-${mulher ? (pose === "camisa" ? "camisa-mulher" : "finalizacao-mulher") : pose}.webp`;
+/** Figura da jogada, conforme o sexo da ficha. */
+export const poseDe = (pose: string, mulher: boolean) => `/arte/jogador-${pose}${mulher ? "-mulher" : ""}.webp`;
 
 const premios = (m: MissionRow) =>
   [
@@ -52,7 +52,7 @@ function carta(m: MissionRow, i: number, mulher: boolean) {
   // até 10 passos, um gomo por passo; acima disso, barra cheia
   const barra = m.goal <= 10 ? Array.from({ length: m.goal }, (_, k) => `<i class="${k < m.progress ? "on" : ""}"></i>`).join("") : `<i class="cheia"><u style="width:${pct(m.progress, m.goal)}%"></u></i>`;
   return `<article class="mc ${feita ? "feita" : ""} ${m.progress && !feita ? "andando" : ""}" style="--i:${i}">
-    <div class="mc-cena"><img class="mc-sala" src="/arte/${sala}.webp" alt="">${pose ? `<img class="mc-fig ${pose}" src="${figuraDe(pose, mulher)}" alt="">` : ""}
+    <div class="mc-cena"><img class="mc-sala" src="/arte/${sala}.webp" alt="">${pose ? `<img class="mc-fig ${pose}" src="${poseDe(pose, mulher)}" alt="">` : ""}
       <h3><b>${num(m.goal)}</b>${esc(unidade)}</h3>
       ${feita ? `<span class="carimbo">Concluída</span>` : ""}</div>
     <div class="mc-corpo"><p>${esc(m.def.desc)}</p>
