@@ -2,6 +2,7 @@
 // Não fala com o Discord. Uso: node --import tsx scripts/check-screens.ts
 import { rollItem, SPIN10_COST } from "@ego/content";
 import { openDb } from "@ego/db";
+import { estacaoCena } from "../src/metro";
 import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile, ranking, spinning } from "../src/screens";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
@@ -159,6 +160,8 @@ await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 
     }
   });
   await cena("ev:anuncio", EC.announceCena(repo, repo.events.get(id)!));
+  await cena("metro:tokyo", estacaoCena("tokyo"));
+  await cena("metro:kyoto", estacaoCena("kyoto"));
   await cena("ev:regras", EC.rulesCena());
   await cena("ev:minha-inscricao", EC.myEntryCena(repo, repo.events.get(id)!, "9000000000000000000", "msg").then((x) => x.cena));
   await cena("ev:sem-inscricao", EC.myEntryCena(repo, repo.events.get(id)!, uid).then((x) => x.cena));

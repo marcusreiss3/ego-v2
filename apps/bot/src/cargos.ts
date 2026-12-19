@@ -4,7 +4,7 @@
 
 import { REGIONAL_TEAMS } from "@ego/content";
 import type { Repo } from "@ego/db";
-import type { Client, Guild, GuildMember } from "discord.js";
+import { RESTJSONErrorCodes, type Client, type Guild, type GuildMember } from "discord.js";
 
 export const CARGOS = {
   registrado: "1511395750553325769",
@@ -72,6 +72,8 @@ export interface Troca {
   remove: string[];
   /** Dá os cargos iniciais que faltam (quem já viajou, tem clube ou outro país fica como está). */
   iniciais?: boolean;
+  /** Só vale para quem ainda tem este cargo (ninguém desembarca se a staff já tirou da viagem). */
+  seTem?: string;
 }
 
 /** Ficha aprovada: sai o Sem Registro, entram o Registrado e os cargos iniciais (Tokyo, Sem Clube, Japonês). */
@@ -84,11 +86,22 @@ export function trocaEscola(team: string | null): Troca {
   return { add: id ? [id] : [], remove: ESCOLAS.filter((r) => r !== id) };
 }
 
+/** Um lugar por vez: entra o cargo novo, saem os outros. */
+export const trocaLugar = (lugar: keyof typeof CARGO_LUGAR, vindoDe?: keyof typeof CARGO_LUGAR): Troca => ({
+  add: [CARGO_LUGAR[lugar]],
+  remove: LUGARES.filter((r) => r !== CARGO_LUGAR[lugar]),
+  seTem: vindoDe && CARGO_LUGAR[vindoDe],
+});
+
 /** Só o que falta mudar: cargos que existem no servidor e que a pessoa ainda não tem (ou ainda tem). */
 export function pendente(t: Troca, existe: (id: string) => boolean, tem: (id: string) => boolean): Troca {
+  if (t.seTem && !tem(t.seTem)) return { add: [], remove: [] };
   const inicio = t.iniciais ? INICIAIS.filter((i) => !i.grupo.some(tem)).map((i) => i.cargo) : [];
   return { add: [...t.add, ...inicio].filter((r) => existe(r) && !tem(r)), remove: t.remove.filter((r) => existe(r) && tem(r)) };
 }
+
+/** ausente = a pessoa saiu do servidor. */
+export type Resultado = "ok" | "ausente" | "falhou";
 
 export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
   async function servidor(): Promise<Guild | null> {
@@ -105,22 +118,25 @@ export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
   }
 
   /** Falha de cargo nunca derruba a aprovação nem a inscrição: fica no log e a conferência do início refaz. */
-  const fila = new Map<string, Promise<void>>();
+  const fila = new Map<string, Promise<Resultado>>();
   /** Uma troca de cada vez por jogador: entrar e sair da escola em seguida termina no estado certo. */
-  function trocar(uid: string, t: Troca, motivo: string): Promise<void> {
+  function trocar(uid: string, t: Troca, motivo: string): Promise<Resultado> {
     const p = (fila.get(uid) ?? Promise.resolve()).then(() => fazer(uid, t, motivo));
     fila.set(uid, p);
     void p.then(() => fila.get(uid) === p && fila.delete(uid));
     return p;
   }
 
-  async function fazer(uid: string, t: Troca, motivo: string) {
+  async function fazer(uid: string, t: Troca, motivo: string): Promise<Resultado> {
     try {
       const g = await servidor();
-      const m = await g?.members.fetch({ user: uid, force: true }).catch(() => null);
-      if (m) await aplicar(m, t, motivo);
+      if (!g) return "falhou";
+      await aplicar(await g.members.fetch({ user: uid, force: true }), t, motivo);
+      return "ok";
     } catch (err) {
+      if ((err as { code?: unknown })?.code === RESTJSONErrorCodes.UnknownMember) return "ausente";
       console.error(`cargos de ${uid} (${motivo}):`, err);
+      return "falhou";
     }
   }
 
@@ -151,6 +167,8 @@ export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
     registrar: (uid: string) => trocar(uid, trocaRegistro(), "ficha aprovada"),
     resetar: (uid: string) => trocar(uid, trocaReset(), "ficha resetada"),
     escola: (uid: string, team: string | null) => trocar(uid, trocaEscola(team), team ? "escola nos Jogos Regionais" : "saiu da escola"),
+    /** `vindoDe`: só troca quem ainda está naquele lugar. */
+    lugar: (uid: string, lugar: keyof typeof CARGO_LUGAR, motivo: string, vindoDe?: keyof typeof CARGO_LUGAR) => trocar(uid, trocaLugar(lugar, vindoDe), motivo),
     /** Quem saiu do servidor e voltou recupera os cargos da ficha. */
     async entrou(m: GuildMember) {
       if (m.user.bot || !repo.getCharacter(m.id) || (await servidor())?.id !== m.guild.id) return;

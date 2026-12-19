@@ -48,6 +48,7 @@ import { FICHA_CFG, setupFicha } from "./ficha";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
+import { METRO_COMMAND, setupMetro } from "./metro";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { setupWelcome } from "./welcome";
@@ -93,6 +94,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     description: "[Testes] Apaga sua ficha (ou a de alguém) e zera os giros para começar do zero",
     options: [userOpt(), { name: "manter_giros", description: "Não zera os giros iniciais de linhagem", type: ApplicationCommandOptionType.Boolean }],
   },
+  METRO_COMMAND,
   { name: "jogar", description: "Abre a Activity do EGO" },
   { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
   PREMIUM_COMMAND,
@@ -271,6 +273,7 @@ const client = new Client({
 const cargos = setupCargos(repo, client, FICHA_CFG.channel);
 const ficha = setupFicha(repo, client, cargos);
 const events = setupEvents(repo, client, cargos);
+const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS);
@@ -288,10 +291,12 @@ client.once(Events.ClientReady, async (c) => {
   startAnnouncements();
   startNotifications();
   events.start();
+  metro.start();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
   await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
   await welcome.sweep().catch((err) => console.error("limpeza do canal de fichas:", err));
   await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
+  await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
   // a lista de membros só vem com o intent "Server Members"
@@ -348,6 +353,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
     }
     case "tutorial":
       return tutorial.onCommand(i);
+    case "metro":
+      return metro.onCommand(i);
     case "loja-premium":
       // saldo e visuais são da conta (não precisa de ficha)
       return premium.onCommand(i);
@@ -617,6 +624,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
+  if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {

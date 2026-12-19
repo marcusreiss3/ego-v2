@@ -98,6 +98,7 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/treino', what: 'Treinamento especializado: escolhe o atributo em foco e mostra o ciclo.', reqs: 'Ficha aprovada.', guide: 'treino' },
   { name: '/build', what: 'Salva e troca a configuração da build.', reqs: 'Ficha aprovada. 2º espaço no nível 40.', guide: 'builds' },
   { name: '/ranking [tipo]', what: 'Ranking do servidor por nível, vitórias ou gols.', reqs: 'Nenhum.', guide: 'xp-e-niveis' },
+  { name: '/metro', what: 'Viaja de metrô entre Tokyo e Kyoto: 5 minutos, de graça. O painel do canal faz o mesmo.', reqs: 'Só nos canais de metrô, estando na cidade.', guide: 'comandos' },
   { name: '/jogar', what: 'Abre a Activity (partidas, treinos focados e eventos).', reqs: 'Ficha aprovada para entrar em campo.', guide: 'activity' },
   { name: '/site', what: 'Link pessoal do portal (árvore, montagem, traços, mochila). Vale 10 minutos e uma vez.', reqs: 'Ficha aprovada.', guide: 'arvore' },
   { name: '/loja-premium', what: 'Ego Shards: saldo, Passe Premium, sua loja semanal, coleção de visuais (equipar) e pacotes. O mesmo do portal → Shards.', reqs: 'Nenhum (o saldo é da conta).', guide: 'ego-shards' },
