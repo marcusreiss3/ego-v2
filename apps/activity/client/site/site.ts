@@ -84,7 +84,9 @@ type Char = {
   owned: Record<string, number>;
   traits: string[];
   traitSlots: number;
-  traitPending: { choices: string[] } | null;
+  traitPending: { choices: string[]; slot?: number } | null;
+  /** Giros grátis guardados (códigos de resgate). */
+  freeRolls: { linhagem: number; flow: number; traco: number };
   flows: { owned: Record<string, number>; equipped: string | null };
   testMode?: boolean;
 };
@@ -186,6 +188,7 @@ function normalize(st: State): State {
     st.char.traits ??= [];
     st.char.traitSlots ??= 1;
     st.char.traitPending ??= null;
+    st.char.freeRolls ??= { linhagem: 0, flow: 0, traco: 0 };
     st.char.flows ??= { owned: {}, equipped: null };
   }
   return st;
@@ -228,7 +231,7 @@ async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> 
 
 /** O que comemora, e com quanta força (estilhaços e ícones que voam). */
 const FESTA: Record<string, [number, string[]?]> = {
-  spend: [8], buy: [22, ["despertar"]], equip: [12], upgrade: [26, ["xp"]], lineage: [18], loadout: [14], flowStarter: [26, ["fluxo"]], flowRoll: [30, ["fluxo"]], traitBuySlot: [26, ["moeda-premium"]],
+  spend: [8], buy: [22, ["despertar"]], equip: [12], upgrade: [26, ["xp"]], lineage: [18], loadout: [14], flowStarter: [26, ["fluxo"]], flowRoll: [30, ["fluxo"]], traitReroll: [26, ["despertar"]], traitBuySlot: [26, ["moeda-premium"]],
   passClaim: [26, ["presente"]], passClaimAll: [44, ["moeda-jogo", "moeda-premium", "xp"]], passBuy: [54, ["premium"]], weeklyBuy: [34, ["moeda-premium"]],
 };
 
@@ -755,17 +758,24 @@ function tracosTab(c: Char) {
     : "";
   const troca = selTraco !== tracoMostrado;
   tracoMostrado = selTraco;
+  // giro de traço grátis (código): o novo entra no lugar deste
+  const regiro =
+    tem && c.freeRolls.traco > 0 && !c.traitPending
+      ? `<div class="row"><button class="btn ouro brilha" data-tact="reroll" data-slot="${c.traits.indexOf(t.id)}" ${busy ? "disabled" : ""}>Girar este traço ${icon("presente")}grátis · ${c.freeRolls.traco} ${c.freeRolls.traco === 1 ? "restante" : "restantes"}</button></div><small>O traço novo entra no lugar deste.</small>`
+      : "";
   const aviso = c.traitPending
     ? `<p class="pal-av">${icon("raridade-mitica")}<span>Você tirou a raridade máxima! Escolha 1 de 3 no Discord: <b>/perfil</b>, botão Traços.</span></p>`
     : c.traits.length < c.traitSlots
       ? `<p class="pal-av">${icon("giro")}<span>Você tem um giro de traço esperando no Discord: <b>/perfil</b>, botão Traços.</span></p>`
-      : "";
+      : c.freeRolls.traco > 0 && c.traits.length
+        ? `<p class="pal-av">${icon("presente")}<span>Você tem <b>${c.freeRolls.traco}</b> ${c.freeRolls.traco === 1 ? "giro de traço grátis" : "giros de traço grátis"}. Escolha um dos seus traços abaixo e toque em <b>Girar este traço</b>: o novo entra no lugar dele.</span></p>`
+        : "";
   return `<div class="hab-cab tr-cab">${subabas(TF)}${saldo()}</div>${aviso}
   <section class="palco p-${t.rarity} ${troca ? "troca" : ""}" style="${RVAR(t.rarity)}">${faiscas(t.rarity === "mitica" ? 26 : t.rarity === "lendaria" ? 18 : 9)}
     <div class="pal-ic"><span class="pal-raio" aria-hidden="true"></span>${icon(tracoIcon(t.id))}</div>
     <div class="pal-tx"><p class="pal-r">${icon(`raridade-${t.rarity}`)}${RARITY_LABEL[t.rarity]}<i></i>${icon(ATTR_ICON[t.focus])}${ATTR_LABEL[t.focus]}</p>
       <h1>${esc(t.name)}</h1><p class="pal-f">${esc(t.flavor)}</p><ul>${efeitos(t.desc)}</ul>
-      ${tem ? `<span class="pal-eq">${icon("concluido")}Equipado em você</span>` : ""}${teste}</div>
+      ${tem ? `<span class="pal-eq">${icon("concluido")}Equipado em você</span>` : ""}${regiro}${teste}</div>
     <div class="pal-es"><h3>Seus traços</h3><div>${espacosTraco(c)}</div></div>
   </section>
   ${filtroIcones()}
@@ -796,6 +806,7 @@ function flowTab(c: Char) {
     : !temInicial
       ? `<div class="pal-giro"><h3>O primeiro é de graça</h3>${icon("presente")}<small>Escolha um dos sete comuns, um por atributo.</small></div>`
       : `<div class="pal-giro"><h3>Girar Flow</h3>${icon("giro")}
+          ${c.freeRolls.flow > 0 ? `<button class="btn branco brilha" data-fact="rollfree" ${busy ? "disabled" : ""}>Giro grátis ${icon("presente")}${c.freeRolls.flow} ${c.freeRolls.flow === 1 ? "restante" : "restantes"}</button>` : ""}
           <button class="btn ouro brilha" data-fact="roll1" ${shards < FLOW_ROLL_COST || busy ? "disabled" : ""}>1 giro ${icon("moeda-premium")}${num(FLOW_ROLL_COST)}</button>
           <button class="btn ouro" data-fact="roll10" ${shards < FLOW_ROLL10_COST || busy ? "disabled" : ""}>10 giros ${icon("moeda-premium")}${num(FLOW_ROLL10_COST)}</button>
           <small>Repetido devolve parte. <a href="#guias/giros">Regras</a></small></div>`;
@@ -1229,11 +1240,21 @@ document.addEventListener("click", (ev) => {
     if (d.shop === "unequip") return void act({ type: "premiumUnequip", kind: d.kind }, "Visual tirado");
     return;
   }
+  if (d.tact === "reroll")
+    return void guarded({ type: "traitReroll", slot: Number(d.slot) }, undefined, (j) => {
+      if (j.roll?.rarity === "mitica") return toast("Traço Mítico! Escolha 1 de 3 no Discord: /perfil, botão Traços.");
+      const t = getTrait(j.roll?.trait ?? "");
+      if (t) {
+        selTraco = t.id;
+        toast(`Novo traço: ${t.name} (${RARITY_LABEL[t.rarity]})`);
+      }
+    });
   if (d.tact === "buy") return void guarded({ type: "traitBuySlot" }, "Espaço aberto! Gire o traço no Discord, em /perfil.");
   if (d.tact === "test") return void act({ type: "testTrait", slot: Number(d.slot), id: d.id ?? null }, d.id ? "Traço colocado" : "Traço tirado");
   if (d.fact === "starter") return void act({ type: "flowStarter", id: d.id }, "Flow inicial escolhido!");
   if (d.fact === "equip") return void act({ type: "flowEquip", id: d.id }, "Flow equipado");
   if (d.fact === "unequip") return void act({ type: "flowEquip", id: null }, "Flow tirado");
+  if (d.fact === "rollfree") return void guarded({ type: "flowRoll", count: 1, free: true }, undefined);
   if (d.fact === "roll1") return void guarded({ type: "flowRoll", count: 1 }, undefined);
   if (d.fact === "roll10") return void guarded({ type: "flowRoll", count: 10 }, undefined);
   if (d.foco) { foco = d.foco as typeof foco; render(); return; }

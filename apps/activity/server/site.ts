@@ -139,12 +139,17 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
     // girar e escolher traço é só no Discord (/perfil); aqui só abre o espaço
     case "traitBuySlot":
       return repo.buyTraitSlot(uid);
+    // giro de traço grátis (código): o novo entra no lugar do traço do espaço; Mítico é escolhido no Discord
+    case "traitReroll": {
+      const r = repo.rerollTrait(uid, Number(a.slot));
+      return r.ok ? { ok: true, roll: r.roll } : r;
+    }
     case "testTrait":
       return repo.testSetTrait(uid, Number(a.slot), a.id === null ? null : s(a.id));
     case "flowStarter":
       return repo.chooseStarterFlow(uid, s(a.id));
     case "flowRoll":
-      return repo.rollFlow(uid, a.count === 10 ? 10 : 1);
+      return repo.rollFlow(uid, a.count === 10 ? 10 : 1, undefined, a.free === true);
     case "flowEquip":
       return repo.equipFlow(uid, a.id === null ? null : s(a.id));
     case "passBuy": {
@@ -320,6 +325,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     const extra: Record<string, unknown> = "success" in r ? { success: r.success, chance: r.chance } : {};
     // resultados do giro de Flow para a página animar
     for (const k of ["claimed", "unlocked", "bought", "kindLabel", "preview", "reset"]) if (r.ok && k in r) extra[k] = (r as Record<string, unknown>)[k];
+    if (r.ok && "roll" in r) extra.roll = r.roll;
     if (r.ok && "results" in r) extra.results = (r.results as { flow: { id: string }; duplicate: boolean }[]).map((x) => ({ id: x.flow.id, duplicate: x.duplicate }));
     json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, ...state(repo, uid) } });
     return true;

@@ -51,6 +51,7 @@ import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
+import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -95,6 +96,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     options: [userOpt(), { name: "manter_giros", description: "Não zera os giros iniciais de linhagem", type: ApplicationCommandOptionType.Boolean }],
   },
   METRO_COMMAND,
+  CODE_COMMAND,
   { name: "jogar", description: "Abre a Activity do EGO" },
   { name: "site", description: "Link pessoal para o portal (árvore, montagem, mochila)" },
   PREMIUM_COMMAND,
@@ -296,6 +298,7 @@ client.once(Events.ClientReady, async (c) => {
   await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
   await welcome.sweep().catch((err) => console.error("limpeza do canal de fichas:", err));
   await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
+  await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
@@ -353,6 +356,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
     }
     case "tutorial":
       return tutorial.onCommand(i);
+    case "codigo":
+      return onCodeCommand(repo, i);
     case "metro":
       return metro.onCommand(i);
     case "loja-premium":
@@ -651,6 +656,9 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
       if (action === "girar") {
         const r = repo.rollTrait(uid);
         msg = !r.ok ? r.error : r.roll.rarity === "mitica" ? "Você tirou um **Traço Mítico**! Escolha um dos três." : `Novo traço: **${getTrait(r.roll.trait)?.name ?? r.roll.trait}**`;
+      } else if (action === "regirar") {
+        const r = repo.rerollTrait(uid, Number(args[0]));
+        msg = !r.ok ? r.error : r.roll.rarity === "mitica" ? `Você tirou um **Traço Mítico**! Escolha um dos três para o espaço ${Number(args[0]) + 1}.` : `Novo traço no espaço ${Number(args[0]) + 1}: **${getTrait(r.roll.trait)?.name ?? r.roll.trait}**`;
       } else if (action === "escolher") {
         const r = repo.chooseTrait(uid, args[0]);
         msg = r.ok ? "Traço Mítico escolhido!" : r.error;
@@ -680,7 +688,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
     case "giro": {
       if (action === "girar") {
         const n = args[0] === "10" ? 10 : 1;
-        const r = repo.spin(uid, n);
+        const r = repo.spin(uid, n, undefined, args[1] === "gratis");
         if (!r.ok) return i.reply(notice(`${e("moeda-jogo")} ${r.error}`));
         await i.update(cenaEdit(RARITY_COLOR.lendaria, spinningScene(n === 10 ? "Girando 10×" : "Girando")));
         // o resultado é desenhado enquanto a animação roda

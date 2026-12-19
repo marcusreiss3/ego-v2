@@ -64,6 +64,10 @@ import {
   type CosmeticKind,
   type FieldCosmetics,
   type PassReward,
+  FREE_ROLL_KINDS,
+  emptyFreeRolls,
+  findCode,
+  type RedeemCode,
 } from '@ego/content';
 import {
   autoLoadout,
@@ -207,6 +211,13 @@ const MIGRATIONS = [
   ...PASS_MIGRATIONS,
   ...WEEKLY_MIGRATIONS,
   ...SALES_MIGRATIONS,
+  // códigos de resgate: por conta (não some ao resetar a ficha)
+  `CREATE TABLE IF NOT EXISTS code_redeem (
+     discord_id TEXT NOT NULL,
+     code TEXT NOT NULL,
+     created_at INTEGER NOT NULL,
+     PRIMARY KEY (discord_id, code)
+   )`,
 ];
 
 /** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
@@ -258,6 +269,10 @@ export interface Repo {
   grantShards(discordId: string, delta: number, reason: string): { ok: true; balance: number } | { ok: false; error: string };
   /** Sorteia o traço de um espaço vazio (fichas sem traço ganham o giro inicial de graça). Mítica fica pendente. */
   rollTrait(discordId: string, rng?: () => number): TraitResult;
+  /** Gasta um giro de traço grátis: sorteia de novo o traço do espaço `slot` e o novo entra no lugar (Mítico: no lugar dele, depois da escolha). */
+  rerollTrait(discordId: string, slot: number, rng?: () => number): TraitResult;
+  /** Resgata um código (/codigo): uma vez por conta, ficha aprovada, só o último lançado. */
+  redeemCode(discordId: string, input: string): { ok: true; code: RedeemCode; character: CharacterRow } | { ok: false; error: string };
   /** Escolhe o Traço Mítico entre as três opções pendentes. */
   chooseTrait(discordId: string, traitId: string): TraitResult;
   /** Compra um espaço de traço (Ego Shards) e já sorteia o traço dele. */
@@ -265,7 +280,7 @@ export interface Repo {
   /** Escolhe o Flow inicial (grátis, nível 15). */
   chooseStarterFlow(discordId: string, flowId: string): ForgeResult;
   /** Giro de Flow com Ego Shards (1× ou 10×). Repetido devolve parte do preço. */
-  rollFlow(discordId: string, count: 1 | 10, rng?: () => number): { ok: true; results: { flow: FlowDef; duplicate: boolean }[]; character: CharacterRow; shards: number } | { ok: false; error: string };
+  rollFlow(discordId: string, count: 1 | 10, rng?: () => number, free?: boolean): { ok: true; results: { flow: FlowDef; duplicate: boolean }[]; character: CharacterRow; shards: number } | { ok: false; error: string };
   /** Equipa um Flow da coleção (null tira). */
   equipFlow(discordId: string, flowId: string | null): ForgeResult;
   /** Gasta pontos livres num atributo (respeitando o teto; pontos treinados ocupam espaço do teto). */
@@ -274,7 +289,7 @@ export interface Repo {
   resetAttrs(discordId: string): ForgeResult;
   setAutoAttrs(discordId: string, on: boolean): ForgeResult;
   /** Giro de linhagem (1 ou 10) com garantia. */
-  spin(discordId: string, count: 1 | 10, rng?: () => number): { ok: true; results: SpinResult[]; character: CharacterRow } | { ok: false; error: string };
+  spin(discordId: string, count: 1 | 10, rng?: () => number, free?: boolean): { ok: true; results: SpinResult[]; character: CharacterRow } | { ok: false; error: string };
   /** Põe uma linhagem num espaço (0 = principal). Trocar devolve os pontos distribuídos (os treinados ficam). */
   setLineage(discordId: string, slot: number, lineageId: string | null): ForgeResult;
   checkin(discordId: string): ForgeResult;
@@ -512,6 +527,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           traits: (traits ?? []).filter((id) => getTrait(id)).slice(0, 1),
           traitSlots: 1,
           traitPending: null,
+          freeRolls: emptyFreeRolls(),
           flows: { owned: {}, equipped: null },
           ...(profile ? { profile } : {}),
           createdAt: t,
@@ -706,6 +722,41 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
+    rerollTrait(discordId, slot, rng = Math.random) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Sem ficha' };
+        if (c.freeRolls.traco <= 0) return { ok: false as const, error: 'Você não tem giro de traço grátis.' };
+        if (c.traitPending) return { ok: false as const, error: 'Escolha primeiro o seu Traço Mítico.' };
+        if (!Number.isInteger(slot) || !c.traits[slot]) return { ok: false as const, error: 'Esse espaço não tem traço para girar de novo.' };
+        c.freeRolls.traco--;
+        const old = c.traits[slot];
+        const roll = rollTrait(rng, c.traits);
+        if (roll.rarity === 'mitica') c.traitPending = { choices: roll.choices, slot };
+        else c.traits[slot] = roll.trait;
+        repo.saveCharacter(c);
+        dropStmt.run(discordId, 'giro de traço grátis', JSON.stringify({ slot, old, roll }), Date.now());
+        return { ok: true as const, roll, character: c };
+      });
+    },
+
+    redeemCode(discordId, input) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c) return { ok: false as const, error: 'Você precisa da ficha criada e aprovada para resgatar códigos.' };
+        const found = findCode(input);
+        if (!found) return { ok: false as const, error: 'Código inválido.' };
+        if (!found.active) return { ok: false as const, error: `O código **${found.code.label}** expirou e não pode mais ser resgatado.` };
+        const { code } = found;
+        const r = db.prepare('INSERT OR IGNORE INTO code_redeem (discord_id, code, created_at) VALUES (?, ?, ?)').run(discordId, code.id, Date.now());
+        if (!Number(r.changes)) return { ok: false as const, error: `Você já resgatou o código **${code.label}**.` };
+        for (const k of FREE_ROLL_KINDS) c.freeRolls[k] += code.rewards[k];
+        repo.saveCharacter(c);
+        dropStmt.run(discordId, `código ${code.id}`, JSON.stringify({ freeRolls: code.rewards }), Date.now());
+        return { ok: true as const, code, character: c };
+      });
+    },
+
     chooseTrait(discordId, traitId) {
       return tx(() => {
         const c = repo.getCharacter(discordId);
@@ -713,7 +764,9 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         if (!c.traitPending) return { ok: false as const, error: 'Nenhum Traço Mítico para escolher.' };
         if (!c.traitPending.choices.includes(traitId) || !getTrait(traitId)) return { ok: false as const, error: 'Esse traço não está entre as opções.' };
         const roll: TraitRoll = { rarity: 'mitica', choices: c.traitPending.choices };
-        c.traits.push(traitId);
+        const slot = c.traitPending.slot;
+        if (slot !== undefined && c.traits[slot]) c.traits[slot] = traitId;
+        else c.traits.push(traitId);
         c.traitPending = null;
         repo.saveCharacter(c);
         return { ok: true as const, roll, character: c };
@@ -750,16 +803,21 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
-    rollFlow(discordId, count, rng = Math.random) {
+    rollFlow(discordId, count, rng = Math.random, free = false) {
       return tx(() => {
         const c = repo.getCharacter(discordId);
         if (!c) return { ok: false as const, error: 'Sem ficha' };
         if (c.level < FLOW_UNLOCK_LEVEL) return { ok: false as const, error: `O Flow libera no nível ${FLOW_UNLOCK_LEVEL}.` };
-        const cost = count === 10 ? FLOW_ROLL10_COST : FLOW_ROLL_COST;
         let bal = shardBalance(discordId);
-        if (bal < cost) return { ok: false as const, error: `Custa ${cost} Ego Shards (você tem ${bal}).` };
-        bal -= cost;
-        ledgerStmt.run(discordId, 'shards', -cost, bal, `giro de Flow ${count}×`, Date.now());
+        if (free) {
+          if (count !== 1 || c.freeRolls.flow <= 0) return { ok: false as const, error: 'Você não tem giro de Flow grátis.' };
+          c.freeRolls.flow--;
+        } else {
+          const cost = count === 10 ? FLOW_ROLL10_COST : FLOW_ROLL_COST;
+          if (bal < cost) return { ok: false as const, error: `Custa ${cost} Ego Shards (você tem ${bal}).` };
+          bal -= cost;
+          ledgerStmt.run(discordId, 'shards', -cost, bal, `giro de Flow ${count}×`, Date.now());
+        }
         const results: { flow: FlowDef; duplicate: boolean }[] = [];
         for (let i = 0; i < count; i++) {
           const flow = rollFlow(rng);
@@ -825,13 +883,18 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
-    spin(discordId, count, rng = Math.random) {
+    spin(discordId, count, rng = Math.random, free = false) {
       return tx(() => {
         const c = repo.getCharacter(discordId);
         if (!c) return { ok: false as const, error: 'Sem ficha' };
-        const cost = count === 10 ? SPIN10_COST : SPIN_COST;
-        if (c.coins < cost) return { ok: false as const, error: `Faltam ${cost - c.coins} moedas` };
-        addCoins(c, -cost, `giro x${count}`);
+        if (free) {
+          if (count !== 1 || c.freeRolls.linhagem <= 0) return { ok: false as const, error: 'Você não tem giro de linhagem grátis.' };
+          c.freeRolls.linhagem--;
+        } else {
+          const cost = count === 10 ? SPIN10_COST : SPIN_COST;
+          if (c.coins < cost) return { ok: false as const, error: `Faltam ${cost - c.coins} moedas` };
+          addCoins(c, -cost, `giro x${count}`);
+        }
         const results: SpinResult[] = [];
         for (let i = 0; i < count; i++) {
           const r = rollLineageGiro(rng, c.position, c.pity);
@@ -841,7 +904,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id] });
         }
         repo.saveCharacter(c);
-        dropStmt.run(discordId, `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
+        dropStmt.run(discordId, free ? 'giro grátis' : `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
         return { ok: true as const, results, character: c };
       });
     },

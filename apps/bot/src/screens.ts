@@ -162,8 +162,14 @@ export function traitsScreen(c: CharacterRow, msg = "", art?: Part): Part[] {
 
 function traitsButtons(c: CharacterRow): Part[] {
   if (c.traitPending) return [row(...c.traitPending.choices.map((t) => btn(id("traco", c.discordId, "escolher", t), getTrait(t)?.name ?? t, { style: ButtonStyle.Primary, icon: "raridade-mitica" })))];
-  if (c.traits.length < c.traitSlots) return [row(btn(id("traco", c.discordId, "girar"), "Girar traço", { style: ButtonStyle.Primary, icon: "giro" }))];
-  return [];
+  const out: Part[] = [];
+  if (c.traits.length < c.traitSlots) out.push(row(btn(id("traco", c.discordId, "girar"), "Girar traço", { style: ButtonStyle.Primary, icon: "giro" })));
+  if (c.freeRolls.traco > 0 && c.traits.length)
+    out.push(
+      text(`-# ${e("presente")} Você tem **${c.freeRolls.traco}** ${c.freeRolls.traco === 1 ? "giro de traço grátis" : "giros de traço grátis"}: o traço novo entra no lugar do espaço que você escolher.`),
+      row(...c.traits.map((t, k) => btn(id("traco", c.discordId, "regirar", k), `Girar espaço ${k + 1} (${getTrait(t)?.name ?? t})`.slice(0, 80), { style: ButtonStyle.Danger, icon: "giro" }))),
+    );
+  return out;
 }
 
 /** Títulos dos eventos (Campeão Regional, Artilheiro, MVP…), com a contagem de cada um. */
@@ -280,6 +286,10 @@ export function attributes(c: CharacterRow, amount: number, msg = "", art?: Part
 
 // ---------- giro ----------
 
+/** Giro grátis guardado (códigos de resgate). */
+const freeSpinBtn = (c: CharacterRow) =>
+  c.freeRolls.linhagem > 0 ? [btn(id("giro", c.discordId, "girar", 1, "gratis"), `Giro grátis · ${c.freeRolls.linhagem} ${c.freeRolls.linhagem === 1 ? "restante" : "restantes"}`, { style: ButtonStyle.Success, icon: "presente" })] : [];
+
 export function gacha(c: CharacterRow, art?: Part): Part[] {
   const keeper = c.position === "goleiro";
   const odds = (["comum", "rara", "epica", "lendaria", "mitica"] as const)
@@ -292,6 +302,7 @@ export function gacha(c: CharacterRow, art?: Part): Part[] {
     ...(art ? [art] : [section(`## ${e("giro")} Giro de linhagem\nPool de **${keeper ? "goleiro" : "linha"}** · você tem **${have}/${pool.length}**\n${e("moeda-jogo")} **${num(c.coins)}** moedas`, emojiUrl("giro")), sep(), text(odds)]),
     text(`-# Garantia: lendária ou melhor em ${PITY.lendaria} giros${art ? "" : ` (faltam ${PITY.lendaria - c.pity.sinceLegendary})`}${keeper ? "" : ` · mítica sobe a partir do ${PITY.miticaSoftFrom} e é certa no ${PITY.mitica}${art ? "" : ` (faltam ${PITY.mitica - c.pity.sinceMythic})`}`}. Repetida vira Ressonância (até ${MAX_RESONANCE}).`),
     row(
+      ...freeSpinBtn(c),
       btn(id("giro", c.discordId, "girar", 1), `Girar 1× · ${num(SPIN_COST)}`, { style: ButtonStyle.Primary, icon: "giro", disabled: c.coins < SPIN_COST }),
       btn(id("giro", c.discordId, "girar", 10), `Girar 10× · ${num(SPIN10_COST)}`, { style: ButtonStyle.Success, icon: "bau", disabled: c.coins < SPIN10_COST }),
     ),
@@ -308,6 +319,7 @@ export function gachaResult(c: CharacterRow, results: SpinResult[], art?: Part, 
     ...(art ? [art, ...(mostrarNova ? [text(list)] : []), text(results.length === 1 ? lineageBlock(best.lineage.id) : `### ${e(`raridade-${best.rarity}`)} Melhor do giro: ${best.lineage.name}\n-# ${RARITY_LABEL[best.rarity]} · ${best.lineage.style} · toque em Linhagens para ver e equipar`)] : [section(`## ${e(`raridade-${best.rarity}`)} ${best.lineage.name}\n**${RARITY_LABEL[best.rarity]}** · ${best.lineage.style}${best.isNew ? " · nova na coleção!" : ""}`, emojiUrl(`raridade-${best.rarity}`)), sep(), text(list)]),
     text(`-# ${e("moeda-jogo")} ${num(c.coins)} moedas restantes`),
     row(
+      ...freeSpinBtn(c),
       btn(id("giro", c.discordId, "girar", 1), `De novo 1× · ${num(SPIN_COST)}`, { icon: "giro", disabled: c.coins < SPIN_COST }),
       btn(id("giro", c.discordId, "girar", 10), `10× · ${num(SPIN10_COST)}`, { icon: "bau", disabled: c.coins < SPIN10_COST }),
       btn(id("lin", c.discordId, "ver"), "Linhagens", { icon: `raridade-${best.rarity}` }),

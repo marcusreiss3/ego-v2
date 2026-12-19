@@ -16,6 +16,8 @@ import {
   techsFromTree,
   xpForLevel,
   xpToNext,
+  emptyFreeRolls,
+  type FreeRolls,
   type Area,
   type AttrKey,
   type Attrs,
@@ -101,7 +103,9 @@ export interface CharacterRow {
   /** Espaços de traço liberados (1 + comprados). */
   traitSlots: number;
   /** Traço Mítico sorteado esperando a escolha (3 opções). */
-  traitPending: { choices: string[] } | null;
+  traitPending: { choices: string[]; slot?: number } | null;
+  /** Giros grátis guardados (códigos de resgate). */
+  freeRolls: FreeRolls;
   /** Flows: coleção (cópias) e o equipado. Liberado no nível 15. */
   flows: { owned: Record<string, number>; equipped: string | null };
   /** [Testes] Modo teste ligado pela staff (tudo liberado; traços escolhidos à mão). */
@@ -254,6 +258,7 @@ export function normalize(c: CharacterRow): CharacterRow {
   c.traits ??= [];
   c.traitSlots ??= 1;
   c.traitPending ??= null;
+  c.freeRolls = { ...emptyFreeRolls(), ...c.freeRolls };
   c.flows ??= { owned: {}, equipped: null };
   // fichas antigas: nível pela curva antiga vira XP acumulado na curva nova (o nível é mantido)
   if (typeof c.xpTotal !== 'number') c.xpTotal = legacyXpTotal(c.level ?? 1, c.xp ?? 0);

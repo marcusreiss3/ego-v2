@@ -88,6 +88,7 @@ export interface CommandRef {
 export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/ficha', what: 'Cria sua ficha num chat privado, passo a passo, e envia para a análise. Com ficha aprovada, mostra o perfil.', reqs: 'Só no canal de fichas.', guide: 'criar-ficha' },
   { name: '/tutorial', what: 'Tutorial guiado na Activity, com a recompensa inicial.', reqs: 'Ficha aprovada.', guide: 'tutorial' },
+  { name: '/codigo', what: 'Resgata um código de recompensa (os giros grátis ficam guardados até você usar).', reqs: 'Ficha aprovada. Uma vez por conta; só o código mais recente vale.', guide: 'giros' },
   { name: '/guias', what: 'Link para um artigo desta central.', reqs: 'Nenhum.', guide: 'primeiros-passos' },
   { name: '/perfil [usuario]', what: 'Cartão do jogador: nível, XP, atributos, linhagens, traço, Flow, equipamento e partidas.', reqs: 'Ficha aprovada (a sua ou a de quem você escolher).', guide: 'atributos' },
   { name: '/atributos', what: 'Distribui pontos de atributo, liga o automático ou redistribui.', reqs: 'Ficha aprovada.', guide: 'atributos' },
