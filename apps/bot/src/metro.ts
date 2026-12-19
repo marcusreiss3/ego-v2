@@ -30,6 +30,23 @@ interface Viagem {
 }
 const KEY = "metro_viagens";
 
+const TRECHOS = 10;
+/** Em que trecho o trem está (0 a 9: o fim da linha só aparece no desembarque). */
+const trechoDe = (v: Viagem, agora: number) => Math.max(0, Math.min(TRECHOS - 1, Math.floor((1 - (v.chega - agora) / VIAGEM_MS) * TRECHOS)));
+
+/** Aviso no canal do trem: o trajeto com o trem andando e a contagem (que o próprio Discord atualiza). */
+export function tremCard(uid: string, v: Viagem, agora = Date.now()) {
+  const { nome, canal, destino } = ESTACOES[v.para];
+  const t = trechoDe(v, agora);
+  return card(BRAND, [
+    text(
+      `## ${e("portal")} Trem para ${nome}\n<@${uid}> está a bordo.\n\n` +
+        `**${ESTACOES[destino].nome}** ${"▰".repeat(t)}🚄${"▱".repeat(TRECHOS - t)} **${nome}**\n` +
+        `${e("relogio")} **Chegada:** <t:${Math.ceil(v.chega / 1000)}:R>\n-# O desembarque é automático, em <#${canal}>.`,
+    ),
+  ]);
+}
+
 /** Tela da estação: a mesma no painel fixo e no /metro. */
 export function estacaoCena(de: Cidade) {
   const { nome, destino } = ESTACOES[de];
@@ -66,7 +83,7 @@ export function setupMetro(repo: Repo, client: Client, cargos: Cargos) {
     if (!esta) return i.reply(notice(`Seu personagem não está em **${ESTACOES[de].nome}**, então não dá para embarcar aqui.`));
 
     const para = ESTACOES[de].destino;
-    const { nome, trem, caminho, canal } = ESTACOES[para];
+    const { nome, trem, caminho } = ESTACOES[para];
     const v: Viagem = { para, chega: Date.now() + VIAGEM_MS };
     // grava antes de mexer nos cargos: se o bot cair no meio, ninguém fica preso no trem
     viagens.set(uid, v);
@@ -85,7 +102,7 @@ export function setupMetro(repo: Repo, client: Client, cargos: Cargos) {
     const ch = await client.channels.fetch(trem).catch(() => null);
     if (!ch?.isSendable()) return;
     const msg = await ch
-      .send({ ...view(card(BRAND, [text(`${e("portal")} <@${uid}> embarcou para **${nome}**.\n${e("relogio")} Chegada ${chegada}, em <#${canal}>.`)])), allowedMentions: { users: [uid] } })
+      .send({ ...view(tremCard(uid, v)), allowedMentions: { users: [uid] } })
       .catch((err) => (console.error("metrô: aviso no trem:", err), null));
     if (!msg) return;
     if (viagens.get(uid) !== v) return void (await msg.delete().catch(() => {}));
@@ -108,12 +125,27 @@ export function setupMetro(repo: Repo, client: Client, cargos: Cargos) {
     }
   }
 
+  const desenhado = new Map<string, number>();
+  /** Anda o trem nos avisos: só edita quando ele muda de trecho (a cada 30 s). */
+  async function andar(agora = Date.now()) {
+    for (const uid of desenhado.keys()) if (!viagens.has(uid)) desenhado.delete(uid);
+    for (const [uid, v] of [...viagens]) {
+      const t = trechoDe(v, agora);
+      if (!v.aviso || desenhado.get(uid) === t) continue;
+      desenhado.set(uid, t);
+      const ch = await client.channels.fetch(ESTACOES[v.para].trem).catch(() => null);
+      if (ch?.isTextBased() && "messages" in ch)
+        await ch.messages.edit(v.aviso, { ...edit(tremCard(uid, v, agora)), allowedMentions: { parse: [] } }).catch((err) => console.warn("metrô: aviso do trem não atualizado:", err?.message));
+    }
+  }
+
   function start() {
     let busy = false;
     setInterval(() => {
       if (busy) return;
       busy = true;
       void desembarcar()
+        .then(() => andar())
         .catch((err) => console.error("metrô:", err))
         .finally(() => (busy = false));
     }, 5_000);
@@ -132,5 +164,5 @@ export function setupMetro(repo: Repo, client: Client, cargos: Cargos) {
       });
   }
 
-  return { onCommand, onButton, desembarcar, start, ensurePanels };
+  return { onCommand, onButton, desembarcar, andar, start, ensurePanels };
 }
