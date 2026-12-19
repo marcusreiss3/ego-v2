@@ -1,4 +1,4 @@
-// Cargos que o bot entrega no servidor oficial: Registrado e Em Tokyo (ficha aprovada) e a academia escolhida nos Regionais.
+// Cargos que o bot entrega no servidor oficial: Registrado, Em Tokyo, Sem Clube e Japonês (ficha aprovada) e a academia escolhida nos Regionais.
 // Os cargos são achados pelo ID no servidor do canal de fichas: no servidor de testes eles não existem e nada acontece.
 // O cargo do bot precisa ficar acima destes na lista do servidor.
 
@@ -22,6 +22,38 @@ export const CARGO_LUGAR = {
 } as const;
 const LUGARES: string[] = Object.values(CARGO_LUGAR);
 
+export const SEM_CLUBE = "1511396333083431044";
+/** Clubes da Liga Neo Egoísta: quem já tem um não recebe o Sem Clube. */
+export const CARGO_CLUBE = {
+  ubers: "1519906645537325317",
+  barcha: "1519906436774236210",
+  manshine: "1519906592609402980",
+  bastard: "1519906450493931721",
+  reAl: "1532485253564862524",
+  pxg: "1519906430340300920",
+  ajajax: "1532485862338859210",
+  berserk: "1532485501649551511",
+  betis: "1524452512277463210",
+} as const;
+
+export const CARGO_PAIS = {
+  japones: "1514298439482081383",
+  alemao: "1514298392186978385",
+  argentino: "1514298414576439406",
+  brasileiro: "1514298432481923212",
+  espanhol: "1514298426962083921",
+  frances: "1514298448126541874",
+  ingles: "1514298406946738276",
+  italiano: "1514298216085196810",
+} as const;
+
+/** Com que a ficha começa: cada cargo só entra se a pessoa não tem nenhum do mesmo grupo. */
+const INICIAIS: { cargo: string; grupo: string[] }[] = [
+  { cargo: CARGO_LUGAR.tokyo, grupo: LUGARES },
+  { cargo: SEM_CLUBE, grupo: [SEM_CLUBE, ...Object.values(CARGO_CLUBE)] },
+  { cargo: CARGO_PAIS.japones, grupo: Object.values(CARGO_PAIS) },
+];
+
 /** Escola dos Jogos Regionais → cargo da academia. */
 export const CARGO_ESCOLA: Record<string, string> = {
   akudo: "1580645258004275351",
@@ -38,14 +70,14 @@ const ESCOLAS = REGIONAL_TEAMS.map((t) => CARGO_ESCOLA[t.id]).filter(Boolean);
 export interface Troca {
   add: string[];
   remove: string[];
-  /** Põe em Tokyo quem ainda não está em lugar nenhum (quem já viajou fica onde está). */
-  lugarInicial?: boolean;
+  /** Dá os cargos iniciais que faltam (quem já viajou, tem clube ou outro país fica como está). */
+  iniciais?: boolean;
 }
 
-/** Ficha aprovada: sai o Sem Registro, entra o Registrado e os canais de Tokyo abrem. */
-export const trocaRegistro = (): Troca => ({ add: [CARGOS.registrado], remove: [CARGOS.semRegistro], lugarInicial: true });
-/** Ficha apagada: volta ao começo, sem academia e sem os canais de RP. */
-export const trocaReset = (): Troca => ({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, ...ESCOLAS, ...LUGARES] });
+/** Ficha aprovada: sai o Sem Registro, entram o Registrado e os cargos iniciais (Tokyo, Sem Clube, Japonês). */
+export const trocaRegistro = (): Troca => ({ add: [CARGOS.registrado], remove: [CARGOS.semRegistro], iniciais: true });
+/** Ficha apagada: volta ao começo, sem academia, sem os canais de RP e sem os cargos iniciais. */
+export const trocaReset = (): Troca => ({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, ...ESCOLAS, ...LUGARES, SEM_CLUBE, CARGO_PAIS.japones] });
 /** Uma academia por vez (null = saiu da escola). */
 export function trocaEscola(team: string | null): Troca {
   const id = team ? CARGO_ESCOLA[team] : undefined;
@@ -54,7 +86,7 @@ export function trocaEscola(team: string | null): Troca {
 
 /** Só o que falta mudar: cargos que existem no servidor e que a pessoa ainda não tem (ou ainda tem). */
 export function pendente(t: Troca, existe: (id: string) => boolean, tem: (id: string) => boolean): Troca {
-  const inicio = t.lugarInicial && !LUGARES.some(tem) ? [CARGO_LUGAR.tokyo] : [];
+  const inicio = t.iniciais ? INICIAIS.filter((i) => !i.grupo.some(tem)).map((i) => i.cargo) : [];
   return { add: [...t.add, ...inicio].filter((r) => existe(r) && !tem(r)), remove: t.remove.filter((r) => existe(r) && tem(r)) };
 }
 
