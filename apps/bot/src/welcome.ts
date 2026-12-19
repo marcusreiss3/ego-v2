@@ -2,8 +2,9 @@
 // (quem está com a DM fechada encontra tudo ali). A DM precisa do intent "Server Members" (GuildMembers).
 
 import type { Repo } from "@ego/db";
-import { ChannelType, MessageFlags, type Client, type GuildMember } from "discord.js";
+import { ChannelType, MessageFlags, type Client, type GuildMember, type Message } from "discord.js";
 import { FICHA_CFG } from "./ficha";
+import { ensureMessage, savedMessage } from "./fixa";
 import { guideButton } from "./guides";
 import { faixaFixa } from "./art/telas";
 import { BRAND, card, comArte, e, row, sep, text, type Part } from "./ui";
@@ -59,25 +60,24 @@ export function setupWelcome(repo: Repo, client: Client) {
   }
 
   /** Garante a mensagem fixa no canal de fichas (cria e fixa, ou atualiza o texto e o link do guia). */
-  async function ensurePin() {
-    const ch = await client.channels.fetch(FICHA_CFG.channel).catch(() => null);
-    if (!ch || ch.type !== ChannelType.GuildText) return console.warn(`boas-vindas: canal de fichas ${FICHA_CFG.channel} indisponível`);
-    const msg = await fichaPinMessage(repo);
-    const saved = repo.getSetting(PIN_KEY);
-    const [chId, msgId] = saved?.split(":") ?? [];
-    if (chId === ch.id && msgId) {
-      const old = await ch.messages.fetch(msgId).catch(() => null);
-      if (old) {
-        await old.edit(msg).catch((err) => console.error("boas-vindas: editar mensagem fixa:", err));
-        if (!old.pinned) await old.pin().catch(() => {});
-        return;
-      }
-    }
-    const sent = await ch.send(msg).catch((err) => (console.error("boas-vindas: enviar mensagem fixa:", err), null));
-    if (!sent) return;
-    repo.setSetting(PIN_KEY, `${ch.id}:${sent.id}`);
-    await sent.pin().catch(() => console.warn("boas-vindas: sem permissão para fixar mensagens no canal de fichas (a mensagem foi enviada sem fixar)"));
+  const ensurePin = () => ensureMessage(client, repo, { channel: FICHA_CFG.channel, key: PIN_KEY, pin: true, build: () => fichaPinMessage(repo) });
+
+  /**
+   * O canal de fichas mostra só o que o bot publica: o resto é apagado na hora (o /ficha continua funcionando, a
+   * resposta dele é privada). Só com FICHA_CHANNEL definido: o canal padrão é o geral do servidor de testes.
+   */
+  const strange = (m: Message) => !!process.env.FICHA_CHANNEL && m.channelId === FICHA_CFG.channel && (m.system || m.author.id !== client.user?.id);
+  async function onMessage(m: Message) {
+    if (strange(m)) await m.delete().catch((err) => console.warn("canal de fichas: não apaguei a mensagem:", err?.message));
+  }
+  /** O que chegou depois da mensagem fixa enquanto o bot estava fora do ar. */
+  async function sweep() {
+    const pin = savedMessage(repo, PIN_KEY);
+    if (pin?.channel !== FICHA_CFG.channel) return;
+    const ch = await client.channels.fetch(pin.channel).catch(() => null);
+    if (ch?.type !== ChannelType.GuildText) return;
+    for (const m of (await ch.messages.fetch({ after: pin.message, limit: 100 })).values()) await onMessage(m);
   }
 
-  return { onMemberAdd, ensurePin };
+  return { onMemberAdd, ensurePin, onMessage, sweep };
 }

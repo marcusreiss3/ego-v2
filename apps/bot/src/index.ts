@@ -48,6 +48,7 @@ import { FICHA_CFG, setupFicha } from "./ficha";
 import { isStaff } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { setupTutorial } from "./tutorial";
+import { ensureRules } from "./regras";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -287,6 +288,8 @@ client.once(Events.ClientReady, async (c) => {
   events.start();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
   await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
+  await welcome.sweep().catch((err) => console.error("limpeza do canal de fichas:", err));
+  await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
 });
 
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
@@ -785,6 +788,7 @@ function parentsOf(m: Message): string[] {
   return out;
 }
 
+client.on(Events.MessageCreate, (m) => void welcome.onMessage(m));
 client.on(Events.MessageCreate, (m) => {
   if (!RP_ON) return;
   // bots, webhooks, mensagens de sistema e DMs não contam
