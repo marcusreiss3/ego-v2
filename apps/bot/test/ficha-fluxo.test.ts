@@ -1,7 +1,7 @@
 import { openDb } from '@ego/db';
 import { PermissionsBitField } from 'discord.js';
 import { expect, it, vi } from 'vitest';
-import { CARGOS, CARGO_ESCOLA, setupCargos } from '../src/cargos';
+import { CARGOS, CARGO_ESCOLA, CARGO_LUGAR, setupCargos } from '../src/cargos';
 import { FICHA_CFG, setupFicha } from '../src/ficha';
 import { STAFF_ROLE } from '../src/staff';
 
@@ -35,7 +35,7 @@ function mundo() {
   return { repo, roles, enviados, cargos, ficha, botao };
 }
 
-it('ficha enviada cai no canal da staff; aprovada sai no público, com o cargo Registrado', async () => {
+it('ficha enviada cai no canal da staff; aprovada sai no público, com Registrado e os canais de Tokyo', async () => {
   const { repo, roles, enviados, cargos, ficha, botao } = mundo();
   const d = repo.fichas.createDraft(UID);
   Object.assign(d, { name: 'Kenji Mori', age: 15, sex: 'masculino', lineage: 'isagi', trait: 'artilheiro', appearance: { character: 'Itoshi Rin', work: 'Blue Lock' }, appearanceConfirmed: true, step: 'revisao', reviewing: true });
@@ -53,19 +53,19 @@ it('ficha enviada cai no canal da staff; aprovada sai no público, com o cargo R
   await ficha.onReviewButton(botao(`fr|${f.id}|aprovar`, '3', [STAFF_ROLE]));
   expect(repo.fichas.get(f.id)!.status).toBe('aprovada');
   expect(enviados).toEqual([FICHA_CFG.review, FICHA_CFG.done, 'dm']);
-  expect([...roles]).toEqual([CARGOS.registrado]);
+  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo]);
 
   // entrar, trocar e sair sem esperar: vale a última
   void cargos.escola(UID, 'akudo');
   await cargos.escola(UID, 'kanau');
-  expect([...roles]).toEqual([CARGOS.registrado, CARGO_ESCOLA.kanau]);
+  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo, CARGO_ESCOLA.kanau]);
   await cargos.escola(UID, null);
-  expect([...roles]).toEqual([CARGOS.registrado]);
+  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo]);
 
   // conferência do início repõe o que faltou
   roles.clear();
   await cargos.conferir();
-  expect([...roles]).toEqual([CARGOS.registrado]);
+  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo]);
 
   await ficha.reset(UID);
   expect([...roles]).toEqual([CARGOS.semRegistro]);

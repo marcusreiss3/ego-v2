@@ -1,7 +1,7 @@
 import { REGIONAL_TEAMS } from '@ego/content';
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { CARGOS, CARGO_ESCOLA, pendente, trocaEscola, trocaRegistro, trocaReset } from '../src/cargos';
+import { CARGOS, CARGO_ESCOLA, CARGO_LUGAR, pendente, trocaEscola, trocaRegistro, trocaReset } from '../src/cargos';
 import { canaisDeFicha } from '../src/ficha';
 import { STAFF_ROLE, canReviewFicha, isStaff, soAdmin } from '../src/staff';
 
@@ -15,12 +15,19 @@ describe('cargos', () => {
   });
 
   it('trocar de escola tira a antiga; sair tira todas; resetar volta para Sem Registro', () => {
-    const tem = new Set([CARGO_ESCOLA.akudo, CARGOS.registrado]);
+    const tem = new Set<string>([CARGO_ESCOLA.akudo, CARGOS.registrado, CARGO_LUGAR.tokyo]);
     const p = (t: Parameters<typeof pendente>[0]) => pendente(t, () => true, (r) => tem.has(r));
     expect(p(trocaEscola('kanau'))).toEqual({ add: [CARGO_ESCOLA.kanau], remove: [CARGO_ESCOLA.akudo] });
     expect(p(trocaEscola(null))).toEqual({ add: [], remove: [CARGO_ESCOLA.akudo] });
     expect(p(trocaRegistro())).toEqual({ add: [], remove: [] });
-    expect(p(trocaReset())).toEqual({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, CARGO_ESCOLA.akudo] });
+    expect(p(trocaReset())).toEqual({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, CARGO_ESCOLA.akudo, CARGO_LUGAR.tokyo] });
+  });
+
+  it('ficha aprovada abre Tokyo; quem já está em outro lugar não volta', () => {
+    const com = (...r: string[]) => pendente(trocaRegistro(), () => true, (id) => r.includes(id));
+    expect(com(CARGOS.semRegistro)).toEqual({ add: [CARGOS.registrado, CARGO_LUGAR.tokyo], remove: [CARGOS.semRegistro] });
+    expect(com(CARGOS.registrado).add).toEqual([CARGO_LUGAR.tokyo]);
+    for (const l of Object.values(CARGO_LUGAR)) expect(com(CARGOS.registrado, l).add).toEqual([]);
   });
 
   it('servidor sem os cargos (testes): nada a fazer', () => {

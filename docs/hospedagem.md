@@ -39,9 +39,9 @@ Okita 30%), e o fechamento da semana sai no domingo às 9h. O dinheiro cai intei
 | --- | --- | --- |
 | `/ficha` | | `#ficha` |
 | Ficha enviada | Staff e administradores aprovam ou recusam | `#fichas-confirmadas` (só a Staff vê) |
-| Ficha aprovada | entra Registrado, sai Sem Registro | `#fichas-resultados` e a DM do jogador |
+| Ficha aprovada | entram Registrado e 🗼・Em Tokyo (abre os canais de RP de Tokyo; quem já está em outro lugar fica lá), sai Sem Registro | `#fichas-resultados` e a DM do jogador |
 | Escola escolhida nos Regionais | entra a academia, sai a anterior; sair da escola tira | |
-| Ficha resetada | volta Sem Registro, saem Registrado e a academia | |
+| Ficha resetada | volta Sem Registro, saem Registrado, a academia e o lugar do RP | |
 
 `/admin`, `/resetar`, `/eventoadm` e `/passeadm` só aparecem para administradores. Os IDs ficam em `apps/bot/src/cargos.ts`,
 `ficha.ts` e `staff.ts`. O cargo do bot precisa ficar acima dos cargos que ele entrega. Cargo que faltou é acertado quando o bot reinicia.
