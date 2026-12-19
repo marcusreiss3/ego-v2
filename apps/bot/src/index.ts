@@ -53,6 +53,7 @@ import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
 import { ensureSiteInfo } from "./site-info";
+import { BOOST_ADMIN_SUBCOMMAND, setupBoost } from "./boost";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -278,8 +279,9 @@ const ficha = setupFicha(repo, client, cargos);
 const events = setupEvents(repo, client, cargos);
 const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
+const boost = setupBoost(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
-(COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS);
+(COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
 const premium = setupPremium(repo);
 const pass = setupPass(repo);
 
@@ -301,6 +303,7 @@ client.once(Events.ClientReady, async (c) => {
   await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
   await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
   await ensureSiteInfo(repo, c).catch((err) => console.error("mensagem do site:", err));
+  await boost.start().catch((err) => console.error("boost:", err));
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
@@ -308,6 +311,8 @@ client.once(Events.ClientReady, async (c) => {
   if (WELCOME_ON) await cargos.conferir().catch((err) => console.error("conferência de cargos:", err));
 });
 
+client.on(Events.MessageCreate, (m) => boost.onMessage(m));
+client.on(Events.GuildMemberUpdate, (old, m) => boost.onMemberUpdate(old, m));
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
 client.on(Events.GuildMemberAdd, (m) => void cargos.entrou(m).catch((err) => console.error("cargos de quem voltou:", err)));
 
@@ -490,6 +495,7 @@ async function onAdmin(i: ChatInputCommandInteraction) {
   const audit = (action: string, target: string | null, data: unknown) => repo.progress.audit(staff, action, target, data);
   const loja = onPremiumAdmin(repo, i, sub, audit);
   if (loja) return loja;
+  if (sub === "boost") return boost.onAdmin(i, audit);
   if (sub === "anuncios") {
     const ch = i.options.getChannel("canal", true);
     repo.setSetting("announce_channel", ch.id);

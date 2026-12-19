@@ -94,6 +94,7 @@ import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
 import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
+import { BOOST_MIGRATIONS, createBoostStore, type BoostStore } from './boost';
 import { createPremiumStore, PREMIUM_COLUMNS, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
 import { createPassStore, PASS_MIGRATIONS, passItemSlot, type PassStore } from './pass';
 import { createSalesStore, SALES_MIGRATIONS, type SalesStore } from './sales';
@@ -103,6 +104,7 @@ export { abrirBanco, nomeDoBanco } from './banco';
 export { lerMedidaDoBanco } from './postgres';
 export * from './ficha';
 export * from './tutorial';
+export * from './boost';
 export * from './premium';
 export * from './pass';
 export * from './sales';
@@ -211,6 +213,7 @@ const MIGRATIONS = [
   ...PASS_MIGRATIONS,
   ...WEEKLY_MIGRATIONS,
   ...SALES_MIGRATIONS,
+  ...BOOST_MIGRATIONS,
   // códigos de resgate: por conta (não some ao resetar a ficha)
   `CREATE TABLE IF NOT EXISTS code_redeem (
      discord_id TEXT NOT NULL,
@@ -332,6 +335,8 @@ export interface Repo {
   events: EventStore;
   /** Tutorial de jogador novo (/tutorial): etapas, exercícios e recompensa inicial (uma vez por conta). */
   tutorial: TutorialStore;
+  /** Boost do servidor: contagem, recompensas pagas e bônus mensal. */
+  boost: BoostStore;
   /** Loja de Ego Shards: visuais (coleção, equipados, preço-base e publicação), pacotes e pedidos de compra de saldo. Por conta. */
   premium: PremiumStore;
   /** Vendas de Shards: avisos aos sócios e ao comprador, fechamento da semana, pedidos em aberto. */
@@ -1198,6 +1203,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     progress: null as unknown as ProgressService,
     events: null as unknown as EventStore,
     tutorial: null as unknown as TutorialStore,
+    boost: null as unknown as BoostStore,
     premium: null as unknown as PremiumStore,
     sales: null as unknown as SalesStore,
     pass: null as unknown as PassStore,
@@ -1257,6 +1263,18 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),
     countOfficial: (id, ev) => void repo.progress.recordOfficialEvent(id, ev, 'sistema'),
     roster: (id) => repo.rosterOf(id),
+  });
+
+  repo.boost = createBoostStore({
+    db,
+    tx,
+    now,
+    getChar: (id) => repo.getCharacter(id),
+    saveChar: (c) => repo.saveCharacter(c),
+    payShards: (id, n, reason) => {
+      const r = repo.grantShards(id, n, reason);
+      if (!r.ok) throw new Error(r.error);
+    },
   });
 
   repo.tutorial = createTutorialStore({

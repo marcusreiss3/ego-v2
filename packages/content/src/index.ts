@@ -21,3 +21,4 @@ export * from './premium';
 export * from './battlepass';
 export * from './weekly';
 export * from './codes';
+export * from './boost';
