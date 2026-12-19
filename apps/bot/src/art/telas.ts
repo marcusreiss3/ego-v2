@@ -17,7 +17,7 @@ import {
   PITY,
   SLOTS,
   TRAINING_CYCLE,
-  TRAIT_SLOT_COST,
+  traitSlotCost,
   TUTORIAL_STEPS,
   UNIQUE_INFO,
   allLineages,
@@ -40,7 +40,7 @@ import {
 import { capsOf, dayKey, lineageSlotsAt, type CharacterRow, type MissionRow, type PassView, type Repo, type SpinResult, type TutorialView } from "@ego/db";
 import { photoOf } from "../profile-card";
 import { staminaOf } from "../traits-ui";
-import { ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, fotoChanfrada, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
+import { ALTURA_MAX, ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, fotoChanfrada, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
 
 const W = 1000;
 const M = 36;
@@ -62,7 +62,7 @@ const secao = (t: Tela, nome: string, y: number, direita = "") => {
 
 // ---------- perfil ----------
 
-export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | null): Promise<Buffer> {
+export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | null): Promise<Buffer[]> {
   const l = getLineage(c.lineages[0]);
   const cor = corDe(c);
   const lv = levelFromXp(c.xpTotal);
@@ -71,7 +71,7 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   const gear = repo.equippedItems(c.discordId);
   const ultimas = repo.matchesOf(c.discordId, 8);
   const foto = fotoChanfrada(await photoOf(repo, c, avatar), 296, 386, 28);
-  const t = new Tela(W, 1130, cor).cenario("bg-perfil", { escuro: 0.55 });
+  const t = new Tela(W, 1192, cor).cenario("bg-perfil", { escuro: 0.55 }).cortar(462, 994);
 
   // cabeça: foto, nome, nível
   t.svg(`<path d="${chanfro(34, 34, 304, 394, 30)}" fill="${COR.painel}" stroke="${cor}" stroke-width="5"/>`).buf(foto, 38, 38);
@@ -94,7 +94,7 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   });
 
   // atributos (esquerda) e linhagens (direita)
-  let y = 474;
+  let y = 510;
   const aw = 560;
   secao(t, "Atributos", y);
   keys.forEach((k, i) => {
@@ -115,7 +115,7 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   }
 
   // traço, flow, fôlego
-  y = 838;
+  y = 874;
   const tr = c.traits[0] ? getTrait(c.traits[0]) : undefined;
   const fl = getFlow(c.flows.equipped);
   const st = staminaOf(c);
@@ -130,7 +130,7 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   });
 
   // equipamento e últimas partidas
-  y = 972;
+  y = 1040;
   secao(t, "Equipamento", y);
   slotsDe(c).forEach((s, i) => {
     const it = gear.find((g) => g.slot === s);
@@ -149,21 +149,21 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
 
 // ---------- atributos ----------
 
-export async function atributosArt(c: CharacterRow): Promise<Buffer> {
+export async function atributosArt(c: CharacterRow): Promise<Buffer[]> {
   const caps = capsOf(c);
   const keys = attrsDe(c);
-  const t = new Tela(W, 160 + keys.length * 104 + 66, COR.marca).cenario("bg-treino", { escuro: 0.72 }).cabecalho("treino", "Distribuir pontos", "Atributos", { max: 480 });
+  const t = new Tela(W, 606, COR.marca).cenario("bg-treino", { escuro: 0.72 }).cabecalho("treino", "Distribuir pontos", "Atributos", { max: 480 });
   t.painel(W - M - 270, 42, 270, 78, { cor: c.freePoints ? COR.ok : COR.fio, corte: 16 }).txt(c.freePoints, W - M - 196, 81, 50, { a: "c", fonte: "titulo", cor: c.freePoints ? COR.ok : COR.apagado }).txt("pontos", W - M - 140, 66, 25, { cor: COR.suave }).txt("livres", W - M - 140, 96, 25, { cor: COR.suave });
   keys.forEach((k, i) => {
-    const y = 158 + i * 104;
+    const w = (CW - 16) / 2, x = M + (i % 2) * (w + 16), y = 158 + Math.floor(i / 2) * 128;
     const cheio = c.attrs[k] >= caps[k];
-    t.painel(M, y, CW, 92, { corte: 16, cor: cheio ? COR.ouro : COR.fio });
-    t.icone(ATTR_ICONE[k], M + 56, y + 46, 72).txt(ATTR_LABEL[k], M + 108, y + 28, 32);
-    if (c.trained[k]) t.txt(`+${c.trained[k]} de treino`, M + 620, y + 28, 24, { a: "d", cor: COR.ok });
-    t.blocos(M + 108, y + 52, 640, 24, c.attrs[k], 20, { teto: caps[k], cor: cheio ? COR.ouro : COR.marca });
-    t.txt(`${c.attrs[k]}`, M + 850, y + 46, 56, { a: "d", fonte: "titulo", cor: cheio ? COR.ouro : COR.texto }).txt(`/${caps[k]}`, M + 858, y + 54, 32, { fonte: "titulo", cor: COR.suave });
+    t.painel(x, y, w, 114, { corte: 16, cor: cheio ? COR.ouro : COR.fio });
+    t.icone(ATTR_ICONE[k], x + 56, y + 57, 80).txt(ATTR_LABEL[k], x + 108, y + 36, 31, { max: 160 });
+    if (c.trained[k]) t.txt(`+${c.trained[k]} treino`, x + 274, y + 38, 22, { cor: COR.ok, max: 80, min: 16 });
+    t.blocos(x + 108, y + 66, w - 130, 24, c.attrs[k], 20, { teto: caps[k], cor: cheio ? COR.ouro : COR.marca, gap: 3 });
+    t.txt(`${c.attrs[k]}`, x + w - 62, y + 34, 44, { a: "d", fonte: "titulo", cor: cheio ? COR.ouro : COR.texto }).txt(`/${caps[k]}`, x + w - 58, y + 38, 27, { fonte: "titulo", cor: COR.suave });
   });
-  t.txt(cheios(keys, c, caps), W / 2, 160 + keys.length * 104 + 24, 26, { a: "c", cor: COR.suave, max: CW - 40 });
+  t.txt(cheios(keys, c, caps), W / 2, 562, 26, { a: "c", cor: COR.suave, max: CW - 40 });
   return t.render();
 }
 const cheios = (keys: AttrKey[], c: CharacterRow, caps: Record<AttrKey, number>) => {
@@ -173,13 +173,13 @@ const cheios = (keys: AttrKey[], c: CharacterRow, caps: Record<AttrKey, number>)
 
 // ---------- giro ----------
 
-export async function giroArt(c: CharacterRow): Promise<Buffer> {
+export async function giroArt(c: CharacterRow): Promise<Buffer[]> {
   const goleiro = c.position === "goleiro";
   const rs = (["comum", "rara", "epica", "lendaria", "mitica"] as const).filter((r) => !goleiro || r !== "mitica");
   const pool = allLineages().filter((l) => l.position === c.position);
   const tem = pool.filter((l) => c.owned[l.id]).length;
   const garantias = goleiro ? 1 : 2;
-  const t = new Tela(W, 506 + garantias * 92, COR.ouro).cenario("bg-giro", { escuro: 0.45 }).cabecalho("giro", `Linhagens de ${goleiro ? "goleiro" : "linha"} · você tem ${tem}/${pool.length}`, "Giro de linhagem", { max: 560 }).saldo("moeda-jogo", mil(c.coins));
+  const t = new Tela(W, 604, COR.ouro).cenario("bg-giro", { escuro: 0.45 }).cabecalho("giro", `Linhagens de ${goleiro ? "goleiro" : "linha"} · você tem ${tem}/${pool.length}`, "Giro de linhagem", { max: 560 }).saldo("moeda-jogo", mil(c.coins));
   const gap = 14, cw = Math.min(190, (CW - gap * (rs.length - 1)) / rs.length);
   const x0 = (W - cw * rs.length - gap * (rs.length - 1)) / 2;
   rs.forEach((r, i) => {
@@ -199,24 +199,25 @@ export async function giroArt(c: CharacterRow): Promise<Buffer> {
     t.txt(RAR_NOME[r], x + cw / 2, 374, 30, { a: "c", cor: RAR[r], max: cw - 16 });
     t.txt(`${(p * 100).toLocaleString("pt-BR")}%`, x + cw / 2, 416, 46, { a: "c", fonte: "titulo", max: cw - 16 });
   });
-  const linha = (y: number, r: "lendaria" | "mitica", nome: string, feito: number, total: number) => {
-    t.painel(M, y, CW, 78, { cor: RAR[r], corte: 16 }).icone(`raridade-${r}`, M + 48, y + 39, 54).txt(nome, M + 88, y + 39, 28, { max: 290 });
-    t.barra(M + 392, y + 25, 300, 28, feito / total, { de: RAR[r], ate: "#FFFFFF" });
-    t.txt(`faltam ${total - feito}`, W - M - 22, y + 39, 32, { a: "d", fonte: "titulo" });
+  const linha = (i: number, r: "lendaria" | "mitica", nome: string, feito: number, total: number) => {
+    const w = (CW - 16 * (garantias - 1)) / garantias, x = M + i * (w + 16), y = 480;
+    t.painel(x, y, w, 96, { cor: RAR[r], corte: 16 }).icone(`raridade-${r}`, x + 50, y + 48, 60).txt(nome, x + 92, y + 32, 28, { max: w - 250 });
+    t.barra(x + 92, y + 56, w - 116, 24, feito / total, { de: RAR[r], ate: "#FFFFFF" });
+    t.txt(`faltam ${total - feito}`, x + w - 22, y + 32, 30, { a: "d", fonte: "titulo" });
   };
-  linha(482, "lendaria", "Garantia lendária", c.pity.sinceLegendary, PITY.lendaria);
-  if (!goleiro) linha(574, "mitica", "Garantia mítica", c.pity.sinceMythic, PITY.mitica);
+  linha(0, "lendaria", "Garantia lendária", c.pity.sinceLegendary, PITY.lendaria);
+  if (!goleiro) linha(1, "mitica", "Garantia mítica", c.pity.sinceMythic, PITY.mitica);
   return t.render();
 }
 
 /** Uma carta grande com os dados da linhagem (resultado de giro, criação de ficha, detalhe da coleção). */
-export async function linhagemArt(id: string, o: { rotulo: string; estado?: string; nova?: boolean; cenario?: string }): Promise<Buffer> {
+export async function linhagemArt(id: string, o: { rotulo: string; estado?: string; nova?: boolean; cenario?: string }): Promise<Buffer[]> {
   const l = getLineage(id)!;
   const cor = RAR[l.rarity];
   const keys = (Object.keys(l.caps) as AttrKey[]).filter((k) => (l.position === "goleiro" ? k !== "finalizacao" : k !== "reflexo"));
-  const t = new Tela(W, 640, cor).cenario(o.cenario ?? "bg-giro", { escuro: 0.5 });
-  t.svg(`<defs><radialGradient id="lz"><stop offset="0" stop-color="${cor}" stop-opacity="0.55"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></radialGradient></defs><circle cx="226" cy="320" r="310" fill="url(#lz)"/>`);
-  carta(t, 46, 50, 360, l, { nova: o.nova });
+  const t = new Tela(W, 612, cor).cenario(o.cenario ?? "bg-giro", { escuro: 0.5 });
+  t.svg(`<defs><radialGradient id="lz"><stop offset="0" stop-color="${cor}" stop-opacity="0.55"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></radialGradient></defs><circle cx="226" cy="306" r="300" fill="url(#lz)"/>`);
+  carta(t, 46, 36, 360, l, { nova: o.nova });
   const x = 440, w = W - M - x - 6;
   t.txt(o.rotulo.toUpperCase(), x, 64, 25, { fonte: "rotulo", cor: COR.neon, esp: 3.5, max: w });
   t.txt(l.name.toUpperCase(), x - 2, 122, 70, { fonte: "titulo", tilt: 0.14, max: w, min: 40 });
@@ -233,7 +234,7 @@ export async function linhagemArt(id: string, o: { rotulo: string; estado?: stri
   return t.render();
 }
 
-export async function resultadoGiroArt(c: CharacterRow, rs: SpinResult[]): Promise<Buffer> {
+export async function resultadoGiroArt(c: CharacterRow, rs: SpinResult[]): Promise<Buffer[]> {
   if (rs.length === 1) {
     const r = rs[0];
     return linhagemArt(r.lineage.id, { rotulo: "Resultado do giro", nova: r.isNew, estado: r.isNew ? "Nova na coleção" : `Ressonância ${Math.min(MAX_RESONANCE, r.copies - 1)}` });
@@ -243,18 +244,18 @@ export async function resultadoGiroArt(c: CharacterRow, rs: SpinResult[]): Promi
   const cw = 174, ch = 261, gap = (CW - cw * 5) / 4;
   const linhas = Math.ceil(lista.length / 5);
   const novas = rs.filter((r) => r.isNew).length;
-  const t = new Tela(W, 160 + linhas * (ch + 16) + 26, cor).cenario("bg-giro", { escuro: 0.45 }).cabecalho("giro", novas ? `${novas} nova${novas > 1 ? "s" : ""} na coleção` : "Repetidas viram Ressonância", `Giro ${rs.length}×`, { max: 560 }).saldo("moeda-jogo", mil(c.coins));
-  lista.forEach((r, i) => carta(t, M + (i % 5) * (cw + gap), 160 + Math.floor(i / 5) * (ch + 16), cw, r.lineage, { nova: r.isNew, sub: r.isNew ? undefined : `R${Math.min(MAX_RESONANCE, r.copies - 1)}` }));
+  const t = new Tela(W, linhas > 1 ? 766 : 449, cor).cortar(...(linhas > 1 ? [449] : [])).cenario("bg-giro", { escuro: 0.45 }).cabecalho("giro", novas ? `${novas} nova${novas > 1 ? "s" : ""} na coleção` : "Repetidas viram Ressonância", `Giro ${rs.length}×`, { max: 560 }).saldo("moeda-jogo", mil(c.coins));
+  lista.forEach((r, i) => carta(t, M + (i % 5) * (cw + gap), i < 5 ? 160 : 477, cw, r.lineage, { nova: r.isNew, sub: r.isNew ? undefined : `R${Math.min(MAX_RESONANCE, r.copies - 1)}` }));
   return t.render();
 }
 
 // ---------- linhagens ----------
 
-export async function linhagensArt(c: CharacterRow): Promise<Buffer> {
+export async function linhagensArt(c: CharacterRow): Promise<Buffer[]> {
   const n = lineageSlotsAt(c.level);
   const tem = Object.keys(c.owned).map((i) => getLineage(i)!).filter(Boolean).sort((a, b) => ORDEM.indexOf(a.rarity) - ORDEM.indexOf(b.rarity));
   const linhas = Math.ceil(tem.length / 4);
-  const t = new Tela(W, 606 + linhas * 74, corDe(c)).cenario("bg-linhagens", { escuro: 0.5 }).cabecalho("carta-virada", `Coleção · ${tem.length} de ${allLineages().length}`, "Linhagens");
+  const t = new Tela(W, 606 + linhas * 74, corDe(c)).cortar(562).cenario("bg-linhagens", { escuro: 0.5 }).cabecalho("carta-virada", `Coleção · ${tem.length} de ${allLineages().length}`, "Linhagens");
   const cw = 236, gap = 60, x0 = (W - cw * 3 - gap * 2) / 2;
   for (let i = 0; i < 3; i++) {
     const x = x0 + i * (cw + gap);
@@ -269,7 +270,7 @@ export async function linhagensArt(c: CharacterRow): Promise<Buffer> {
   }
   const w = (CW - 36) / 4;
   tem.forEach((l, i) => {
-    const x = M + (i % 4) * (w + 12), y = 566 + Math.floor(i / 4) * 74;
+    const x = M + (i % 4) * (w + 12), y = 590 + Math.floor(i / 4) * 74;
     const uso = c.lineages.includes(l.id);
     t.painel(x, y, w, 62, { cor: RAR[l.rarity], corte: 12, fio: uso ? 4 : 2, fundo: uso ? COR.royal : COR.painel }).icone(`raridade-${l.rarity}`, x + 34, y + 31, 42);
     const r = c.owned[l.id] > 1 ? `R${Math.min(MAX_RESONANCE, c.owned[l.id] - 1)}` : "";
@@ -283,15 +284,15 @@ export async function linhagensArt(c: CharacterRow): Promise<Buffer> {
 
 const MAX_GRADE = 14;
 
-export async function mochilaArt(c: CharacterRow, itens: Item[]): Promise<Buffer> {
+export async function mochilaArt(c: CharacterRow, itens: Item[]): Promise<Buffer[]> {
   const equipados = new Set(Object.values(c.equipped));
   const soltos = itens.filter((i) => !equipados.has(i.id));
   const grade = soltos.slice(0, MAX_GRADE);
   const linhas = Math.max(1, Math.ceil(grade.length / 7));
   const mats = (Object.entries(c.materials) as [MaterialId, number][]).filter(([, q]) => q > 0);
   const lm = Math.ceil(mats.length / 5);
-  const yGrade = 380, yMat = yGrade + 30 + linhas * 160 + 24;
-  const t = new Tela(W, yMat + (mats.length ? 34 + lm * 72 + 14 : 0), COR.marca).cenario("bg-vestiario", { escuro: 0.6 }).cabecalho("bau", `${itens.length} ${itens.length === 1 ? "item" : "itens"} · ${mats.length} materiais`, "Mochila", { max: 560 }).saldo("moeda-jogo", mil(c.coins));
+  const yGrade = 418, yMat = yGrade + 30 + linhas * 156 + 24;
+  const t = new Tela(W, yMat + (mats.length ? 34 + lm * 72 + 14 : 0), COR.marca).cortar(372).cenario("bg-vestiario", { escuro: 0.6 }).cabecalho("bau", `${itens.length} ${itens.length === 1 ? "item" : "itens"} · ${mats.length} materiais`, "Mochila", { max: 560 }).saldo("moeda-jogo", mil(c.coins));
   const slots = slotsDe(c);
   const sw = (CW - 12 * (slots.length - 1)) / slots.length;
   slots.forEach((s, i) => {
@@ -305,7 +306,7 @@ export async function mochilaArt(c: CharacterRow, itens: Item[]): Promise<Buffer
   if (!grade.length) t.txt(itens.length ? "Tudo o que você tem está equipado." : "Jogue partidas e treinos na Activity para ganhar drops.", W / 2, yGrade + 100, 28, { a: "c", cor: COR.suave, max: CW });
   const gd = 122, gg = (CW - gd * 7) / 6;
   grade.forEach((it, i) => {
-    const x = M + (i % 7) * (gd + gg), y = yGrade + 30 + Math.floor(i / 7) * 160;
+    const x = M + (i % 7) * (gd + gg), y = yGrade + 30 + Math.floor(i / 7) * 156;
     quadro(t, x, y, gd, iconeSlot(it.slot), RAR[it.rarity], { canto: it.plus ? `+${it.plus}` : undefined });
     if (it.unique) t.icone("despertar", x + gd - 18, y + 18, 38);
     t.txt(`${it.quality}%`, x + gd / 2, y + gd + 17, 23, { a: "c", cor: COR.suave });
@@ -321,11 +322,12 @@ export async function mochilaArt(c: CharacterRow, itens: Item[]): Promise<Buffer
   return t.render();
 }
 
-export async function itemArt(c: CharacterRow, it: Item): Promise<Buffer> {
+export async function itemArt(c: CharacterRow, it: Item): Promise<Buffer[]> {
   const cor = RAR[it.rarity];
   const stats = itemStats(it);
   const un = it.unique ? UNIQUE_INFO[it.unique] : null;
-  const H = Math.max(520, 330 + stats.length * 46 + (un ? 92 : 0));
+  const passo = Math.min(44, (587 - 288 - (un ? 116 : 24)) / stats.length);
+  const H = Math.max(520, Math.round(288 + stats.length * passo + (un ? 144 : 52)));
   const t = new Tela(W, H, cor).cenario("bg-vestiario", { escuro: 0.6 });
   quadro(t, 46, 50, 330, iconeSlot(it.slot), cor, { canto: it.plus ? `+${it.plus}` : undefined });
   const on = c.equipped[it.slot] === it.id;
@@ -338,7 +340,7 @@ export async function itemArt(c: CharacterRow, it: Item): Promise<Buffer> {
   let y = 288;
   t.txt("EFEITOS", x, y, 24, { fonte: "rotulo", esp: 2.5, cor: COR.suave });
   for (const s of stats) {
-    y += 44;
+    y += passo;
     const ruim = s.k === "sprintCusto" ? s.v > 0 : s.v < 0;
     const ic = s.k === "attr" ? ATTR_ICONE[s.attr] : s.k === "fluxoGanho" ? "fluxo" : s.k === "folegoRegen" ? "folego" : "acao-corrida";
     t.icone(ic, x + 20, y, 40).txt(statLabel(s), x + 54, y, 30, { cor: ruim ? COR.mal : COR.texto, max: w - 60 });
@@ -352,12 +354,13 @@ export async function itemArt(c: CharacterRow, it: Item): Promise<Buffer> {
 
 // ---------- missões ----------
 
-export async function missoesArt(c: CharacterRow, missoes: MissionRow[], bonus: MissionRow, diaria: boolean): Promise<Buffer> {
+export async function missoesArt(c: CharacterRow, missoes: MissionRow[], bonus: MissionRow, diaria: boolean): Promise<Buffer[]> {
   const feitas = missoes.filter((m) => m.completedAt).length;
   const descs = await Promise.all(missoes.map((m) => quebrar(limpo(m.def.desc), 25, 540, 2)));
-  const topo = diaria ? 242 : 160;
-  const rh = 158;
-  const t = new Tela(W, topo + missoes.length * (rh + 12) + 138, COR.ok).cenario("bg-missoes", { escuro: 0.66 }).cabecalho("missao", diaria ? "Renovam à meia-noite" : "Renovam no domingo", `Missões ${diaria ? "diárias" : "semanais"}`, { max: 620 });
+  // resumo em cima (check-in e bônus); as missões em blocos de até três
+  const yb = diaria ? 244 : 158, rh = 158, base = yb + 132, grupo = 3 * (rh + 12) + 44;
+  const yDe = (i: number) => base + Math.floor(i / 3) * grupo + 28 + (i % 3) * (rh + 12);
+  const t = new Tela(W, yDe(missoes.length - 1) + rh + 28, COR.ok).cortar(...Array.from({ length: Math.ceil(missoes.length / 3) }, (_, i) => base + i * grupo)).cenario("bg-missoes", { escuro: 0.66 }).cabecalho("missao", diaria ? "Renovam à meia-noite" : "Renovam no domingo", `Missões ${diaria ? "diárias" : "semanais"}`, { max: 620 });
   t.txt(`${feitas}/${missoes.length}`, W - M - 14, 84, 66, { a: "d", fonte: "titulo", tilt: 0.12, cor: feitas === missoes.length ? COR.ok : COR.texto });
   if (diaria) {
     const ok = c.missions.checkin;
@@ -375,7 +378,7 @@ export async function missoesArt(c: CharacterRow, missoes: MissionRow[], bonus: 
     }
   }
   missoes.forEach((m, i) => {
-    const y = topo + i * (rh + 12);
+    const y = yDe(i);
     const ok = !!m.completedAt, n = Math.min(m.goal, m.progress);
     const cor = ok ? COR.ok : n ? COR.marca : COR.fio;
     t.painel(M, y, CW, rh, { cor, corte: 20, faixa: cor });
@@ -393,7 +396,7 @@ export async function missoesArt(c: CharacterRow, missoes: MissionRow[], bonus: 
       linhas.forEach(([ic, v], k) => t.icone(ic, rx - 142, y0 + k * 44, 40).txt(v, rx, y0 + k * 44, 29, { a: "d", fonte: "titulo", max: 112 }));
     }
   });
-  const y = topo + missoes.length * (rh + 12) + 2, n = Math.min(bonus.goal, bonus.progress);
+  const y = yb, n = Math.min(bonus.goal, bonus.progress);
   t.painel(M, y, CW, 104, { cor: COR.ouro, corte: 20, faixa: COR.ouro }).icone("bau", M + 76, y + 52, 92).txt(diaria ? "Bônus diário" : "Bônus semanal", M + 140, y + 34, 32, { cor: COR.ouro });
   t.blocos(M + 140, y + 60, 420, 24, n, bonus.goal, { cor: COR.ouro });
   if (bonus.completedAt) selo(t, "ok", W - M - 52, y + 52, 28);
@@ -403,52 +406,52 @@ export async function missoesArt(c: CharacterRow, missoes: MissionRow[], bonus: 
 
 // ---------- treino ----------
 
-export async function treinoArt(repo: Repo, c: CharacterRow): Promise<Buffer> {
+export async function treinoArt(repo: Repo, c: CharacterRow): Promise<Buffer[]> {
   const v = repo.progress.training.view(c.discordId)!;
   const cyc = v.cycle;
-  const t = new Tela(W, 690, COR.marca).cenario("bg-treino", { escuro: 0.55 });
-  t.arte(cyc ? `pose-${cyc.attr}` : "pose-camisa", 610, 130, 370, 440, { op: cyc ? 1 : 0.5 });
-  t.svg(`<defs><linearGradient id="tp" x1="0" y1="0" x2="0" y2="1"><stop offset="0.6" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="1" stop-color="${COR.noite}" stop-opacity="0.9"/></linearGradient></defs><rect x="560" y="130" width="430" height="440" fill="url(#tp)"/>`);
+  const t = new Tela(W, 606, COR.marca).cenario("bg-treino", { escuro: 0.55 });
+  t.arte(cyc ? `pose-${cyc.attr}` : "pose-camisa", 610, 110, 370, 400, { op: cyc ? 1 : 0.5 });
+  t.svg(`<defs><linearGradient id="tp" x1="0" y1="0" x2="0" y2="1"><stop offset="0.6" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="1" stop-color="${COR.noite}" stop-opacity="0.9"/></linearGradient></defs><rect x="560" y="110" width="430" height="400" fill="url(#tp)"/>`);
   t.cabecalho("treino", `Pontos de treino ${v.trainedTotal}/${v.limit}`, "Treino especializado");
   const w = 560, n = v.sessionDays.length, S = TRAINING_CYCLE.sessions;
-  t.painel(M, 160, w, 400, { cor: cyc ? COR.neon : COR.fio, corte: 24 });
+  t.painel(M, 156, w, 332, { cor: cyc ? COR.neon : COR.fio, corte: 24 });
   if (cyc) {
-    t.txt("FOCO ATUAL", M + 30, 196, 25, { fonte: "rotulo", esp: 3, cor: COR.neon });
-    t.icone(ATTR_ICONE[cyc.attr], M + 74, 262, 92).txt(ATTR_LABEL[cyc.attr].toUpperCase(), M + 136, 262, 56, { fonte: "titulo", tilt: 0.14, max: w - 170 });
-    t.txt("Sessões em dias diferentes", M + 30, 340, 28, { cor: COR.suave }).txt(`${n}/${S}`, M + w - 28, 340, 40, { a: "d", fonte: "titulo" });
-    t.blocos(M + 30, 370, w - 60, 48, n, S, { cor: n >= S ? COR.ok : COR.marca, gap: 8 });
+    t.txt("FOCO ATUAL", M + 30, 188, 25, { fonte: "rotulo", esp: 3, cor: COR.neon });
+    t.icone(ATTR_ICONE[cyc.attr], M + 74, 246, 84).txt(ATTR_LABEL[cyc.attr].toUpperCase(), M + 136, 246, 54, { fonte: "titulo", tilt: 0.14, max: w - 170 });
+    t.txt("Sessões em dias diferentes", M + 30, 314, 28, { cor: COR.suave }).txt(`${n}/${S}`, M + w - 28, 314, 40, { a: "d", fonte: "titulo" });
+    t.blocos(M + 30, 340, w - 60, 40, n, S, { cor: n >= S ? COR.ok : COR.marca, gap: 8 });
     const dias = Math.max(0, TRAINING_CYCLE.minDays - v.daysLeft);
     const pend = cyc.status === "pending";
-    t.txt(pend ? "Ciclo concluído: ponto pendente" : "Dias do ciclo", M + 30, 458, 28, { cor: pend ? COR.ok : COR.suave, max: w - 180 });
-    if (!pend) t.txt(`${dias}/${TRAINING_CYCLE.minDays}`, M + w - 28, 458, 40, { a: "d", fonte: "titulo" });
-    t.barra(M + 30, 488, w - 60, 30, pend ? 1 : dias / TRAINING_CYCLE.minDays, pend ? { de: COR.ok, ate: "#A7F3C5" } : {});
+    t.txt(pend ? "Ciclo concluído: ponto pendente" : "Dias do ciclo", M + 30, 412, 28, { cor: pend ? COR.ok : COR.suave, max: w - 180 });
+    if (!pend) t.txt(`${dias}/${TRAINING_CYCLE.minDays}`, M + w - 28, 412, 40, { a: "d", fonte: "titulo" });
+    t.barra(M + 30, 438, w - 60, 28, pend ? 1 : dias / TRAINING_CYCLE.minDays, pend ? { de: COR.ok, ate: "#A7F3C5" } : {});
   } else {
-    t.txt("NENHUM FOCO ATIVO", M + 30, 202, 25, { fonte: "rotulo", esp: 3, cor: COR.neon }).txt("ESCOLHA UM ATRIBUTO", M + 30, 256, 48, { fonte: "titulo", tilt: 0.14, max: w - 60 });
+    t.txt("NENHUM FOCO ATIVO", M + 30, 190, 25, { fonte: "rotulo", esp: 3, cor: COR.neon }).txt("ESCOLHA UM ATRIBUTO", M + 30, 240, 48, { fonte: "titulo", tilt: 0.14, max: w - 60 });
     ([[`${S}`, "sessões em dias diferentes"], [`${TRAINING_CYCLE.minDays}`, "dias no mínimo por ciclo"], ["+1", "ponto permanente no fim"]] as const).forEach(([a, b], i) => {
-      const y = 334 + i * 76;
-      t.svg(`<polygon points="${hexagono(M + 70, y, 38)}" fill="${COR.royal}" stroke="${COR.neon}" stroke-width="3"/>`).txt(a, M + 70, y, 34, { a: "c", fonte: "titulo" }).txt(b, M + 126, y, 30, { max: w - 150 });
+      const y = 312 + i * 66;
+      t.svg(`<polygon points="${hexagono(M + 70, y, 32)}" fill="${COR.royal}" stroke="${COR.neon}" stroke-width="3"/>`).txt(a, M + 70, y, 30, { a: "c", fonte: "titulo" }).txt(b, M + 126, y, 30, { max: w - 150 });
     });
   }
   const keys = v.trainable, bw = (CW - 12 * (keys.length - 1)) / keys.length;
   keys.forEach((k, i) => {
     const x = M + i * (bw + 12), on = cyc?.attr === k;
-    t.painel(x, 584, bw, 72, { corte: 14, cor: on ? COR.neon : COR.fio, fundo: on ? COR.royal : COR.painel }).icone(ATTR_ICONE[k], x + 38, 620, 50).txt(`+${c.trained[k]}`, x + bw - 16, 620, 34, { a: "d", fonte: "titulo", cor: c.trained[k] ? COR.ok : COR.apagado });
+    t.painel(x, 506, bw, 72, { corte: 14, cor: on ? COR.neon : COR.fio, fundo: on ? COR.royal : COR.painel }).icone(ATTR_ICONE[k], x + 38, 542, 50).txt(`+${c.trained[k]}`, x + bw - 16, 542, 34, { a: "d", fonte: "titulo", cor: c.trained[k] ? COR.ok : COR.apagado });
   });
   return t.render();
 }
 
 // ---------- builds ----------
 
-export async function buildsArt(repo: Repo, c: CharacterRow): Promise<Buffer> {
+export async function buildsArt(repo: Repo, c: CharacterRow): Promise<Buffer[]> {
   const n = repo.progress.builds.slotsAt(c.level);
-  const t = new Tela(W, 640, COR.marca).cenario("bg-vestiario", { escuro: 0.62 }).cabecalho("chuteira", "Uma troca por dia", "Builds");
+  const t = new Tela(W, 614, COR.marca).cenario("bg-vestiario", { escuro: 0.62 }).cabecalho("chuteira", "Uma troca por dia", "Builds");
   const w = (CW - 20) / 2;
   for (let i = 0; i < 2; i++) {
     const x = M + i * (w + 20), s = c.builds.slots[i], uso = c.builds.active === i, preso = i >= n;
     const lins = uso ? c.lineages : (s?.lineages ?? []);
-    t.painel(x, 158, w, 440, { cor: uso ? COR.ok : COR.fio, corte: 24, fio: uso ? 4 : 2 });
-    t.txt(`BUILD ${i + 1}`, x + 28, 200, 44, { fonte: "titulo", tilt: 0.14 });
-    if (uso) t.etiqueta("EM USO", x + w - 148, 200, 124, { cor: COR.ok, cheia: true });
+    t.painel(x, 152, w, 436, { cor: uso ? COR.ok : COR.fio, corte: 24, fio: uso ? 4 : 2 });
+    t.txt(`BUILD ${i + 1}`, x + 28, 192, 44, { fonte: "titulo", tilt: 0.14 });
+    if (uso) t.etiqueta("EM USO", x + w - 148, 192, 124, { cor: COR.ok, cheia: true });
     if (preso || (!s && !uso)) {
       t.icone(preso ? "area-trancada" : "chuteira", x + w / 2, 356, 150, 0.75).txt(preso ? `Libera no nível ${BUILD_SLOT2_LEVEL}` : "Espaço vazio", x + w / 2, 474, 32, { a: "c", cor: COR.suave }).txt(preso ? `faltam ${BUILD_SLOT2_LEVEL - c.level}` : "salve a configuração atual aqui", x + w / 2, 516, 26, { a: "c", cor: COR.apagado });
       continue;
@@ -456,14 +459,14 @@ export async function buildsArt(repo: Repo, c: CharacterRow): Promise<Buffer> {
     const cw = 130, g = (w - 48 - cw * 3) / 2;
     for (let k = 0; k < 3; k++) {
       const l = lins[k] ? getLineage(lins[k]) : null, cx = x + 24 + k * (cw + g);
-      if (l) carta(t, cx, 236, cw, l);
-      else t.arte("carta-verso", cx, 236, cw, cw * 1.5, { op: 0.28 });
+      if (l) carta(t, cx, 228, cw, l);
+      else t.arte("carta-verso", cx, 228, cw, cw * 1.5, { op: 0.28 });
     }
     const load = (uso ? c.loadout : (s?.loadout ?? [])).map((id) => getTechnique(id)?.name ?? id);
-    t.txt("TÉCNICAS", x + 28, 462, 23, { fonte: "rotulo", esp: 2.5, cor: COR.suave });
-    load.slice(0, 4).forEach((nome, k) => t.txt(nome, x + 28 + (k % 2) * ((w - 48) / 2), 500 + Math.floor(k / 2) * 38, 25, { max: (w - 64) / 2, min: 19 }));
-    if (!load.length) t.txt("nenhuma montada", x + 28, 500, 25, { cor: COR.apagado });
-    if (load.length > 4) t.txt(`+${load.length - 4} técnica(s)`, x + 28, 574, 23, { cor: COR.suave });
+    t.txt("TÉCNICAS", x + 28, 452, 23, { fonte: "rotulo", esp: 2.5, cor: COR.suave });
+    load.slice(0, 4).forEach((nome, k) => t.txt(nome, x + 28 + (k % 2) * ((w - 48) / 2), 490 + Math.floor(k / 2) * 38, 25, { max: (w - 64) / 2, min: 19 }));
+    if (!load.length) t.txt("nenhuma montada", x + 28, 490, 25, { cor: COR.apagado });
+    if (load.length > 4) t.txt(`+${load.length - 4} técnica(s)`, x + 28, 564, 23, { cor: COR.suave });
   }
   return t.render();
 }
@@ -472,15 +475,15 @@ export async function buildsArt(repo: Repo, c: CharacterRow): Promise<Buffer> {
 
 export type Posicao = { discordId: string; name: string; value: number; level: number; lineage: string };
 
-export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: Posicao) => string, quem: string): Promise<Buffer> {
+export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: Posicao) => string, quem: string): Promise<Buffer[]> {
   const resto = lista.slice(3);
-  const t = new Tela(W, 706 + resto.length * 70 + (resto.length ? 14 : 0), COR.ouro).cenario("bg-ranking", { escuro: 0.4 }).cabecalho("ranking", "EGO · Os melhores do servidor", `Ranking · ${titulo}`);
+  const t = new Tela(W, 612 + (resto.length ? resto.length * 70 + 46 : 0), COR.ouro).cortar(...(resto.length ? [612] : [])).cenario("bg-ranking", { escuro: 0.4 }).cabecalho("ranking", "EGO · Os melhores do servidor", `Ranking · ${titulo}`);
   // pódio: 1º no meio, 2º à esquerda, 3º à direita
-  t.arte("podio", 110, 384, 780, 300, { fit: "contain" });
+  t.arte("podio", 110, 322, 780, 300, { fit: "contain" });
   const lugar = [
-    { x: 500, y: 404, cor: COR.ouro, d: 118 },
-    { x: 268, y: 492, cor: COR.prata, d: 98 },
-    { x: 732, y: 514, cor: COR.bronze, d: 98 },
+    { x: 500, y: 342, cor: COR.ouro, d: 118 },
+    { x: 268, y: 430, cor: COR.prata, d: 98 },
+    { x: 732, y: 452, cor: COR.bronze, d: 98 },
   ];
   lugar.forEach((p, i) => {
     const j = lista[i];
@@ -488,12 +491,12 @@ export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: 
     const l = getLineage(j.lineage), topo = p.y - p.d / 2;
     t.svg(`<polygon points="${hexagono(p.x, topo, p.d / 2 + 8)}" fill="${COR.painel}" stroke="${p.cor}" stroke-width="5"/>`).icone(`raridade-${l?.rarity ?? "comum"}`, p.x, topo, p.d - 26);
     t.txt(j.name, p.x, topo - p.d / 2 - 66, i ? 30 : 36, { a: "c", max: 236, min: 20, cor: j.discordId === quem ? COR.neon : COR.texto });
-    t.txt(i + 1, p.x, [548, 608, 611][i], i ? 64 : 104, { a: "c", fonte: "titulo", tilt: 0.1, cor: p.cor });
+    t.txt(i + 1, p.x, [486, 546, 549][i], i ? 64 : 104, { a: "c", fonte: "titulo", tilt: 0.1, cor: p.cor });
     t.txt(unidade(j), p.x, topo - p.d / 2 - 30, 26, { a: "c", cor: p.cor, max: 236 });
   });
   if (!lista.length) t.txt("Ninguém ainda. O primeiro lugar está vago.", W / 2, 300, 32, { a: "c", cor: COR.suave });
   resto.forEach((j, i) => {
-    const y = 702 + i * 70, eu = j.discordId === quem, l = getLineage(j.lineage);
+    const y = 640 + i * 70, eu = j.discordId === quem, l = getLineage(j.lineage);
     t.painel(M, y, CW, 60, { corte: 12, cor: eu ? COR.neon : COR.fio, fundo: eu ? COR.royal : COR.painel });
     t.txt(i + 4, M + 48, y + 30, 36, { a: "c", fonte: "titulo", cor: eu ? COR.neon : COR.suave }).icone(`raridade-${l?.rarity ?? "comum"}`, M + 112, y + 30, 42).txt(j.name, M + 146, y + 30, 30, { max: 500 }).txt(unidade(j), W - M - 24, y + 30, 30, { a: "d", fonte: "titulo", max: 230 });
   });
@@ -502,15 +505,25 @@ export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: 
 
 // ---------- traços ----------
 
-export async function tracosArt(ids: (string | null)[], o: { titulo: string; rotulo: string; livres: number; escolha?: boolean }): Promise<Buffer> {
+export async function tracosArt(ids: (string | null)[], o: { titulo: string; rotulo: string; livres: number; escolha?: boolean }): Promise<Buffer[]> {
   const defs = ids.map((i) => (i ? getTrait(i) : undefined));
   const descs = await Promise.all(defs.map(async (d) => (d ? quebrar(limpo(d.desc), 26, 720, 3) : [])));
   const alturas = defs.map((d, i) => (d ? 108 + descs[i].length * 33 : 96));
   const melhor = defs.filter(Boolean).sort((a, b) => ORDEM.indexOf(a!.rarity) - ORDEM.indexOf(b!.rarity))[0];
-  const t = new Tela(W, 160 + alturas.reduce((a, b) => a + b + 14, 0) + 26, o.escolha ? RAR.mitica : melhor ? RAR[melhor.rarity] : COR.marca).cenario("bg-linhagens", { escuro: 0.6 }).cabecalho("despertar", o.rotulo, o.titulo);
-  let y = 160;
+  // o traço que não cabe no bloco abre o próximo
+  const cortes: number[] = [], ys: number[] = [];
+  let pos = 160;
+  for (const h of alturas) {
+    if (pos + h + 28 - (cortes.at(-1) ?? 0) > ALTURA_MAX) {
+      cortes.push(pos + 14);
+      pos += 42;
+    }
+    ys.push(pos);
+    pos += h + 14;
+  }
+  const t = new Tela(W, pos + 14, o.escolha ? RAR.mitica : melhor ? RAR[melhor.rarity] : COR.marca).cortar(...cortes).cenario("bg-linhagens", { escuro: 0.6 }).cabecalho("despertar", o.rotulo, o.titulo);
   defs.forEach((d, i) => {
-    const h = alturas[i];
+    const h = alturas[i], y = ys[i];
     if (d) {
       const cor = RAR[d.rarity];
       t.painel(M, y, CW, h, { cor, corte: 20, faixa: cor, fio: 3 });
@@ -521,9 +534,8 @@ export async function tracosArt(ids: (string | null)[], o: { titulo: string; rot
       const livre = i < o.livres;
       t.painel(M, y, CW, h, { corte: 20, op: 0.6, cor: livre ? COR.neon : COR.fio }).icone(livre ? "giro" : "area-trancada", M + 80, y + h / 2, 66, livre ? 1 : 0.7);
       t.txt(livre ? `Espaço ${i + 1} pronto para girar` : `Espaço ${i + 1} trancado`, M + 160, y + h / 2, 32, { cor: livre ? COR.texto : COR.apagado });
-      if (!livre) t.icone("moeda-premium", W - M - 124, y + h / 2, 44).txt(TRAIT_SLOT_COST, W - M - 24, y + h / 2, 34, { a: "d", fonte: "titulo", max: 74 });
+      if (!livre) t.icone("moeda-premium", W - M - 124, y + h / 2, 44).txt(traitSlotCost(i + 1), W - M - 24, y + h / 2, 34, { a: "d", fonte: "titulo", max: 74 });
     }
-    y += h + 14;
   });
   return t.render();
 }
@@ -536,15 +548,15 @@ const ROXO_PASSE = "#7C5CFF";
 /** Níveis por página: uma fileira só, com a trilha gratuita em cima e a premium embaixo. */
 export const PASSE_POR_PAGINA = 5;
 
-export async function passeArt(v: PassView, pagina: number): Promise<Buffer> {
+export async function passeArt(v: PassView, pagina: number): Promise<Buffer[]> {
   const s = v.season!;
-  const t = new Tela(W, 786, ROXO_PASSE).cenario("bg-passe", { escuro: 0.5 }).cabecalho("passe-temporada", v.premium ? "Premium ativo" : "Trilha gratuita", s.name, { max: 570 });
+  const t = new Tela(W, 826, ROXO_PASSE).cortar(536).cenario("bg-passe", { escuro: 0.5 }).cabecalho("passe-temporada", v.premium ? "Premium ativo" : "Trilha gratuita", s.name, { max: 570 });
   t.painel(W - M - 208, 40, 208, 84, { cor: ROXO_PASSE, corte: 16 }).txt("NÍVEL", W - M - 188, 82, 24, { fonte: "rotulo", cor: COR.suave, esp: 2 }).txt(`${v.level}/50`, W - M - 20, 82, 42, { a: "d", fonte: "titulo", max: 110 });
   t.barra(M, 152, CW, 36, v.max ? 1 : v.into / v.need, { de: ROXO_PASSE, ate: COR.neon }).txt(v.max ? "Passe completo" : `${mil(v.into)} / ${mil(v.need)} XP`, W / 2, 170, 25, { a: "c" });
   const cw = (CW - 48) / 5;
   t.svg(`<rect x="${M}" y="231" width="${CW}" height="6" fill="${COR.fio}"/>`);
   t.txt("GRATUITA", M + 4, 284, 26, { fonte: "rotulo", esp: 3, cor: COR.suave });
-  t.icone("premium", M + 20, 528, 40).txt("PREMIUM", M + 50, 528, 26, { fonte: "rotulo", esp: 3, cor: "#B9A5FF" });
+  t.icone("premium", M + 20, 570, 40).txt("PREMIUM", M + 50, 570, 26, { fonte: "rotulo", esp: 3, cor: "#B9A5FF" });
   v.levels.slice(pagina * PASSE_POR_PAGINA, (pagina + 1) * PASSE_POR_PAGINA).forEach((l, i) => {
     const x = M + i * (cw + 12), y = 208, atual = l.level === v.level, pago = l.level <= v.level;
     t.svg(`<path d="${chanfro(x + cw / 2 - 48, y, 96, 52, 12)}" fill="${atual ? COR.neon : pago ? ROXO_PASSE : COR.painel}" stroke="${atual ? COR.neon : pago ? ROXO_PASSE : COR.fio}" stroke-width="2"/>`).txt(l.level, x + cw / 2, y + 26, 36, { a: "c", fonte: "titulo", cor: atual ? COR.noite : COR.texto });
@@ -560,48 +572,48 @@ export async function passeArt(v: PassView, pagina: number): Promise<Buffer> {
       else if (pronto) t.svg(`<circle cx="${x + cw - 26}" cy="${cy + 26}" r="12" fill="${COR.ouro}"/>`);
     };
     celula(308, l.free, false);
-    celula(552, l.premium, true);
+    celula(598, l.premium, true);
   });
   return t.render();
 }
 
 // ---------- loja ----------
 
-export async function lojaArt(repo: Repo, uid: string): Promise<Buffer> {
+export async function lojaArt(repo: Repo, uid: string): Promise<Buffer[]> {
   const v = repo.premium.view(uid, 0), p = repo.pass.view(uid), wk = repo.weekly.view(uid);
   const of = wk.visible ? wk.offers.slice(0, 5) : [];
-  const t = new Tela(W, of.length ? 690 : 290, COR.roxo).cenario("bg-loja", { escuro: 0.45 }).cabecalho("loja", `${v.collection.length} ${v.collection.length === 1 ? "visual" : "visuais"} na coleção`, "Loja Premium", { max: 560 }).saldo("moeda-premium", mil(v.balance));
+  const t = new Tela(W, of.length ? 724 : 290, COR.roxo).cortar(...(of.length ? [282] : [])).cenario("bg-loja", { escuro: 0.45 }).cabecalho("loja", `${v.collection.length} ${v.collection.length === 1 ? "visual" : "visuais"} na coleção`, "Loja Premium", { max: 560 }).saldo("moeda-premium", mil(v.balance));
   t.painel(M, 158, CW, 96, { cor: ROXO_PASSE, corte: 18, faixa: ROXO_PASSE }).icone("passe-temporada", M + 66, 206, 78).txt("Passe de Batalha", M + 122, 188, 31);
   t.txt(p.season ? `${p.season.name} · nível ${p.level}/50` : "Nenhuma temporada ativa", M + 122, 226, 26, { cor: COR.suave, max: 480 });
   if (p.season && p.premium) t.etiqueta("PREMIUM", W - M - 180, 206, 156, { cor: COR.ouro, cheia: true, size: 27, h: 46 });
   else if (p.canBuy) t.icone("moeda-premium", W - M - 138, 206, 52).txt(mil(p.season!.premiumPrice), W - M - 24, 206, 40, { a: "d", fonte: "titulo", max: 86 });
   if (of.length) {
-    secao(t, "Vitrine da semana", 292, "revele no portal");
+    secao(t, "Vitrine da semana", 326, "revele no portal");
     const cw = Math.min(172, (CW - 12 * (of.length - 1)) / of.length), x0 = (W - cw * of.length - 12 * (of.length - 1)) / 2;
     of.forEach((o, i) => {
       const x = x0 + i * (cw + 12), cor = RAR[o.def.rarity], ch = cw * 1.5;
-      t.svg(`<defs><radialGradient id="lo${i}"><stop offset="0" stop-color="${cor}" stop-opacity="0.7"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></radialGradient></defs><ellipse cx="${x + cw / 2}" cy="${322 + ch / 2}" rx="${cw * 0.68}" ry="${ch * 0.58}" fill="url(#lo${i})"/>`);
-      t.arte("carta-verso", x, 322, cw, ch, { op: o.purchased ? 0.35 : 1 }).arte(`moldura-${o.def.rarity}`, x, 322, cw, ch);
-      t.txt(o.purchased ? o.def.name : RAR_NOME[o.def.rarity], x + cw / 2, 322 + ch * 0.868, 24, { a: "c", cor, max: cw * 0.76, min: 15 });
-      if (o.purchased) selo(t, "ok", x + cw / 2, 322 + ch * 0.42, 34);
+      t.svg(`<defs><radialGradient id="lo${i}"><stop offset="0" stop-color="${cor}" stop-opacity="0.7"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></radialGradient></defs><ellipse cx="${x + cw / 2}" cy="${356 + ch / 2}" rx="${cw * 0.68}" ry="${ch * 0.58}" fill="url(#lo${i})"/>`);
+      t.arte("carta-verso", x, 356, cw, ch, { op: o.purchased ? 0.35 : 1 }).arte(`moldura-${o.def.rarity}`, x, 356, cw, ch);
+      t.txt(o.purchased ? o.def.name : RAR_NOME[o.def.rarity], x + cw / 2, 356 + ch * 0.868, 24, { a: "c", cor, max: cw * 0.76, min: 15 });
+      if (o.purchased) selo(t, "ok", x + cw / 2, 356 + ch * 0.42, 34);
       else {
-        t.icone("moeda-premium", x + cw / 2 - 42, 618, 42).txt(mil(o.price), x + cw / 2 - 14, 618, 34, { fonte: "titulo", max: 80 });
-        if (o.discountPct) t.etiqueta(`−${o.discountPct}%`, x + cw - 72, 342, 74, { cor: COR.ok, cheia: true, size: 23, h: 34 });
+        t.icone("moeda-premium", x + cw / 2 - 42, 652, 42).txt(mil(o.price), x + cw / 2 - 14, 652, 34, { fonte: "titulo", max: 80 });
+        if (o.discountPct) t.etiqueta(`−${o.discountPct}%`, x + cw - 72, 376, 74, { cor: COR.ok, cheia: true, size: 23, h: 34 });
       }
     });
   }
   return t.render();
 }
 
-export async function pacotesArt(repo: Repo, uid: string): Promise<Buffer> {
+export async function pacotesArt(repo: Repo, uid: string): Promise<Buffer[]> {
   const v = repo.premium.view(uid, 0), fp = v.firstPurchase;
   const ps = v.packs.slice(0, 8), cols = ps.length <= 4 ? Math.max(1, ps.length) : ps.length <= 6 ? 3 : 4, linhas = Math.ceil(ps.length / cols);
-  const t = new Tela(W, ps.length ? 170 + linhas * 312 + 18 : 290, COR.roxo).cenario("bg-loja", { escuro: 0.5 }).cabecalho("moeda-premium", fp.enabled && !fp.used ? `Primeira compra +${fp.percent}%` : "Moeda de apoio do projeto", "Ego Shards", { max: 560 }).saldo("moeda-premium", mil(v.balance));
+  const t = new Tela(W, ps.length ? 486 + (linhas - 1) * 352 : 290, COR.roxo).cortar(...Array.from({ length: Math.max(0, linhas - 1) }, (_, i) => 486 + i * 352)).cenario("bg-loja", { escuro: 0.5 }).cabecalho("moeda-premium", fp.enabled && !fp.used ? `Primeira compra +${fp.percent}%` : "Moeda de apoio do projeto", "Ego Shards", { max: 560 }).saldo("moeda-premium", mil(v.balance));
   if (!ps.length) t.txt("Pacotes em definição", W / 2, 210, 34, { a: "c", cor: COR.suave });
   const w = Math.min(300, (CW - 14 * (cols - 1)) / cols);
   ps.forEach((p, i) => {
     const naLinha = Math.min(cols, ps.length - Math.floor(i / cols) * cols);
-    const x = (W - w * naLinha - 14 * (naLinha - 1)) / 2 + (i % cols) * (w + 14), y = 162 + Math.floor(i / cols) * 312;
+    const x = (W - w * naLinha - 14 * (naLinha - 1)) / 2 + (i % cols) * (w + 14), y = 162 + Math.floor(i / cols) * 352;
     const extra = fp.enabled && !fp.used ? Math.floor((p.base * fp.percent) / 100) : 0;
     t.painel(x, y, w, 296, { cor: COR.roxo, corte: 22, fundo: "#150F36" }).icone(packIcon(packTotal(p)), x + w / 2, y + 74, 112 + Math.min(4, i) * 6);
     t.txt(p.name, x + w / 2, y + 150, 27, { a: "c", cor: COR.suave, max: w - 24 }).txt(mil(packTotal(p) + extra), x + w / 2, y + 192, 46, { a: "c", fonte: "titulo", max: w - 24 });
@@ -620,7 +632,7 @@ export interface Etapa {
   atual: boolean;
 }
 
-export async function etapasArt(o: { rotulo: string; titulo: string; icone: string; etapas: Etapa[]; cor?: string; cenario: string; lado?: string }): Promise<Buffer> {
+export async function etapasArt(o: { rotulo: string; titulo: string; icone: string; etapas: Etapa[]; cor?: string; cenario: string; lado?: string }): Promise<Buffer[]> {
   const cor = o.cor ?? COR.marca;
   const t = new Tela(W, 350, cor).cenario(o.cenario, { escuro: 0.5 }).cabecalho(o.icone, o.rotulo, o.titulo, { max: o.lado ? 640 : undefined });
   if (o.lado) t.txt(o.lado, W - M - 16, 84, 64, { a: "d", fonte: "titulo", tilt: 0.12, cor });
@@ -665,7 +677,7 @@ export interface FichaArte {
   imagem: Buffer | null;
 }
 
-export async function fichaArt(f: FichaArte, estado: { texto: string; cor: string; rotulo: string }): Promise<Buffer> {
+export async function fichaArt(f: FichaArte, estado: { texto: string; cor: string; rotulo: string }): Promise<Buffer[]> {
   const l = getLineage(f.linhagem), tr = f.traco ? getTrait(f.traco) : undefined;
   const foto = f.imagem ? await fotoChanfrada(f.imagem, 340, 452, 30).catch(() => null) : null;
   const t = new Tela(W, 540, estado.cor).cenario("bg-corredor", { escuro: 0.6 });
@@ -698,7 +710,7 @@ export interface Faixa {
   premios?: { icone: string; texto: string }[];
 }
 
-export async function faixaArt(f: Faixa): Promise<Buffer> {
+export async function faixaArt(f: Faixa): Promise<Buffer[]> {
   const cor = f.cor ?? COR.marca;
   const pr = f.premios?.slice(0, 4) ?? [];
   const lado = f.pose ? 250 : f.numero !== undefined ? 190 : 0;
@@ -720,9 +732,9 @@ export async function faixaArt(f: Faixa): Promise<Buffer> {
   return t.render();
 }
 
-const fixas = new Map<string, Promise<Buffer>>();
+const fixas = new Map<string, Promise<Buffer[]>>();
 /** Faixa que não muda (boas-vindas, regras): desenhada uma vez. */
-export function faixaFixa(chave: string, f: Faixa): Promise<Buffer> {
+export function faixaFixa(chave: string, f: Faixa): Promise<Buffer[]> {
   let b = fixas.get(chave);
   if (!b) {
     b = faixaArt(f);

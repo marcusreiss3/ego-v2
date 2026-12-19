@@ -8,7 +8,7 @@ import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_
 import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
-import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COST } from './traits';
+import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COSTS } from './traits';
 import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, SCENE_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
 import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
 import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
@@ -306,7 +306,7 @@ export const GUIDES: Guide[] = [
     body: [
       { t: 'table', head: ['Giro', 'Preço', 'Chances'], rows: [
         ['Linhagem', `${SPIN_COST} moedas · 10× por ${n(SPIN10_COST)}`, weights(GACHA_ODDS)],
-        ['Traço (espaço extra)', `${TRAIT_SLOT_COST} Ego Shards, e o giro é no /perfil`, weights(TRAIT_ODDS)],
+        ['Traço (espaço extra)', `${TRAIT_SLOT_COSTS[0]} (2º) e ${TRAIT_SLOT_COSTS[1]} (3º) Ego Shards, e o giro é no /perfil`, weights(TRAIT_ODDS)],
         ['Flow', `${FLOW_ROLL_COST} Ego Shards · 10× por ${n(FLOW_ROLL10_COST)}`, weights(FLOW_ODDS)],
       ] },
       { t: 'h', text: 'Garantias do giro de linhagem' },
@@ -334,7 +334,7 @@ export const GUIDES: Guide[] = [
     body: [
       { t: 'list', items: [
         'Todo personagem começa com **1 traço**, sorteado na criação da ficha.',
-        `Espaços extras custam **${TRAIT_SLOT_COST} Ego Shards** cada, no portal. Depois gire o traço do espaço novo no \`/perfil\`, no Discord; máximo de **${MAX_TRAIT_SLOTS}** espaços.`,
+        `O 2º espaço custa **${TRAIT_SLOT_COSTS[0]} Ego Shards** e o 3º, **${TRAIT_SLOT_COSTS[1]}**, no portal. Depois gire o traço do espaço novo no \`/perfil\`, no Discord; máximo de **${MAX_TRAIT_SLOTS}** espaços.`,
         `O bônus de rolagem de todos os traços somados é de no máximo **+${TRAIT_BONUS_CAP}** e não briga com as passivas da linhagem.`,
         'Alguns traços mexem no fôlego: máximo, recuperação ou custo da corrida.',
         'Fichas antigas aprovadas sem traço podem girar o primeiro de graça no `/perfil`.',
@@ -808,7 +808,7 @@ export const GUIDES: Guide[] = [
       { t: 'list', items: [
         'O saldo pertence à **conta do Discord**: aparece no portal e no **/loja-premium** e continua com você se a ficha for resetada ou recriada.',
         'Não expira, não pode ser transferido entre jogadores e não vira moeda comum.',
-        `Compram **espaço de traço** (${TRAIT_SLOT_COST}), **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}), o **Passe Premium** e os **visuais da loja semanal**. As chances dos giros aparecem antes de girar.`,
+        `Compram **espaço de traço** (${TRAIT_SLOT_COSTS.join(' e ')}), **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}), o **Passe Premium** e os **visuais da loja semanal**. As chances dos giros aparecem antes de girar.`,
         'Os visuais são só aparência. Traço e Flow dão bônus nas partidas.',
         'Toda entrada e saída fica registrada em Portal → Shards → Movimentações.',
       ] },

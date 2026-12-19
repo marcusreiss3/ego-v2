@@ -161,7 +161,7 @@ export interface Cena {
   files: AttachmentBuilder[];
 }
 
-const PRAZO_MS = 6000;
+const PRAZO_MS = 9000;
 
 /** Imagem com texto alternativo (leitor de tela e quem está com imagens desligadas). */
 export function imagem(url: string, alt: string): MediaGalleryBuilder {
@@ -172,12 +172,14 @@ export function imagem(url: string, alt: string): MediaGalleryBuilder {
  * Desenha a imagem e monta a tela com ela. Se o desenho falhar ou demorar, `montar` recebe `undefined` e devolve a
  * versão em texto: o jogador nunca fica sem a tela.
  */
-export async function comArte(nome: string, alt: string, desenhar: () => Promise<Buffer>, montar: (art?: Part) => Part[]): Promise<Cena> {
+export async function comArte(nome: string, alt: string, desenhar: () => Promise<Buffer | Buffer[]>, montar: (art?: Part) => Part[]): Promise<Cena> {
   let prazo: NodeJS.Timeout | undefined;
   try {
-    const buf = await Promise.race([desenhar(), new Promise<never>((_, no) => (prazo = setTimeout(() => no(new Error("demorou demais")), PRAZO_MS)))]);
-    const file = `${nome}.webp`;
-    return { parts: montar(imagem(`attachment://${file}`, alt)), files: [new AttachmentBuilder(buf, { name: file })] };
+    const pronto = await Promise.race([desenhar(), new Promise<never>((_, no) => (prazo = setTimeout(() => no(new Error("demorou demais")), PRAZO_MS)))]);
+    const files = (Array.isArray(pronto) ? pronto : [pronto]).map((b, i) => new AttachmentBuilder(b, { name: i ? `${nome}-${i + 1}.webp` : `${nome}.webp` }));
+    const galerias = files.map((f, i) => imagem(`attachment://${f.name}`, i ? `${alt} (parte ${i + 1})` : alt));
+    // a tela só conhece a primeira imagem; as outras entram logo abaixo dela
+    return { parts: montar(galerias[0]).flatMap((p) => (p === galerias[0] ? galerias : [p])), files };
   } catch (err) {
     console.error(`imagem ${nome}:`, err);
     return { parts: montar(undefined), files: [] };

@@ -137,6 +137,9 @@ export interface TxtOp {
   tilt?: number;
 }
 
+/** As medidas do texto na escala do desenho. */
+const maior = (size: number, o: TxtOp): TxtOp => ({ ...o, max: o.max && o.max * ESCALA, min: (o.min ?? Math.max(22, Math.round(size * 0.7))) * ESCALA, esp: o.esp && o.esp * ESCALA });
+
 async function caber(t: string, size: number, o: TxtOp): Promise<Glifos> {
   const cor = o.cor ?? COR.texto, fonte = o.fonte ?? "texto", esp = o.esp ?? 0, tilt = o.tilt ?? 0;
   let g = await glifos(t, size, cor, fonte, esp, tilt);
@@ -203,13 +206,22 @@ export const hexagono = (cx: number, cy: number, r: number) =>
   }).join(" ");
 
 /** Foto recortada no chanfro. */
-export async function fotoChanfrada(src: Buffer, w: number, h: number, c: number): Promise<Buffer> {
+export async function fotoChanfrada(src: Buffer, lw: number, lh: number, lc: number): Promise<Buffer> {
+  const w = Math.round(lw * ESCALA), h = Math.round(lh * ESCALA), c = lc * ESCALA;
   const mask = Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><path d="${chanfro(0, 0, w, h, c)}" fill="#fff"/></svg>`);
   const pic = await sharp(src).rotate().resize(w, h, { fit: "cover", position: "attention" }).ensureAlpha().png().toBuffer();
   return sharp(pic).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
 }
 
 // ---------- tela ----------
+
+/** As telas são medidas em 1000 de largura e desenhadas em 1500: nítidas no celular e ao abrir a imagem. */
+export const ESCALA = 1.5;
+/**
+ * O Discord limita a imagem a 350 px de altura e encolhe a largura junto. Com 1000 de largura, um bloco de até 615 ocupa
+ * o container inteiro; tela mais alta é dividida com `cortar` em blocos empilhados.
+ */
+export const ALTURA_MAX = 615;
 
 type Camada = { svg: string } | { pos: () => Promise<sharp.OverlayOptions | null> };
 
@@ -226,11 +238,18 @@ export interface PainelOp {
 export class Tela {
   private camadas: Camada[] = [];
   private n = 0;
+  private cortes: number[] = [];
   constructor(
     readonly w: number,
     readonly h: number,
     readonly cor: string = COR.marca,
   ) {}
+
+  /** Divide a tela nestas alturas: cada pedaço vira uma imagem, com a própria moldura. Deixe 28 livres de cada lado. */
+  cortar(...ys: number[]): this {
+    this.cortes.push(...ys);
+    return this;
+  }
 
   svg(s: string): this {
     const u = this.camadas.at(-1);
@@ -244,9 +263,10 @@ export class Tela {
     if (!s) return this;
     this.camadas.push({
       pos: async () => {
-        const g = await caber(s, size, o);
-        const left = o.a === "c" ? x - g.w / 2 : o.a === "d" ? x - g.w : x;
-        return { input: g.input, left: Math.round(left), top: Math.round(y - g.meio) };
+        const g = await caber(s, size * ESCALA, maior(size, o));
+        const px = x * ESCALA;
+        const left = o.a === "c" ? px - g.w / 2 : o.a === "d" ? px - g.w : px;
+        return { input: g.input, left: Math.round(left), top: Math.round(y * ESCALA - g.meio) };
       },
     });
     return this;
@@ -257,14 +277,14 @@ export class Tela {
     const s = t.toUpperCase().replace(/×/g, "x");
     this.camadas.push({
       pos: async () => {
-        const op = { ...o, fonte: "titulo" as const };
-        const [g, sombra] = await Promise.all([caber(s, size, { ...op, cor: "#FFFFFF" }), caber(s, size, { ...op, cor: "#030611" })]);
+        const op = { ...maior(size, o), fonte: "titulo" as const };
+        const [g, sombra] = await Promise.all([caber(s, size * ESCALA, { ...op, cor: "#FFFFFF" }), caber(s, size * ESCALA, { ...op, cor: "#030611" })]);
         const c = { prata: ["#FFFFFF", "#C9D3E6", "#7E8BA8", "#F4F7FF"], ouro: ["#FFF3C4", "#F5C542", "#A8741A", "#FFE08A"], gelo: ["#FFFFFF", "#8DEBFF", "#2B7BFF", "#D8F8FF"] }[o.tom ?? "prata"];
         const banho = Buffer.from(`<svg width="${g.w}" height="${g.h}" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0.18" stop-color="${c[0]}"/><stop offset="0.5" stop-color="${c[1]}"/><stop offset="0.56" stop-color="${c[2]}"/><stop offset="0.85" stop-color="${c[3]}"/></linearGradient></defs><rect width="${g.w}" height="${g.h}" fill="url(#m)"/></svg>`);
-        const d = Math.max(3, Math.round(size / 18));
+        const d = Math.max(3, Math.round((size * ESCALA) / 18)), px = x * ESCALA;
         const frente = await sharp(g.input).composite([{ input: banho, blend: "in" }]).png().toBuffer();
         const input = await sharp({ create: { width: g.w + d, height: g.h + d, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite([{ input: sombra.input, left: d, top: d }, { input: frente, left: 0, top: 0 }]).png().toBuffer();
-        return { input, left: Math.round(o.a === "c" ? x - g.w / 2 : o.a === "d" ? x - g.w : x), top: Math.round(y - g.meio) };
+        return { input, left: Math.round(o.a === "c" ? px - g.w / 2 : o.a === "d" ? px - g.w : px), top: Math.round(y * ESCALA - g.meio) };
       },
     });
     return this;
@@ -276,20 +296,21 @@ export class Tela {
     return this;
   }
 
+  /** Imagem pronta, já na escala do desenho (ESCALA); a posição é na medida da tela. */
   buf(b: Buffer | null | Promise<Buffer | null>, left: number, top: number): this {
-    this.camadas.push({ pos: async () => { const input = await b; return input ? { input, left: Math.round(left), top: Math.round(top) } : null; } });
+    this.camadas.push({ pos: async () => { const input = await b; return input ? { input, left: Math.round(left * ESCALA), top: Math.round(top * ESCALA) } : null; } });
     return this;
   }
 
   /** Ícone de assets/icons centrado em (cx, cy). */
   icone(nome: string, cx: number, cy: number, tam: number, op = 1): this {
-    const d = Math.round(tam);
-    return this.buf(doDisco(iconFile(nome), d, d, "contain", op), cx - d / 2, cy - d / 2);
+    const d = Math.round(tam * ESCALA);
+    return this.buf(doDisco(iconFile(nome), d, d, "contain", op), cx - tam / 2, cy - tam / 2);
   }
 
   /** Arte de assets/art (pose, moldura, pódio…). */
   arte(nome: string, x: number, y: number, w: number, h: number, o: { fit?: "contain" | "cover"; op?: number } = {}): this {
-    return this.buf(doDisco(asset(`art/${nome}.webp`), Math.round(w), Math.round(h), o.fit ?? "contain", o.op), x, y);
+    return this.buf(doDisco(asset(`art/${nome}.webp`), Math.round(w * ESCALA), Math.round(h * ESCALA), o.fit ?? "contain", o.op), x, y);
   }
 
   painel(x: number, y: number, w: number, h: number, o: PainelOp = {}): this {
@@ -346,7 +367,7 @@ export class Tela {
     const { w, h } = this;
     const k = o.escuro ?? 0.6;
     this.svg(`<defs><linearGradient id="cg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${COR.noite}"/><stop offset="0.55" stop-color="${COR.fundo}"/><stop offset="1" stop-color="${COR.royal}"/></linearGradient></defs><rect width="${w}" height="${h}" fill="url(#cg)"/>`);
-    if (nome) this.buf(doDisco(asset(`art/${nome}.webp`), w, h, "cover"), 0, 0);
+    if (nome) this.buf(doDisco(asset(`art/${nome}.webp`), Math.round(w * ESCALA), Math.round(h * ESCALA), "cover"), 0, 0);
     const linhas = [0.08, 0.19, 0.31, 0.46, 0.58, 0.73, 0.87].map((p, i) => `<line x1="${w * 0.45 + ((i * 89) % 240)}" y1="${h * p + 26}" x2="${w}" y2="${h * p - 20}" stroke="${COR.neon}" stroke-width="${i % 3 ? 1.5 : 3}" opacity="${i % 3 ? 0.1 : 0.18}"/>`).join("");
     this.svg(`<defs>
       <linearGradient id="vz" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${COR.noite}" stop-opacity="${k * 0.75}"/><stop offset="0.3" stop-color="${COR.noite}" stop-opacity="${k}"/><stop offset="1" stop-color="${COR.noite}" stop-opacity="${Math.min(0.95, k + 0.3)}"/></linearGradient>
@@ -372,21 +393,30 @@ export class Tela {
     return this.painel(x, y - 32, w, 64, { corte: 14, cor: this.cor }).icone(icone, x + 40, y, 50).txt(valor, x + w - 20, y, 34, { a: "d", fonte: "titulo", max: w - 94, min: 20 });
   }
 
-  async png(): Promise<sharp.Sharp> {
+  /** Um arquivo por bloco (um só, se a tela não tem cortes). */
+  async render(): Promise<Buffer[]> {
     const { w, h } = this;
+    const W = Math.round(w * ESCALA), H = Math.round(h * ESCALA);
+    const desenho = (dentro: string, altura: number, px: number) => Buffer.from(`<svg width="${W}" height="${px}" viewBox="0 0 ${w} ${altura}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${dentro}</svg>`);
+    const ops = await Promise.all(this.camadas.map(async (k): Promise<sharp.OverlayOptions | null> => ("svg" in k ? { input: desenho(k.svg, h, H), left: 0, top: 0 } : k.pos())));
+    const cheio = await sharp({ create: { width: W, height: H, channels: 4, background: COR.noite } }).composite(ops.filter((o): o is sharp.OverlayOptions => !!o)).raw().toBuffer();
+    const ys = [0, ...this.cortes, h];
     const c = 34;
-    const borda = chanfro(4, 4, w - 8, h - 8, c);
-    this.svg(`<path d="${borda}" fill="none" stroke="${this.cor}" stroke-width="5"/>
-      <path d="M${16 + c},17 L250,17 M17,${16 + c} L17,130 M17,${16 + c} L${16 + c},17" stroke="${COR.neon}" stroke-width="2.5" fill="none"/>
-      <path d="M${w - 16 - c},${h - 17} L${w - 250},${h - 17} M${w - 17},${h - 16 - c} L${w - 17},${h - 130} M${w - 17},${h - 16 - c} L${w - 16 - c},${h - 17}" stroke="${COR.neon}" stroke-width="2.5" fill="none"/>`);
-    const ops = await Promise.all(this.camadas.map(async (k): Promise<sharp.OverlayOptions | null> => ("svg" in k ? { input: Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg">${k.svg}</svg>`), left: 0, top: 0 } : k.pos())));
-    const mask = Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><path d="${chanfro(1.5, 1.5, w - 3, h - 3, c + 1)}" fill="#fff"/></svg>`);
-    const cheio = await sharp({ create: { width: w, height: h, channels: 4, background: COR.noite } }).composite(ops.filter((o): o is sharp.OverlayOptions => !!o)).png({ compressionLevel: 0 }).toBuffer();
-    return sharp(cheio).composite([{ input: mask, blend: "dest-in" }]);
-  }
-
-  async render(): Promise<Buffer> {
-    return (await this.png()).webp({ quality: 86, alphaQuality: 90, effort: 3 }).toBuffer();
+    return Promise.all(
+      ys.slice(1).map(async (fim, i) => {
+        const a = fim - ys[i], top = Math.round(ys[i] * ESCALA), alto = Math.min(Math.round(a * ESCALA), H - top);
+        const borda = `<path d="${chanfro(4, 4, w - 8, a - 8, c)}" fill="none" stroke="${this.cor}" stroke-width="5"/>
+      <path d="M${16 + c},17 L250,17 M17,${16 + c} L17,${Math.min(130, a / 2)} M17,${16 + c} L${16 + c},17" stroke="${COR.neon}" stroke-width="2.5" fill="none"/>
+      <path d="M${w - 16 - c},${a - 17} L${w - 250},${a - 17} M${w - 17},${a - 16 - c} L${w - 17},${Math.max(a - 130, a / 2)} M${w - 17},${a - 16 - c} L${w - 16 - c},${a - 17}" stroke="${COR.neon}" stroke-width="2.5" fill="none"/>`;
+        const pedaco = await sharp(cheio, { raw: { width: W, height: H, channels: 4 } }).extract({ left: 0, top, width: W, height: alto }).raw().toBuffer();
+        const mascara = `<path d="${chanfro(1.5, 1.5, w - 3, a - 3, c + 1)}" fill="#fff"/>`;
+        // smartSubsample: sem ele, texto colorido fino sai borrado
+        return sharp(pedaco, { raw: { width: W, height: alto, channels: 4 } })
+          .composite([{ input: desenho(borda, a, alto) }, { input: desenho(mascara, a, alto), blend: "dest-in" }])
+          .webp({ quality: 94, alphaQuality: 95, smartSubsample: true, effort: 2 })
+          .toBuffer();
+      }),
+    );
   }
 }
 
@@ -431,7 +461,8 @@ export function selo(t: Tela, tipo: "ok" | "nao" | "vazio", cx: number, cy: numb
 
 const recortes = new Map<string, Promise<Buffer | null>>();
 /** Rosto e tronco da carta da linhagem num retângulo com o canto de cima cortado (null: ainda sem arte). */
-export function recorteCarta(id: string, w: number, h: number): Promise<Buffer | null> {
+export function recorteCarta(id: string, lw: number, lh: number): Promise<Buffer | null> {
+  const w = Math.round(lw * ESCALA), h = Math.round(lh * ESCALA), c = 19 * ESCALA;
   const k = `${id}|${w}|${h}`;
   let b = recortes.get(k);
   if (!b) {
@@ -442,7 +473,7 @@ export function recorteCarta(id: string, w: number, h: number): Promise<Buffer |
           .resize(w, h, { fit: "cover", position: "top" })
           .flatten({ background: COR.noite })
           .ensureAlpha()
-          .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><path d="M19,0 L${w},0 L${w},${h} L0,${h} L0,19 Z" fill="#fff"/></svg>`), blend: "dest-in" }])
+          .composite([{ input: Buffer.from(`<svg width="${w}" height="${h}" xmlns="http://www.w3.org/2000/svg"><path d="M${c},0 L${w},0 L${w},${h} L0,${h} L0,${c} Z" fill="#fff"/></svg>`), blend: "dest-in" }])
           .png()
           .toBuffer();
     b.catch(() => recortes.delete(k));

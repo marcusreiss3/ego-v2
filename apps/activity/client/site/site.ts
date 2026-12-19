@@ -12,7 +12,7 @@ import {
   FLOW_UNLOCK_LEVEL,
   MAX_TRAIT_SLOTS,
   STAMINA,
-  TRAIT_SLOT_COST,
+  traitSlotCost,
   flowBuffText,
   getFlow,
   getTrait,
@@ -727,14 +727,15 @@ const efeitos = (desc: string) =>
 
 /** Os três espaços do jogador, dentro do palco. */
 function espacosTraco(c: Char) {
-  const falta = TRAIT_SLOT_COST - S!.shards.balance;
+  const custo = traitSlotCost(S!.char!.traitSlots + 1);
+  const falta = custo - S!.shards.balance;
   const trava = !!c.traitPending || c.traits.length < c.traitSlots;
   const emblema = `<img src="${arte("emblema")}" alt="">`;
   return Array.from({ length: MAX_TRAIT_SLOTS }, (_, i) => {
     const t = c.traits[i] ? getTrait(c.traits[i]) : undefined;
     if (t) return `<button class="te" data-traco="${t.id}" style="${RVAR(t.rarity)}" aria-pressed="${selTraco === t.id}"><span class="em">${emblema}${icon(tracoIcon(t.id))}</span><b>${esc(t.name)}</b></button>`;
     if (i < c.traitSlots) return `<div class="te livre"><span class="em">${emblema}${icon(c.traitPending ? "raridade-mitica" : "giro")}</span><b>${c.traitPending ? "Escolha o seu Mítico" : "Espaço livre"}</b><small>/perfil no Discord</small></div>`;
-    return `<div class="te vz"><span class="em">${emblema}${icon("area-trancada")}</span>${i === c.traitSlots ? `<button class="btn sm" data-tact="buy" ${falta > 0 || trava || busy ? "disabled" : ""} title="${trava ? "Preencha o espaço livre primeiro" : falta > 0 ? `Faltam ${num(falta)} Shards` : "Abre o espaço; o giro é no Discord"}">Abrir ${icon("moeda-premium")}${num(TRAIT_SLOT_COST)}</button>` : `<b>Espaço ${i + 1}</b>`}</div>`;
+    return `<div class="te vz"><span class="em">${emblema}${icon("area-trancada")}</span>${i === c.traitSlots ? `<button class="btn sm" data-tact="buy" ${falta > 0 || trava || busy ? "disabled" : ""} title="${trava ? "Preencha o espaço livre primeiro" : falta > 0 ? `Faltam ${num(falta)} Shards` : "Abre o espaço; o giro é no Discord"}">Abrir ${icon("moeda-premium")}${num(custo)}</button>` : `<b>Espaço ${i + 1}</b>`}</div>`;
   }).join("");
 }
 
@@ -840,12 +841,12 @@ function shardsTab() {
 function shardsOverview() {
   const p = S!.premium, ps = S!.pass, c = S!.char!;
   const temEspaco = c.traitSlots < MAX_TRAIT_SLOTS;
-  const alvos: Compra[] = [{ nome: "um giro de Flow", preco: FLOW_ROLL_COST }, ...(temEspaco ? [{ nome: "um espaço de traço", preco: TRAIT_SLOT_COST }] : []), ...(ps.canBuy && ps.season ? [{ nome: "o Passe Premium", preco: ps.season.premiumPrice }] : []), { nome: "10 giros de Flow", preco: FLOW_ROLL10_COST }];
+  const alvos: Compra[] = [{ nome: "um giro de Flow", preco: FLOW_ROLL_COST }, ...(temEspaco ? [{ nome: "um espaço de traço", preco: traitSlotCost(c.traitSlots + 1) }] : []), ...(ps.canBuy && ps.season ? [{ nome: "o Passe Premium", preco: ps.season.premiumPrice }] : []), { nome: "10 giros de Flow", preco: FLOW_ROLL10_COST }];
   const active = p.sources.filter((s) => s.active);
   const later = p.sources.filter((s) => !s.active).map((s) => SHARD_SOURCES.find((x) => x.id === s.id)!.name);
   return `${lojaHero(p.balance, alvos, S!.weekly)}
     ${packsSection(p, busy)}
-    ${cartazes(ps, figura("finalizacao"), { preco: TRAIT_SLOT_COST, livre: temEspaco }, { preco: FLOW_ROLL_COST, nivel: FLOW_UNLOCK_LEVEL, ok: c.level >= FLOW_UNLOCK_LEVEL })}
+    ${cartazes(ps, figura("finalizacao"), { preco: traitSlotCost(c.traitSlots + 1), livre: temEspaco }, { preco: FLOW_ROLL_COST, nivel: FLOW_UNLOCK_LEVEL, ok: c.level >= FLOW_UNLOCK_LEVEL })}
     <div id="colecao">${collectionSection(p)}</div>
     <div class="duas">
       <div><h2>Como conseguir</h2><div class="src-list">${active.map((s) => { const def = SHARD_SOURCES.find((x) => x.id === s.id)!; return `<div class="src">${glyph(def.glyph, "ico lg")}<div><b>${def.name}${s.amount ? `: ${num(s.amount)}` : ""}</b><p>${esc(def.desc)}</p></div></div>`; }).join("")}</div>${later.length ? `<p class="muted">Em definição: ${later.join(", ").toLowerCase()}.</p>` : ""}

@@ -30,7 +30,7 @@ const C = () => repo.getCharacter(uid)!;
 const raridades = ["comum", "rara", "epica", "lendaria", "mitica"].map((r) => allLineages().find((l) => l.rarity === r && l.position === "linha")!);
 const fake = (n: number) => Array.from({ length: n }, (_, i) => { const l = allLineages().filter((x) => x.position === "linha")[(i * 5) % 18]; return { lineage: l, rarity: l.rarity, isNew: i % 3 === 0, copies: 1 + (i % 4) } as never; });
 
-const telas: Record<string, () => Promise<Buffer>> = {
+const telas: Record<string, () => Promise<Buffer | Buffer[]>> = {
   perfil: () => A.perfilArt(repo, C(), null),
   atributos: () => A.atributosArt(C()),
   giro: () => A.giroArt(C()),
@@ -88,8 +88,8 @@ for (let k = 6; k < 9; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
     }
   });
   const ev = () => repo.events.get(id)!;
-  const EAx = EA as unknown as Record<string, (...a: unknown[]) => Promise<Buffer>>;
-  const guarda = async (n: string, f: () => Promise<Buffer>) => { if (n.includes(filtro) && EAx.escolasArt) { const b = await f(); telas[n] = async () => b; } };
+  const EAx = EA as unknown as Record<string, (...a: unknown[]) => Promise<Buffer | Buffer[]>>;
+  const guarda = async (n: string, f: () => Promise<Buffer | Buffer[]>) => { if (n.includes(filtro) && EAx.escolasArt) { const b = await f(); telas[n] = async () => b; } };
   for (const l of allLineages()) telas[`carta-${l.id}`] = () => A.linhagemArt(l.id, { rotulo: "Sua coleção" });
   await guarda("banner-regional", () => EAx.posterRegionalArt({ faixa: "Inscrições abertas", quando: "Sexta-feira às 20:00" }));
   await guarda("banner-bluelock", () => EAx.posterBlueLockArt(42));
@@ -111,10 +111,14 @@ for (let k = 6; k < 9; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
 for (const [n, f] of Object.entries(telas)) {
   if (!n.includes(filtro)) continue;
   const t0 = performance.now();
-  const b = await f();
+  const r = await f(), bs = Array.isArray(r) ? r : [r];
   const t1 = performance.now();
-  const m = await sharp(b).metadata();
-  writeFileSync(`${out}/${n}.webp`, b);
-  console.log(`${n.padEnd(16)} ${m.width}×${m.height} ${(b.length / 1024).toFixed(0).padStart(4)} KB ${(t1 - t0).toFixed(0).padStart(5)} ms`);
+  for (const [i, b] of bs.entries()) {
+    const m = await sharp(b).metadata();
+    writeFileSync(`${out}/${n}${i ? `-${i + 1}` : ""}.webp`, b);
+    // o Discord limita a 350 px de altura: abaixo desta proporção a imagem não enche o container
+    const alta = m.width! / m.height! < 1000 / 620;
+    console.log(`${n.padEnd(16)} ${m.width}×${m.height} ${(b.length / 1024).toFixed(0).padStart(4)} KB ${i ? "" : `${(t1 - t0).toFixed(0)} ms`}${alta ? "  ← ALTA DEMAIS" : ""}`);
+  }
 }
 process.exit(0);

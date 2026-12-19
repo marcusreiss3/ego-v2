@@ -27,7 +27,7 @@ import {
   TRAINING_CYCLE,
   FLOW_UNLOCK_LEVEL,
   MAX_TRAIT_SLOTS,
-  TRAIT_SLOT_COST,
+  traitSlotCost,
   getTrait,
   levelFromXp,
   type AttrKey,
@@ -151,7 +151,7 @@ export function traitsScreen(c: CharacterRow, msg = "", art?: Part): Part[] {
     const id = c.traits[i];
     if (id) parts.push(text(`**Espaço ${i + 1}**\n${traitBlock(id)}`));
     else if (i < c.traitSlots) parts.push(text(`**Espaço ${i + 1}** · vazio${c.traitPending ? "" : " — gire o traço dele"}`));
-    else parts.push(text(`-# Espaço ${i + 1} · ${e("area-trancada")} compre no site por **${TRAIT_SLOT_COST} Ego Shards**`));
+    else parts.push(text(`-# Espaço ${i + 1} · ${e("area-trancada")} compre no site por **${traitSlotCost(i + 1)} Ego Shards**`));
   }
   if (c.traitPending) {
     parts.push(sep(), text(`## ${e("raridade-mitica")} Traço Mítico!\nEscolha **um** dos três:`));

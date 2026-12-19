@@ -28,7 +28,7 @@ import {
   FLOW_ROLL10_COST,
   FLOW_UNLOCK_LEVEL,
   MAX_TRAIT_SLOTS,
-  TRAIT_SLOT_COST,
+  traitSlotCost,
   getFlow,
   getTrait,
   rollFlow,
@@ -726,8 +726,9 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         if (c.traits.length < c.traitSlots) return { ok: false as const, error: 'Você já tem um espaço livre: gire o traço dele no Discord, em /perfil.' };
         if (c.traitSlots >= MAX_TRAIT_SLOTS) return { ok: false as const, error: `Máximo de ${MAX_TRAIT_SLOTS} espaços de traço.` };
         const bal = shardBalance(discordId);
-        if (bal < TRAIT_SLOT_COST) return { ok: false as const, error: `Custa ${TRAIT_SLOT_COST} Ego Shards (você tem ${bal}).` };
-        ledgerStmt.run(discordId, 'shards', -TRAIT_SLOT_COST, bal - TRAIT_SLOT_COST, `espaço de traço ${c.traitSlots + 1}`, Date.now());
+        const custo = traitSlotCost(c.traitSlots + 1);
+        if (bal < custo) return { ok: false as const, error: `Custa ${custo} Ego Shards (você tem ${bal}).` };
+        ledgerStmt.run(discordId, 'shards', -custo, bal - custo, `espaço de traço ${c.traitSlots + 1}`, Date.now());
         c.traitSlots++;
         repo.saveCharacter(c);
         return { ok: true as const, item: null, character: c };

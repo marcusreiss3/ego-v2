@@ -18,7 +18,6 @@ import {
   PREMIUM_LIMITS,
   SHARD_FAQ,
   SHARD_SOURCES,
-  TRAIT_SLOT_COST,
   brl,
   getCosmetic,
   packTotal,
