@@ -206,7 +206,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     setSession(req, res, r.session, 7 * 86400);
     // /loja-premium manda direto para a aba Shards
     const aba = url.searchParams.get("aba") ?? "";
-    redirect(res, ["shards", "guias", "tracos", "flow", "passe", "missoes", "mochila", "arvore", "linhagens"].includes(aba) ? `/site/#${aba}` : "/site/");
+    redirect(res, ["shards", "guias", "tracos", "flow", "passe", "missoes", "mochila", "arvore", "montagem", "linhagens", "perfil", "inicio"].includes(aba) ? `/site/#${aba}` : "/site/");
     return true;
   }
 

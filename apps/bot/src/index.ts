@@ -52,6 +52,7 @@ import { METRO_COMMAND, setupMetro } from "./metro";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
+import { ensureSiteInfo, onSiteInfoButton } from "./site-info";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -299,6 +300,7 @@ client.once(Events.ClientReady, async (c) => {
   await welcome.sweep().catch((err) => console.error("limpeza do canal de fichas:", err));
   await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
   await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
+  await ensureSiteInfo(repo, c).catch((err) => console.error("mensagem do site:", err));
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
@@ -632,6 +634,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
+  if (cmd === "siteinfo") return i.isButton() ? onSiteInfoButton(repo, i, action) : undefined;
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";
