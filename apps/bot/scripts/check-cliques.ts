@@ -6,6 +6,7 @@ import sharp from "sharp";
 import { REGIONAL_TEAMS, allLineages } from "@ego/content";
 import { openDb } from "@ego/db";
 import * as CE from "../src/cenas";
+import { setupCargos } from "../src/cargos";
 import { setupEvents } from "../src/events";
 import { setupFicha } from "../src/ficha";
 import { animacaoScene, melhorAnimada, temGiroAnimado } from "../src/giro-linhagem";
@@ -122,7 +123,8 @@ for (const l of animadas) {
 if (melhorAnimada(["isagi", "sae", "kaiser"]) !== "sae") erro("o giro de 10 deveria animar a mais rara");
 
 // evento do anúncio ao campeão
-const ev = setupEvents(repo, client);
+const cargos = setupCargos(repo, client, "0");
+const ev = setupEvents(repo, client, cargos);
 const escola = REGIONAL_TEAMS[1].id;
 const painelEvento = async (eph: boolean) => { for (const a of ["minha", "regras", "tabela", "agenda"]) await clica(`ev|-|${a}`, ev.onComponent, { eph }); };
 const adm = (sub: string, escopo: string | null = null) => clica(`/eventoadm ${sub}`, ev.onCommand, { cmd: true, extra: { commandName: "eventoadm", options: { getSubcommand: () => sub, getString: () => escopo } } });
@@ -150,7 +152,7 @@ F.roll = (id, pos, rng) => {
   if (r.ok) F.saveDraft(Object.assign(r.draft, { rolled: "isagi" }));
   return r;
 };
-const ficha = setupFicha(repo, client);
+const ficha = setupFicha(repo, client, cargos);
 F.saveDraft(Object.assign(F.createDraft(uid), { name: "Kenji Mori", age: 15, step: "sexo" }));
 for (const a of ["sexo|masculino", "girar|linha", "aceitar", "tgirar"]) await clica(`fc|${uid}|${a}`, ficha.onComponent);
 const tr = F.traitRoll(uid);

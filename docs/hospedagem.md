@@ -32,3 +32,16 @@ aviso se perder, o servidor confere os pedidos abertos sozinho. Estorno tira os 
 
 Cada compra vai na DM dos sócios, com a divisão do líquido (`PARTNERS` em `apps/bot/src/pagamentos.ts`: Marcus 40%, Hiroki 30%,
 Okita 30%), e o fechamento da semana sai no domingo às 9h. O dinheiro cai inteiro na conta do Mercado Pago: o repasse é manual.
+
+## Cargos e canais do servidor oficial
+
+| O que acontece | Cargo | Canal |
+| --- | --- | --- |
+| `/ficha` | | `#ficha` |
+| Ficha enviada | Staff e administradores aprovam ou recusam | `#fichas-confirmadas` (só a Staff vê) |
+| Ficha aprovada | entra Registrado, sai Sem Registro | `#fichas-resultados` e a DM do jogador |
+| Escola escolhida nos Regionais | entra a academia, sai a anterior; sair da escola tira | |
+| Ficha resetada | volta Sem Registro, saem Registrado e a academia | |
+
+`/admin`, `/resetar`, `/eventoadm` e `/passeadm` só aparecem para administradores. Os IDs ficam em `apps/bot/src/cargos.ts`,
+`ficha.ts` e `staff.ts`. O cargo do bot precisa ficar acima dos cargos que ele entrega. Cargo que faltou é acertado quando o bot reinicia.

@@ -27,6 +27,7 @@ import {
   LabelBuilder,
   MessageFlags,
   ModalBuilder,
+  PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
   type ButtonInteraction,
@@ -43,18 +44,23 @@ import { COR } from "./art/kit";
 import { animacaoScene, finalScene, temGiroAnimado, tocarAnimacao } from "./giro-linhagem";
 import { lineageBlock, spinningScene } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, comArte, e, emoOu, emojiUrl, gallery, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
-import { isStaff } from "./staff";
+import type { Cargos } from "./cargos";
+import { canReviewFicha } from "./staff";
 import { tutorialInvite } from "./tutorial";
 import { traitBlock, traitLine, traitOddsLine } from "./traits-ui";
 
 // ---------- configuração ----------
 
-/** Por enquanto tudo acontece num único chat; cada parte pode ir para um canal próprio pelo .env. */
-export const FICHA_CFG = {
-  channel: process.env.FICHA_CHANNEL ?? "1573936106842619905",
-  review: process.env.FICHA_REVIEW_CHANNEL ?? process.env.FICHA_CHANNEL ?? "1573936106842619905",
-  done: process.env.FICHA_DONE_CHANNEL ?? process.env.FICHA_CHANNEL ?? "1573936106842619905",
-};
+/** Servidor oficial: a análise fica em #fichas-confirmadas (só a Staff vê) e a aprovada sai em #fichas-resultados (público). */
+const OFICIAL = { channel: "1576076741531934807", review: "1576076881403576452", done: "1576076880879288392" };
+
+/** No servidor oficial basta FICHA_CHANNEL; em outro, tudo cai no mesmo canal. A variável de cada canal sempre vale. */
+export function canaisDeFicha(env: Record<string, string | undefined>) {
+  const channel = env.FICHA_CHANNEL || "1573936106842619905";
+  const base = channel === OFICIAL.channel ? OFICIAL : { review: channel, done: channel };
+  return { channel, review: env.FICHA_REVIEW_CHANNEL || base.review, done: env.FICHA_DONE_CHANNEL || base.done };
+}
+export const FICHA_CFG = canaisDeFicha(process.env);
 
 /** Abertura das fichas: 19/12/2026, 14:30 de Brasília. Antes disso o /ficha só avisa o horário; depois abre sozinho. */
 export const FICHA_OPENS_AT = Date.parse("2026-12-19T14:30:00-03:00");
@@ -371,7 +377,7 @@ const editOf = (p: Panel) => ({ components: [p.container], files: p.files, attac
 
 type AnyInteraction = ButtonInteraction | StringSelectMenuInteraction | ModalSubmitInteraction;
 
-export function setupFicha(repo: Repo, client: Client) {
+export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
   const F = repo.fichas;
 
   const ctxOf = (d: FichaDraft, extra: Partial<PanelCtx> = {}): PanelCtx => ({
@@ -747,8 +753,23 @@ export function setupFicha(repo: Repo, client: Client) {
     F.setReviewMessage(f.id, ch.id, msg.id);
   }
 
-  /** Administradores e STAFF_IDS analisam fichas. */
-  const isRegistrar = (i: AnyInteraction) => isStaff(i);
+  /** Ficha enviada com o canal de análise fora do ar (ou o bot caindo na hora): publica no próximo início. */
+  async function postMissing() {
+    for (const f of F.pendingUnposted()) await postReview(f).catch((err) => console.error(`ficha #${f.id}: análise:`, err));
+  }
+
+  /** Avisa no log se a análise de fichas está num canal que qualquer um vê. */
+  async function checkChannels() {
+    for (const [nome, id] of [["análise", FICHA_CFG.review], ["aprovadas", FICHA_CFG.done]] as const) {
+      const ch = await client.channels.fetch(id).catch(() => null);
+      if (!ch || !("guild" in ch) || !ch.isSendable()) console.error(`ficha: canal de ${nome} (${id}) indisponível`);
+      else if (nome === "análise" && id !== FICHA_CFG.channel && ch.permissionsFor(ch.guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel))
+        console.warn(`ficha: o canal de análise #${ch.name} está visível para todo mundo`);
+    }
+  }
+
+  /** Administradores, STAFF_IDS e o cargo Staff analisam fichas. */
+  const isRegistrar = (i: AnyInteraction) => canReviewFicha(i);
 
   /** Mensagem com faixa desenhada no topo (sem ela, o título vai em texto). */
   async function band(color: number, f: Faixa, parts: Part[]): Promise<Panel> {
@@ -791,9 +812,11 @@ export function setupFicha(repo: Repo, client: Client) {
       const now = F.get(f.id)!;
       await i.editReply(editOf(await reviewCard(now, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
       if (!r.ok) return i.followUp(notice(r.error));
+      await cargos.registrar(f.discordId);
       // versão final no chat de fichas confirmadas
       const done = await client.channels.fetch(FICHA_CFG.done).catch(() => null);
       if (done?.isSendable()) await done.send(msgOf(await reviewCard(now, F.image(f.id), 0, "final"))).catch((err) => console.error("ficha confirmada:", err));
+      else console.error(`ficha: canal das aprovadas (${FICHA_CFG.done}) indisponível`);
       const char = repo.getCharacter(f.discordId);
       const invite = char ? tutorialInvite(repo, char) : [];
       const sent = await dm(
@@ -859,6 +882,7 @@ export function setupFicha(repo: Repo, client: Client) {
     const hadChar = !!repo.getCharacter(discordId);
     repo.deleteCharacter(discordId);
     const w = F.wipe(discordId, { rolls: opts.rolls ?? true });
+    await cargos.resetar(discordId);
     let cleaned = 0;
     if (w.threadId) {
       const t = (await client.channels.fetch(w.threadId).catch(() => null)) as ThreadChannel | null;
@@ -878,6 +902,8 @@ export function setupFicha(repo: Repo, client: Client) {
     onReviewButton,
     onReviewModal,
     cleanupThreads,
+    postMissing,
+    checkChannels,
     reset,
     /** Dados de exemplo para conferir as telas sem Discord. */
     panelOf,

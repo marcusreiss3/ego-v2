@@ -126,12 +126,18 @@ describe('análise', () => {
     const sent = db.fichas.submit('a');
     const id = sent.ok ? sent.ficha.id : 0;
     expect(db.getCharacter('a')).toBeNull();
+    expect(db.playerIds()).toEqual([]);
+    // sem mensagem no canal da staff, ela é achada para reenviar
+    expect(db.fichas.pendingUnposted().map((f) => f.id)).toEqual([id]);
+    db.fichas.setReviewMessage(id, 'c', 'm');
+    expect(db.fichas.pendingUnposted()).toEqual([]);
     const ok = db.fichas.approve(id, 'staff');
     expect(ok.ok).toBe(true);
     const c = db.getCharacter('a')!;
     expect(c.name).toBe('Kenji Mori');
     expect(c.lineages[0]).toBe('isagi');
     expect(c.profile).toEqual({ age: 15, sex: 'masculino', appearance: { character: 'Itoshi Rin', work: 'Blue Lock' } });
+    expect(db.playerIds()).toEqual(['a']);
     expect(db.fichas.approve(id, 'staff').ok).toBe(false);
     // aprovada continua presa
     expect(db.fichas.appearanceTaken({ character: 'itoshi rin', work: 'blue lock' }, 'b')?.status).toBe('aprovada');

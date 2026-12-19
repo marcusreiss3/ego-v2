@@ -137,6 +137,8 @@ export interface FichaStore {
   get(id: number): FichaRecord | null;
   image(id: number): FichaImage | null;
   pendingOf(discordId: string): FichaRecord | null;
+  /** Fichas em análise cuja mensagem não chegou ao canal da staff. */
+  pendingUnposted(): FichaRecord[];
   approvedOf(discordId: string): FichaRecord | null;
   setReviewMessage(id: number, channelId: string, messageId: string): void;
   /** Aprova (só se ainda pendente) e cria a ficha de jogo. */
@@ -469,6 +471,10 @@ export function createFichaStore(
     pendingOf(discordId) {
       const r = db.prepare("SELECT * FROM ficha WHERE discord_id = ? AND status = 'pendente' ORDER BY id DESC LIMIT 1").get(discordId) as FichaRow | undefined;
       return r ? toRecord(r) : null;
+    },
+
+    pendingUnposted() {
+      return (db.prepare("SELECT * FROM ficha WHERE status = 'pendente' AND review_message IS NULL ORDER BY id").all() as FichaRow[]).map(toRecord);
     },
 
     approvedOf(discordId) {

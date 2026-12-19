@@ -279,6 +279,8 @@ export interface Repo {
   setLineage(discordId: string, slot: number, lineageId: string | null): ForgeResult;
   checkin(discordId: string): ForgeResult;
   ranking(kind: RankKind, limit?: number): { discordId: string; name: string; value: number; level: number; lineage: string }[];
+  /** Todos que têm ficha de jogo. */
+  playerIds(): string[];
   getSetting(key: string): string | null;
   setSetting(key: string, value: string): void;
   /** Drops gravados depois do id (para anúncios). */
@@ -886,6 +888,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         return { ok: true as const, item: null, character: repo.getCharacter(discordId)! };
       });
     },
+
+    playerIds: () => (db.prepare('SELECT discord_id AS id FROM character').all() as { id: string }[]).map((r) => r.id),
 
     ranking(kind, limit = 10) {
       const chars = (db.prepare('SELECT data FROM character').all() as { data: string }[]).map((r) => normalize(JSON.parse(r.data) as CharacterRow));

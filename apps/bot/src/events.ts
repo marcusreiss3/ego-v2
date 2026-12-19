@@ -30,6 +30,7 @@ import {
 import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
+import type { Cargos } from "./cargos";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
@@ -78,7 +79,7 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
 
 type Comp = ButtonInteraction | StringSelectMenuInteraction;
 
-export function setupEvents(repo: Repo, client: Client) {
+export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
   const current = (): EventRow | null => repo.events.active() ?? repo.events.latest();
 
   // ---------- canal ----------
@@ -399,6 +400,7 @@ export function setupEvents(repo: Repo, client: Client) {
         const r = repo.events.join(ev.id, uid, args[0]);
         if (!r.ok) return i.update(edit(card(BAD, noticeCard("Inscrição não feita", r.error, "area-trancada"))));
         refreshAnnouncement(ev.id);
+        void cargos.escola(uid, args[0]);
         return show(() => myEntryCena(repo, ev, uid, `${e("check-in")} **Inscrição confirmada${r.captain ? " · você é o capitão!" : ""}**`));
       }
       case "x":
@@ -417,7 +419,10 @@ export function setupEvents(repo: Repo, client: Client) {
       }
       case "sair1": {
         const r = repo.events.leave(ev.id, uid);
-        if (r.ok) refreshAnnouncement(ev.id);
+        if (r.ok) {
+          refreshAnnouncement(ev.id);
+          void cargos.escola(uid, null);
+        }
         const body = r.ok ? `Você saiu da **${teamName(r.team)}**.${r.newCaptain ? ` ${r.newCaptain.name} agora é o capitão.` : ""}` : r.error;
         return i.update(edit(card(r.ok ? OK : BAD, noticeCard(r.ok ? "Inscrição cancelada" : "Não deu", body))));
       }

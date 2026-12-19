@@ -45,7 +45,8 @@ import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaSce
 import { faixaFixa } from "./art/telas";
 import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
-import { isStaff } from "./staff";
+import { setupCargos } from "./cargos";
+import { isStaff, soAdmin } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
@@ -267,8 +268,9 @@ const client = new Client({
     ...(WELCOME_ON ? [GatewayIntentBits.GuildMembers] : []),
   ],
 });
-const ficha = setupFicha(repo, client);
-const events = setupEvents(repo, client);
+const cargos = setupCargos(repo, client, FICHA_CFG.channel);
+const ficha = setupFicha(repo, client, cargos);
+const events = setupEvents(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS);
@@ -279,10 +281,10 @@ client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
   // comandos de servidor (aparecem na hora); o comando global "launch" da Activity fica intocado
   for (const g of c.guilds.cache.values()) {
-    await g.commands.set(COMMANDS);
+    await g.commands.set(COMMANDS.map(soAdmin));
     console.log(`comandos registrados em ${g.name}`);
   }
-  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${nomeDoBanco(DB_FILE)} · fichas em #${FICHA_CFG.channel}`);
+  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${nomeDoBanco(DB_FILE)} · fichas em #${FICHA_CFG.channel}, análise em #${FICHA_CFG.review}, aprovadas em #${FICHA_CFG.done}`);
   startAnnouncements();
   startNotifications();
   events.start();
@@ -290,12 +292,17 @@ client.once(Events.ClientReady, async (c) => {
   await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
   await welcome.sweep().catch((err) => console.error("limpeza do canal de fichas:", err));
   await ensureRules(repo, c).catch((err) => console.error("mensagem de regras:", err));
+  await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
+  await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
+  // a lista de membros só vem com o intent "Server Members"
+  if (WELCOME_ON) await cargos.conferir().catch((err) => console.error("conferência de cargos:", err));
 });
 
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
+client.on(Events.GuildMemberAdd, (m) => void cargos.entrou(m).catch((err) => console.error("cargos de quem voltou:", err)));
 
 client.on(Events.GuildCreate, async (g) => {
-  await g.commands.set(COMMANDS);
+  await g.commands.set(COMMANDS.map(soAdmin));
 });
 
 const whoOf = (u: { id: string; displayName?: string; username: string; displayAvatarURL: (o?: { size?: number; extension?: "png" }) => string }): Who => ({ id: u.id, name: u.displayName ?? u.username, avatar: u.displayAvatarURL({ size: 128, extension: "png" }) });
