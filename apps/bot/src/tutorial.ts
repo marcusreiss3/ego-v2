@@ -1,10 +1,12 @@
-// /tutorial: tutorial interativo para quem acabou de ter a ficha aprovada. Cinco etapas curtas, cada uma com um
-// exercício que o sistema confere sozinho (abrir o perfil, abrir as missões, jogar na Activity, ver a árvore) e a
-// recompensa inicial no fim, paga uma vez por conta. O progresso fica no banco (repo.tutorial).
+// /tutorial: para quem acabou de ter a ficha aprovada. A primeira etapa é a aula jogável na Activity, que paga a
+// recompensa inicial sozinha no fim (uma vez por conta); as outras são um passeio opcional pela ficha, missões e
+// árvore. O convite chega na DM da aprovação, com botões: os comandos do bot só existem no servidor, não na DM.
 
 import {
   ATTR_LABEL,
   AWAKENING_LEVEL,
+  LESSONS,
+  LESSON_PLAN,
   RP_CONFIG,
   TRAINING_CYCLE,
   TUTORIAL_STEPS,
@@ -33,7 +35,7 @@ const tid = (owner: string, action: string, ...args: (string | number)[]) => ["t
 const CHECK_LABEL: Record<TutorialCheck, string> = {
   perfil: "Abrir o perfil",
   missoes: "Abrir as missões",
-  campo: "Jogar na Activity",
+  aula: "Tutorial guiado na Activity",
   arvore: "Ver as técnicas da árvore",
 };
 
@@ -52,6 +54,39 @@ export function tutorialGate(repo: Repo, uid: string): string | null {
 
 const rewardLine = (r: { xp: number; coins: number; shards: number }) =>
   [r.xp ? `${e("xp")} **${r.xp} XP**` : "", r.coins ? `${e("moeda-jogo")} **${r.coins} moedas**` : "", r.shards ? `${e("moeda-premium")} **${r.shards} Ego Shards**` : ""].filter(Boolean).join(" · ") || "nada configurado";
+
+/** As lições da aula, numeradas, conforme a posição. */
+const lessonList = (c: CharacterRow) => LESSON_PLAN[c.position === "goleiro" ? "goleiro" : "linha"].map((id, k) => `${k + 1}. ${LESSONS[id].title}`).join("\n");
+
+const howTo = (c: CharacterRow) =>
+  `**Como fazer**\n` +
+  `1. Toque em **Começar tutorial**. O jogo abre aqui mesmo no Discord (se ele pedir, autorize)\n` +
+  `2. As lições começam sozinhas. Se abrir no saguão, toque em **Começar tutorial** lá no topo\n` +
+  `3. Siga o treinador: ele diz onde tocar e o botão certo fica piscando\n` +
+  `4. Termine a última lição e a recompensa cai na hora\n\n` +
+  `**O que você vai aprender**\n${lessonList(c)}`;
+
+const startButton = (uid: string, style = ButtonStyle.Success) => btn(tid(uid, "jogar"), "Começar tutorial", { style, icon: "bola" });
+
+/** Convite do tutorial (DM da aprovação): passo a passo, recompensa e o botão que abre a Activity. */
+export function tutorialInvite(repo: Repo, c: CharacterRow): Part[] {
+  const r = repo.tutorial.view(c.discordId);
+  const prize = r.claimedAt ? "" : `### ${e("bau")} Recompensa\n${rewardLine(r.reward)}${levelGoal(c, r.reward.xp)}`;
+  return [
+    text(`Antes da primeira partida, faça o **tutorial**: lições curtas no campo, sem limite de tempo e sem como perder.`),
+    ...(prize ? [text(prize)] : []),
+    sep(),
+    text(howTo(c)),
+    row(startButton(c.discordId), btn(tid(c.discordId, "abrir"), "Ver todas as etapas", { icon: "guia" })),
+    text(`-# O botão não abriu o jogo? Use **/jogar** em um canal de texto do servidor. Lá também tem o **/tutorial**, com tudo isto de novo.`),
+  ];
+}
+
+/** "chega ao nível N", quando a recompensa faz subir. */
+function levelGoal(c: CharacterRow, xp: number): string {
+  const to = levelFromXp(c.xpTotal + xp).level;
+  return to > c.level ? `\n-# Você sobe do nível ${c.level} direto para o nível **${to}**.` : "";
+}
 
 function header(v: TutorialView): string {
   const i = v.step;
@@ -145,15 +180,13 @@ function stepBody(repo: Repo, c: CharacterRow, v: TutorialView, showTree: boolea
     case "campo": {
       parts.push(
         text(
-          `A **Activity** é onde as partidas acontecem, direto no chat. Abra com **/jogar** ou pelo botão abaixo.\n` +
-            `• No **saguão**, escolha **Treinos** (solo, sem pressão) ou **Partida contra bots** no **Fácil**\n` +
-            `• No seu turno: **mover** → **ação** (passe, chute, drible, desarme…) → **confirmar**. A chance aparece antes de confirmar\n` +
-            `• Você tem 30 s por turno; sem decisão, a IA joga por você`,
+          `A **Activity** é onde as partidas acontecem, direto no Discord. O tutorial ensina a jogar dentro dela, com a sua ficha.\n\n${howTo(c)}`,
         ),
-        text(`-# Não precisa de outro jogador. Terminou? Volte aqui e toque em **Conferir**. Mais: ${guideMd(repo, "activity")} · ${guideMd(repo, "controles")}`),
+        ...(v.claimedAt ? [] : [text(`### ${e("bau")} Recompensa\n${rewardLine(v.reward)}${levelGoal(c, v.reward.xp)}`)]),
+        text(`-# Sem limite de tempo e sem outro jogador. Mais: ${guideMd(repo, "activity")} · ${guideMd(repo, "controles")}`),
       );
-      buttons.push(btn(tid(o, "jogar"), "Abrir a Activity", { style: v.checks.campo ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "bola" }));
-      if (!v.checks.campo) buttons.push(btn(tid(o, "conferir"), "Conferir", { icon: "check-in" }));
+      buttons.push(v.checks.aula ? btn(tid(o, "jogar"), "Abrir a Activity", { icon: "bola" }) : startButton(o));
+      if (!v.checks.aula) buttons.push(btn(tid(o, "conferir"), "Conferir", { icon: "check-in" }));
       break;
     }
     case "build": {
@@ -189,8 +222,8 @@ function stepBody(repo: Repo, c: CharacterRow, v: TutorialView, showTree: boolea
       if (v.claimedAt) {
         parts.push(text(`### ${e("bau")} Recompensa resgatada\n${rewardLine(v.paid ?? v.reward)}\n-# Resgatada <t:${Math.floor(v.claimedAt / 1000)}:R>. A recompensa sai uma vez por conta.`));
       } else {
-        parts.push(text(`**Exercícios**\n${list}`), text(`### ${e("bau")} Recompensa inicial\n${rewardLine(v.reward)}\n-# Uma vez por conta.${v.ready ? "" : " Conclua os exercícios para liberar o resgate."}`));
-        buttons.push(btn(tid(o, "resgatar"), "Resgatar recompensa", { style: ButtonStyle.Success, icon: "bau", disabled: !v.ready }));
+        parts.push(text(`**Etapas**\n${list}`), text(`### ${e("bau")} Recompensa inicial\n${rewardLine(v.reward)}\n-# Uma vez por conta.${v.ready ? "" : " Cai sozinha quando você termina o tutorial guiado na Activity."}`));
+        buttons.push(v.ready ? btn(tid(o, "resgatar"), "Resgatar recompensa", { style: ButtonStyle.Success, icon: "bau" }) : startButton(o));
       }
       parts.push(text(`**Próximos passos**\n• **/missoes** todo dia (e o check-in)\n• **/giro** para novas linhagens · **/mochila** para equipamentos\n• Dúvidas de regra: ${guideMd(repo, "primeiros-passos")} · ${guideMd(repo, "comandos")}`));
       break;
@@ -254,6 +287,9 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
     };
 
     switch (action) {
+      case "abrir":
+        await i.deferReply();
+        return i.editReply(cenaEdit(tutorialColor(repo, uid), await tutorialScene(repo, c())));
       case "ir":
         repo.tutorial.setStep(uid, Number(args[0]));
         return refresh();
@@ -274,11 +310,11 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
       }
       case "conferir": {
         const v = repo.tutorial.view(uid);
-        return refresh({ msg: v.checks.campo ? "Exercício concluído! Você já jogou na Activity." : "Ainda não encontrei um treino focado ou partida contra bots terminados. Termine um e confira de novo." });
+        return refresh({ msg: v.checks.aula ? "Tutorial guiado concluído! A recompensa já está na sua ficha." : "Você ainda não terminou o tutorial guiado. Abra a Activity e faça até a última lição." });
       }
       case "jogar":
         if (!i.isButton()) return;
-        return i.launchActivity();
+        return i.launchActivity().catch(() => i.reply(notice(`${e("bola")} Não deu para abrir a Activity aqui. Vá a um canal de texto do servidor e use **/jogar**: o tutorial começa sozinho.`, BRAND)));
       case "resgatar": {
         const r = repo.tutorial.claim(uid);
         return refresh({ msg: r.ok ? `🎉 Recompensa resgatada: ${rewardLine(r.reward)}. Bem-vindo ao EGO!` : r.error });

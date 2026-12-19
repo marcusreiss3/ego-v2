@@ -11,11 +11,11 @@ import { ATTR_TAGS } from './traits';
 import type { AttrKey, Rarity } from './types';
 
 export const FLOW_UNLOCK_LEVEL = 15;
-/** Giro de Flow, em Ego Shards. */
-export const FLOW_ROLL_COST = 120;
+/** Giro de Flow, em Ego Shards. O menor pacote (100) paga um giro. */
+export const FLOW_ROLL_COST = 100;
 export const FLOW_ROLL10_COST = FLOW_ROLL_COST * 9;
 /** Flow repetido devolve parte do preço. */
-export const FLOW_DUPLICATE_REFUND = 40;
+export const FLOW_DUPLICATE_REFUND = 30;
 
 /** Chance de cada raridade no giro de Flow (pesos relativos). */
 export const FLOW_ODDS: Record<Rarity, number> = { comum: 40, rara: 33, epica: 19, lendaria: 7, mitica: 1 };

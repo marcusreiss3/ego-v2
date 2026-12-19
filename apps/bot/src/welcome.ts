@@ -14,7 +14,7 @@ const PIN_KEY = "ficha_pin";
 export function welcomeText(channelId: string): string {
   return (
     `Para criar seu jogador, vá até <#${channelId}> e use \`/ficha\`. ` +
-    `Quando sua ficha for aprovada, use \`/tutorial\` para aprender a jogar e resgatar suas recompensas iniciais.`
+    `Quando sua ficha for aprovada, eu te mando o **tutorial**: você aprende jogando e já ganha a recompensa inicial.`
   );
 }
 
@@ -41,7 +41,7 @@ export async function fichaPinMessage(repo: Repo, channelId = FICHA_CFG.channel)
       `**Como funciona**\n` +
         `1. Use \`/ficha\` neste canal: o bot abre um chat privado só seu e guia cada etapa.\n` +
         `2. Envie para análise. O resultado chega por mensagem direta (se sua DM estiver fechada, use \`/ficha\` aqui de novo para ver o status).\n` +
-        `3. Aprovada? Use \`/tutorial\`: 5 etapas curtas e a recompensa inicial.\n` +
+        `3. Aprovada? O tutorial chega na sua DM (ou use \`/tutorial\` no servidor): lições curtas no campo e a recompensa inicial.\n` +
         `-# Seu progresso na criação fica salvo; \`/ficha\` continua de onde parou.`,
     ),
     ...guideRow(repo),

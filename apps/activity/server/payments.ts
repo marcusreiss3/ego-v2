@@ -41,6 +41,8 @@ export async function createCheckout(repo: Repo, order: PaymentOrder, method: Pa
       auto_return: "approved",
       payment_methods: { excluded_payment_types: exclude, installments: 1 },
       statement_descriptor: "EGO PROJECT",
+      expires: true,
+      expiration_date_to: new Date(Date.now() + 24 * 3600_000).toISOString(),
     }),
   });
   if (!res.ok) throw new Error(`Mercado Pago respondeu ${res.status}`);
@@ -76,7 +78,75 @@ const STATUS: Record<string, PaymentUpdate["status"] | undefined> = {
   in_mediation: "pendente",
   rejected: "recusado",
   cancelled: "cancelado",
+  refunded: "estornado",
+  charged_back: "estornado",
 };
+
+/** O link vale 24 h; depois de mais 2 h de folga o pedido sem pagamento expira. */
+const LINK_MS = 24 * 3600_000;
+const EXPIRE_MS = LINK_MS + 2 * 3600_000;
+
+type MpPayment = {
+  id: number | string;
+  status: string;
+  transaction_amount?: number;
+  currency_id?: string;
+  external_reference?: string;
+  transaction_details?: { net_received_amount?: number };
+};
+const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 100) : undefined);
+
+/** Aplica no pedido um pagamento LIDO DA API (nunca o corpo do aviso). */
+function applyMp(repo: Repo, p: MpPayment): string {
+  const status = STATUS[p.status];
+  // a conta do Mercado Pago é a mesma dos outros bots: só os pedidos daqui começam com ord_
+  const orderId = p.external_reference ?? "";
+  if (!status || !orderId.startsWith("ord_")) return "sem ação";
+  const r = repo.premium.applyPayment({
+    provider: PROVIDER,
+    eventId: `${p.id}:${p.status}`,
+    orderId,
+    status,
+    amountCents: cents(p.transaction_amount),
+    netCents: cents(p.transaction_details?.net_received_amount),
+    currency: p.currency_id,
+    providerRef: String(p.id),
+  });
+  if (!r.ok) return r.error;
+  if (r.credited > 0) console.log(`[pagamento] pedido ${orderId} aprovado: +${r.credited} Ego Shards`);
+  else if (status === "estornado" && !r.duplicate) console.warn(`[pagamento] pedido ${orderId} estornado: ${r.credited} Ego Shards`);
+  else if (r.order.status === "divergente" && !r.duplicate) console.error(`[pagamento] pedido ${orderId}: valor ou moeda diferente do pedido, sem crédito`);
+  return "ok";
+}
+
+const mpGet = (path: string) => fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}` }, signal: AbortSignal.timeout(10_000) });
+
+/** Aviso do Mercado Pago pode se perder: confere os pedidos abertos na API (a cada minuto nas 2 primeiras horas, depois a cada 30). */
+export function startReconcile(repo: Repo) {
+  if (!mpReady()) return;
+  let busy = false;
+  let turn = 0;
+  const tick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const now = Date.now();
+      const slow = turn++ % 30 === 0;
+      for (const o of repo.sales.open(now - EXPIRE_MS)) {
+        if (!slow && now - o.createdAt > 2 * 3600_000) continue;
+        const res = await mpGet(`/v1/payments/search?external_reference=${encodeURIComponent(o.id)}&sort=date_created&criteria=asc`);
+        if (!res.ok) throw new Error(`Mercado Pago respondeu ${res.status}`);
+        for (const p of ((await res.json()) as { results?: MpPayment[] }).results ?? []) applyMp(repo, p);
+      }
+      repo.sales.expire(now - EXPIRE_MS);
+    } catch (e) {
+      console.warn("[pagamento] conferência:", (e as Error).message);
+    } finally {
+      busy = false;
+    }
+  };
+  setInterval(() => void tick(), 60_000).unref();
+}
 
 /** Busca o pagamento na API (fonte da verdade) e aplica no pedido. */
 export async function handleWebhook(repo: Repo, req: IncomingMessage, url: URL, body: any): Promise<{ status: number; msg: string }> {
@@ -85,26 +155,7 @@ export async function handleWebhook(repo: Repo, req: IncomingMessage, url: URL, 
   const dataId = String(url.searchParams.get("data.id") ?? body?.data?.id ?? "");
   if (!verifySignature(req, dataId)) return { status: 401, msg: "assinatura inválida" };
   if (type !== "payment") return { status: 200, msg: "ignorado" };
-  const res = await fetch(`${API}/v1/payments/${encodeURIComponent(dataId)}`, { headers: { Authorization: `Bearer ${process.env.MP_ACCESS_TOKEN}` } });
+  const res = await mpGet(`/v1/payments/${encodeURIComponent(dataId)}`);
   if (!res.ok) return { status: 502, msg: `consulta do pagamento falhou (${res.status})` };
-  const p = (await res.json()) as { id: number | string; status: string; transaction_amount?: number; currency_id?: string; external_reference?: string; date_last_updated?: string };
-  const status = STATUS[p.status];
-  const orderId = p.external_reference ?? "";
-  if (!status || !orderId) {
-    // estorno, chargeback etc.: fica registrado no log do servidor para a staff conferir
-    console.warn(`[pagamento] ${p.id} status ${p.status} (pedido ${orderId || "?"}) sem ação automática`);
-    return { status: 200, msg: "sem ação" };
-  }
-  const r = repo.premium.applyPayment({
-    provider: PROVIDER,
-    eventId: `${p.id}:${p.status}`,
-    orderId,
-    status,
-    amountCents: typeof p.transaction_amount === "number" ? Math.round(p.transaction_amount * 100) : undefined,
-    currency: p.currency_id,
-    providerRef: String(p.id),
-  });
-  if (!r.ok) return { status: 200, msg: r.error };
-  if (r.credited) console.log(`[pagamento] pedido ${orderId} aprovado: +${r.credited} Ego Shards`);
-  return { status: 200, msg: "ok" };
+  return { status: 200, msg: applyMp(repo, (await res.json()) as MpPayment) };
 }

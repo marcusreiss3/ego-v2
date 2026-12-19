@@ -3,8 +3,9 @@
 // Regras fixas:
 // - O saldo é da CONTA do Discord (currency_ledger, currency = 'shards'): vale no site e no bot e sobrevive à
 //   ficha recriada. Não expira, não se transfere entre jogadores e não vira moeda comum.
-// - Tudo aqui é visual: nenhum item muda atributo, teto, rolagem ou efeito. A Aura é um efeito próprio, sempre
-//   visível em volta do jogador; o Flow tem a animação dele e não muda com a Aura.
+// - Os visuais não mudam atributo, teto, rolagem ou efeito. Traço (espaço extra) e Flow, também pagos com Shards,
+//   mudam a partida: nenhum texto da loja pode dizer o contrário. A Aura é um efeito próprio, sempre visível em
+//   volta do jogador; o Flow tem a animação dele e não muda com a Aura.
 // - Visuais avulsos são vendidos só pela LOJA SEMANAL (rotação individual por conta, db/src/weekly.ts). Cada visual
 //   tem preço-base e publicação configuráveis; só entra no sorteio publicado, com preço e com o visual pronto.
 // - Pacotes de Shards: catálogo editável (quantidade, preço em centavos, ordem e disponibilidade). A venda com
@@ -55,7 +56,7 @@ export interface CosmeticDef {
 }
 
 /** Preço-base padrão por raridade (Ego Shards). A staff pode mudar item a item por /admin loja-item. */
-export const COSMETIC_RARITY_PRICE: Record<Rarity, number> = { comum: 300, rara: 550, epica: 900, lendaria: 1400, mitica: 2200 };
+export const COSMETIC_RARITY_PRICE: Record<Rarity, number> = { comum: 150, rara: 300, epica: 500, lendaria: 850, mitica: 1500 };
 
 /**
  * Estilo do efeito de cada visual: o desenho (Activity e prévia) é do estilo, as cores são do item. Assim um visual
@@ -121,7 +122,7 @@ export interface FieldCosmetics {
 export type ShardSourceId = 'apoio' | 'premiacoes' | 'tutorial' | 'diaria' | 'missoes';
 
 export const SHARD_SOURCES: { id: ShardSourceId; name: string; desc: string; glyph: string; defaultOn: boolean; free: boolean }[] = [
-  { id: 'apoio', name: 'Pacotes de Shards', desc: 'Quem apoia o EGO recebe Ego Shards. Os pacotes aparecem nesta página; a compra abre quando o pagamento estiver configurado.', glyph: 'shard', defaultOn: true, free: false },
+  { id: 'apoio', name: 'Pacotes de Shards', desc: 'Quem apoia o EGO recebe Ego Shards. Os pacotes estão nesta página.', glyph: 'shard', defaultOn: true, free: false },
   { id: 'premiacoes', name: 'Premiações oficiais', desc: 'Campeão, vice e MVP dos eventos oficiais (Jogos Regionais) ganham Ego Shards.', glyph: 'coroa', defaultOn: true, free: true },
   { id: 'tutorial', name: 'Tutorial', desc: 'A recompensa do /tutorial, uma vez por conta.', glyph: 'guia', defaultOn: true, free: true },
   { id: 'diaria', name: 'Recompensa diária', desc: 'Entrar e jogar todo dia.', glyph: 'nivel', defaultOn: false, free: true },
@@ -204,7 +205,7 @@ export const packTotal = (p: Pick<ShardPack, 'base' | 'bonus'>) => p.base + p.bo
 export const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 /** Status de um pedido de compra de saldo. */
-export type OrderStatus = 'pendente' | 'aprovado' | 'recusado' | 'cancelado' | 'expirado' | 'divergente';
+export type OrderStatus = 'pendente' | 'aprovado' | 'recusado' | 'cancelado' | 'expirado' | 'divergente' | 'estornado';
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   pendente: 'Aguardando pagamento',
   aprovado: 'Pago · Shards creditados',
@@ -212,14 +213,15 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   cancelado: 'Cancelado',
   expirado: 'Expirado',
   divergente: 'Em análise pela staff',
+  estornado: 'Estornado · Shards devolvidos',
 };
 
 /** Perguntas frequentes (site e /loja-premium). */
 export const SHARD_FAQ: { q: string; a: string }[] = [
   { q: 'Os Ego Shards ficam na minha ficha?', a: 'Não: ficam na sua conta do Discord. Se a ficha for resetada ou recriada, o saldo e os visuais continuam com você, no site e no bot.' },
-  { q: 'Para que servem?', a: 'Passe de Batalha Premium, espaço de traço, giro de Flow e visuais da loja semanal (auras, molduras, trilhas e outros). Nada disso muda atributos, tetos ou rolagens.' },
+  { q: 'Para que servem?', a: 'Passe de Batalha Premium, espaço de traço, giro de Flow e visuais da loja semanal (auras, molduras, trilhas e outros). Os visuais são só aparência; traço e Flow dão bônus nas partidas.' },
   { q: 'Posso passar Shards para outro jogador ou trocar por moedas?', a: 'Não. Ego Shards não são transferíveis e não viram moeda comum. Também não expiram.' },
   { q: 'Onde compro visuais?', a: 'Na loja semanal: cada conta recebe a própria seleção de até 5 visuais, com preço fixo até o próximo giro. O que você já tem não aparece.' },
   { q: 'Como funciona uma compra?', a: 'Você confirma, o preço sai do saldo e o item entra na sua coleção na mesma operação — se algo falhar, nada é cobrado. Site e bot mostram a mesma compra.' },
-  { q: 'Posso comprar Shards com dinheiro?', a: 'Quando a venda abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois que o pagamento for confirmado. O status de cada pedido aparece aqui.' },
+  { q: 'Posso comprar Shards com dinheiro?', a: 'Sim, por PIX ou cartão (Mercado Pago), aqui no portal. O saldo entra só depois que o pagamento é confirmado, e o bot avisa na sua DM. O status de cada pedido aparece aqui.' },
 ];

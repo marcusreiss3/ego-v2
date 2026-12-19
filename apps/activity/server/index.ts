@@ -1,6 +1,5 @@
-import { createServer, type IncomingMessage } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { fileURLToPath } from "node:url";
-import { createServer as createVite } from "vite";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   DICE_BY_RARITY,
@@ -34,30 +33,36 @@ import {
   levelFromXp,
   masteryFromXp,
   type BotDifficulty,
+  type LessonId,
+  type TutorialReward,
   type Drop,
   type DrillId,
   type ItemRarity,
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, openDb, paymentsConfigured, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
+import { dayKey, nomeDoBanco, openDb, paymentsConfigured, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
   applyRosterLive,
   applyTurn,
   botTurn,
   createDrill,
+  createLesson,
   createMatch,
   drillAttempt,
   drillChances,
   drillResult,
   forceHalfEnd,
   getPlayer,
+  lessonsFor,
   maxFolegoOf,
+  playLesson,
   quickSetup,
   rosterSetup,
   shootout,
   type DrillState,
+  type LessonPlayer,
   type MatchEvent,
   type MatchState,
   type PlayerState,
@@ -65,6 +70,8 @@ import {
   type TurnInput,
 } from "@ego/rules";
 import { eventsMs } from "../client/timing";
+import { staticServer } from "./estatico";
+import { startReconcile } from "./payments";
 import { handleSite, rememberPublicUrl } from "./site";
 
 const PORT = Number(process.env.ACTIVITY_PORT ?? 5173);
@@ -127,7 +134,10 @@ function readJson(req: IncomingMessage): Promise<any> {
 
 /** `drillLineage`/`drillRef`: linhagem principal e chave do treino, gravadas no INÍCIO do treino. */
 /** `home`: sala da instância da Activity (para onde volta ao sair de uma partida oficial). */
-type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; drill: DrillState | null; drillLineage?: string; drillRef?: string; home: string };
+/** Aula do tutorial: só desta conexão, fora da partida da sala. `cleared` = lição atual já concluída. */
+type Aula = { player: LessonPlayer; plan: LessonId[]; i: number; state: MatchState; seq: number; readyAt: number; cleared: boolean; result: AulaResult | null };
+type AulaResult = { paid: TutorialReward | null; from: number; level: number };
+type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; aula?: Aula | null; drill: DrillState | null; drillLineage?: string; drillRef?: string; home: string };
 
 /**
  * Partida oficial de evento: sala global por partida (`ev:<id>`), não por instância — cada jogador pode abrir a
@@ -212,12 +222,21 @@ function send(ws: WebSocket, msg: unknown) {
 
 // ---------- perfil e liberações ----------
 
+/** Está no treino focado ou na aula: não joga nem recebe a partida da sala. */
+const busy = (c: Conn) => !!(c.drill || c.aula);
+
 function unlocked(c: Conn) {
   const all = UNLOCK_ALL || c.dev;
   return {
     difficulties: Object.fromEntries(DIFFICULTIES.map((d) => [d, all || areaReached(c.char.area, DIFFICULTY_AREA[d])])) as Record<BotDifficulty, boolean>,
     drillLevels: ([1, 2, 3] as const).map((l) => all || areaReached(c.char.area, DRILL_LEVEL_AREA[l])),
   };
+}
+
+/** Cartão do tutorial no saguão. */
+function tutorialInfo(uid: string) {
+  const v = repo.tutorial.view(uid);
+  return { done: !!v.checks.aula, paid: !!v.claimedAt, reward: v.reward };
 }
 
 function profile(c: Conn) {
@@ -242,6 +261,7 @@ function profile(c: Conn) {
     equipped: repo.equippedItems(c.userId),
     materials: ch.materials,
     unlocked: unlocked(c),
+    tutorial: tutorialInfo(c.userId),
   };
 }
 
@@ -303,7 +323,8 @@ function sendLobby(room: Room, ws: WebSocket, c: Conn) {
 }
 
 function lobbyAll(room: Room) {
-  for (const [ws, c] of room.sockets) sendLobby(room, ws, c);
+  // quem está na aula só recebe o saguão ao sair dela
+  for (const [ws, c] of room.sockets) if (!c.aula) sendLobby(room, ws, c);
 }
 
 /** Vestiário da partida oficial: escalações com quem já chegou e a contagem para o apito. */
@@ -349,7 +370,7 @@ function broadcast(room: Room, events: MatchEvent[] | null, actor: string | null
   if (!room.match) return;
   room.seq++;
   for (const [ws, c] of room.sockets) {
-    if (c.drill) continue;
+    if (busy(c)) continue;
     const you = room.match.players.find((p) => p.human === c.userId)?.id ?? null;
     send(ws, {
       type: "state",
@@ -550,7 +571,7 @@ function eventSlotOf(room: Room, uid: string): string | null {
 
 function assignSlot(room: Room, c: Conn) {
   const s = room.match;
-  if (!s || c.drill || s.players.some((p) => p.human === c.userId)) return;
+  if (!s || busy(c) || s.players.some((p) => p.human === c.userId)) return;
   if (room.event) {
     // a ficha já está em campo (a IA jogava por ela): o jogador só assume o controle
     const id = eventSlotOf(room, c.userId);
@@ -575,7 +596,7 @@ function assignSlot(room: Room, c: Conn) {
 }
 
 function releaseSlot(room: Room, userId: string) {
-  if ([...room.sockets.values()].some((c) => c.userId === userId && !c.drill)) return;
+  if ([...room.sockets.values()].some((c) => c.userId === userId && !busy(c))) return;
   const p = room.match?.players.find((x) => x.human === userId);
   if (!p) return;
   // partida oficial: a ficha fica em campo e a IA joga por ela
@@ -594,7 +615,7 @@ function newMatch(room: Room, cfg: MatchCfg) {
   room.pending = {};
   room.afk = new Set();
   room.misses = {};
-  const conns = [...room.sockets.values()].filter((c) => !c.drill);
+  const conns = [...room.sockets.values()].filter((c) => !busy(c));
   // nível dos bots acompanha a média dos humanos (mínimo 5); contra bots, o adversário segue a dificuldade
   const avg = conns.length ? Math.round(conns.reduce((a, c) => a + c.char.level, 0) / conns.length) : 10;
   const base = Math.max(5, avg);
@@ -825,18 +846,87 @@ function finishDrill(c: Conn, st: DrillState) {
   };
 }
 
+// ---------- aula do tutorial ----------
+
+function sendAula(ws: WebSocket, c: Conn, events: MatchEvent[] | null) {
+  const a = c.aula!;
+  send(ws, {
+    type: "state",
+    seq: ++a.seq,
+    match: a.state,
+    you: a.state.players.find((p) => p.human === c.userId)?.id ?? null,
+    events,
+    actor: events ? a.state.players.find((p) => p.human === c.userId)?.id ?? null : null,
+    feed: [],
+    deadline: 0,
+    now: Date.now(),
+    aula: { id: a.plan[a.i], i: a.i, n: a.plan.length, cleared: a.cleared, result: a.result },
+  });
+}
+
+function openLesson(c: Conn, i: number) {
+  const a = c.aula!;
+  a.i = i;
+  a.cleared = false;
+  a.state = createLesson(a.plan[i], a.player, `aula-${c.userId}-${i}-${Date.now()}`);
+  a.readyAt = Date.now() + 300;
+}
+
+function startAula(room: Room, ws: WebSocket, c: Conn): string | null {
+  c.char = repo.getCharacter(c.userId) ?? c.char;
+  const roster = repo.rosterOf(c.userId);
+  if (!roster) return "Não achei a sua ficha.";
+  const player: LessonPlayer = { id: c.userId, keeper: c.char.position === "goleiro", roster: { ...roster, name: c.name } };
+  c.aula = { player, plan: lessonsFor(player), i: 0, state: null as unknown as MatchState, seq: 0, readyAt: 0, cleared: false, result: null };
+  releaseSlot(room, c.userId);
+  openLesson(c, 0);
+  sendAula(ws, c, null);
+  return null;
+}
+
+/** Última lição concluída: marca a aula e paga a recompensa (o banco garante uma vez por conta). */
+function finishAula(c: Conn): AulaResult {
+  const from = (repo.getCharacter(c.userId) ?? c.char).level;
+  repo.tutorial.mark(c.userId, "aula");
+  const r = repo.tutorial.claim(c.userId);
+  c.char = repo.getCharacter(c.userId) ?? c.char;
+  return { paid: r.ok ? r.reward : null, from, level: c.char.level };
+}
+
+function aulaTurn(ws: WebSocket, c: Conn, input: TurnInput) {
+  const a = c.aula!;
+  if (a.cleared || Date.now() < a.readyAt - 150) return;
+  const t = playLesson(a.plan[a.i], a.state, input);
+  if (!t) return send(ws, { type: "aula_hint" });
+  a.state = t.state;
+  a.cleared = true;
+  a.readyAt = Date.now() + eventsMs(t.events);
+  if (a.i === a.plan.length - 1) a.result = finishAula(c);
+  sendAula(ws, c, t.events);
+}
+
+/** Primeira vez na Activity: a aula abre sozinha (dá para pular). */
+const firstTime = (c: Conn) => !repo.tutorial.view(c.userId).checks.aula && !repo.tutorial.played(c.userId);
+
 // ---------- HTTP + Vite ----------
 
 const httpServer = createServer();
 
-const vite = await createVite({
-  root,
-  configFile: false,
-  appType: "spa",
-  envDir: false,
-  define: { __DISCORD_CLIENT_ID__: JSON.stringify(CLIENT_ID) },
-  server: { middlewareMode: true, hmr: false, allowedHosts: true },
-});
+/** Na hospedagem o cliente já vem montado (scripts/montar.mjs); no PC, o Vite monta na hora. */
+async function clientServer(): Promise<(req: IncomingMessage, res: ServerResponse) => void> {
+  if (process.env.NODE_ENV === "production") return staticServer(fileURLToPath(new URL("../client-dist", import.meta.url)));
+  const { createServer: createVite } = await import("vite");
+  const vite = await createVite({
+    root,
+    configFile: false,
+    appType: "spa",
+    envDir: false,
+    define: { __DISCORD_CLIENT_ID__: JSON.stringify(CLIENT_ID) },
+    server: { middlewareMode: true, hmr: false, allowedHosts: true },
+  });
+  return (req, res) => vite.middlewares(req, res);
+}
+const serveClient = await clientServer();
 
 const publicUrl = { url: "" };
 
@@ -876,12 +966,12 @@ httpServer.on("request", async (req, res) => {
   }
   // arte, ícones e fontes ficam no aparelho de quem abre pelo endereço público (celular não baixa tudo de novo);
   // em localhost continua sem cache, para ver a arte nova na hora
-  if (req.headers["cf-connecting-ip"] && /^\/(arte|icons|fonts)\//.test(req.url ?? "")) {
+  if (process.env.NODE_ENV !== "production" && req.headers["cf-connecting-ip"] && /^\/(arte|icons|fonts)\//.test(req.url ?? "")) {
     const writeHead = res.writeHead.bind(res) as (status: number, headers?: Record<string, unknown>) => typeof res;
     res.writeHead = ((status: number, headers?: Record<string, unknown>) =>
       writeHead(status, status === 200 || status === 304 ? { ...headers, "Cache-Control": "public, max-age=3600, stale-while-revalidate=604800" } : headers)) as typeof res.writeHead;
   }
-  vite.middlewares(req, res);
+  serveClient(req, res);
 });
 
 // ---------- WebSocket /ws ----------
@@ -970,6 +1060,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           if (room.match && getPlayer(room.match, room.match.actor).human === conn.userId) schedule(room);
           broadcast(room, null, null);
         }
+        // ficha nova cai direto na aula; nos testes (dev), só com ?aula=1
+        if (room.phase === "lobby" && (dev ? msg.aula : firstTime(conn))) startAula(room, ws, conn);
         lobbyAll(room);
       } catch (e) {
         console.error(e);
@@ -995,6 +1087,9 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       }
       lobbyAll(next);
     };
+
+    // na aula só valem as mensagens dela
+    if (c.aula && msg.type !== "turn" && !String(msg.type).startsWith("aula_")) return;
 
     switch (msg.type) {
       case "ev_join": {
@@ -1028,6 +1123,10 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
       case "turn": {
+        if (c.aula) {
+          if (msg.input && typeof msg.input === "object" && msg.input.action) aulaTurn(ws, c, msg.input as TurnInput);
+          return;
+        }
         const s = r.match;
         if (!s || c.drill || inInterval(r)) return;
         const actor = getPlayer(s, s.actor);
@@ -1075,7 +1174,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         return;
       }
       case "drill_start": {
-        if (c.drill || r.event) return;
+        if (busy(c) || r.event) return;
         const st = startDrill(c, msg);
         if (typeof st === "string") return err(st);
         c.drill = st;
@@ -1091,6 +1190,30 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         const roll: RollView = { ...res.roll, who: c.name };
         const result = st.finished ? finishDrill(c, st) : null;
         send(ws, { type: "drill", view: drillView(st), roll, result });
+        return;
+      }
+      case "aula_start": {
+        if (c.aula || c.drill || r.event) return;
+        if (r.match && !r.match.finished && r.match.players.some((p) => p.human === c.userId)) return err("Termine a partida atual primeiro.");
+        const problem = startAula(r, ws, c);
+        if (problem) return err(problem);
+        return;
+      }
+      case "aula_next": {
+        const a = c.aula;
+        if (!a?.cleared || a.i >= a.plan.length - 1) return;
+        openLesson(c, a.i + 1);
+        sendAula(ws, c, null);
+        return;
+      }
+      case "aula_exit": {
+        if (!c.aula) return;
+        c.aula = null;
+        if (r.phase === "match") {
+          assignSlot(r, c);
+          broadcast(r, null, null);
+        }
+        sendLobby(r, ws, c);
         return;
       }
       case "drill_exit": {
@@ -1126,5 +1249,6 @@ function leaveRoom(room: Room, ws: WebSocket, conn: Conn) {
 }
 
 httpServer.listen(PORT, () => {
-  console.log(`Activity rodando em http://localhost:${PORT} · banco: ${DB_FILE}${UNLOCK_ALL ? " · tudo liberado" : ""}`);
+  startReconcile(repo);
+  console.log(`Activity rodando em http://localhost:${PORT} · banco: ${nomeDoBanco(DB_FILE)}${UNLOCK_ALL ? " · tudo liberado" : ""}`);
 });

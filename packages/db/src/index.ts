@@ -1,14 +1,11 @@
 // Banco de dados (docs/PLANO.md seção 13, fase 6): ficha do jogador, histórico de partidas, grind e progressão.
-// Usa o SQLite embutido do Node (node:sqlite), sem dependência nativa. A interface `Repo` é o que o resto
-// do projeto usa — trocar por Postgres no lançamento é reimplementar estas funções.
+// Na hospedagem é Postgres; no PC, o SQLite embutido do Node (banco.ts). O SQL é escrito uma vez, em SQLite, e
+// postgres/dialeto.ts traduz. A interface `Repo` é o que o resto do projeto usa.
 //
 // Progressão (XP de personagem, RP, missões, treinamento especializado, maestria e builds) fica em
 // `repo.progress` (src/progress/). Toda recompensa de XP passa por lá e fica no xp_ledger.
 
 import { randomBytes } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   getLineage,
   rollLineage,
@@ -86,7 +83,8 @@ import {
   type CharacterProfile,
   type CharacterRow,
 } from './character';
-import { createFichaStore, type FichaStore } from './ficha';
+import { abrirBanco } from './banco';
+import { createFichaStore, FICHA_MIGRATIONS, type FichaStore } from './ficha';
 import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './progress/index';
 import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
@@ -94,12 +92,16 @@ import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
 import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
 import { createPremiumStore, PREMIUM_COLUMNS, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
 import { createPassStore, PASS_MIGRATIONS, passItemSlot, type PassStore } from './pass';
+import { createSalesStore, SALES_MIGRATIONS, type SalesStore } from './sales';
 import { createWeeklyStore, WEEKLY_MIGRATIONS, type WeeklyStore } from './weekly';
 
+export { abrirBanco, nomeDoBanco } from './banco';
+export { lerMedidaDoBanco } from './postgres';
 export * from './ficha';
 export * from './tutorial';
 export * from './premium';
 export * from './pass';
+export * from './sales';
 export * from './weekly';
 export * from './character';
 export * from './time';
@@ -204,6 +206,7 @@ const MIGRATIONS = [
   ...PREMIUM_MIGRATIONS,
   ...PASS_MIGRATIONS,
   ...WEEKLY_MIGRATIONS,
+  ...SALES_MIGRATIONS,
 ];
 
 /** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
@@ -314,6 +317,8 @@ export interface Repo {
   tutorial: TutorialStore;
   /** Loja de Ego Shards: visuais (coleção, equipados, preço-base e publicação), pacotes e pedidos de compra de saldo. Por conta. */
   premium: PremiumStore;
+  /** Vendas de Shards: avisos aos sócios e ao comprador, fechamento da semana, pedidos em aberto. */
+  sales: SalesStore;
   /** Passe de Batalha: temporadas, XP do passe, premium e resgates (mesmo estado no site e no /passe). */
   pass: PassStore;
   /** Loja semanal personalizada por conta: rotação, ofertas, compra e reset do dev. */
@@ -353,17 +358,16 @@ export function paymentsConfigured(): boolean {
 }
 
 export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
-  if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-  const db = new DatabaseSync(file);
+  const db = abrirBanco(file);
   const now = opts.now ?? Date.now;
-  db.exec('PRAGMA journal_mode = WAL');
-  // a Activity e o bot abrem o mesmo arquivo
-  db.exec('PRAGMA busy_timeout = 5000');
-  for (const sql of MIGRATIONS) db.exec(sql);
+  // numa transação só: o bot e a Activity sobem juntos, e um espera o outro criar as tabelas
+  db.exec('BEGIN IMMEDIATE');
+  for (const sql of [...MIGRATIONS, ...FICHA_MIGRATIONS]) db.exec(sql);
   for (const [table, column, ddl] of COLUMNS) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
     if (!cols.some((c) => c.name === column)) db.exec(ddl);
   }
+  db.exec('COMMIT');
 
   /** Retrato da ficha aprovada na Activity (o número da ficha troca o cache quando a foto muda). */
   const portraitOf = (discordId: string): string | null => {
@@ -1127,6 +1131,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     events: null as unknown as EventStore,
     tutorial: null as unknown as TutorialStore,
     premium: null as unknown as PremiumStore,
+    sales: null as unknown as SalesStore,
     pass: null as unknown as PassStore,
     weekly: null as unknown as WeeklyStore,
 
@@ -1214,6 +1219,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     tutorialShards: () => repo.tutorial.reward().shards,
     paymentsReady: opts.paymentsReady ?? (() => false),
   });
+  repo.sales = createSalesStore(db, now);
 
   const ledgerShards = (id: string, delta: number, balance: number, reason: string) => void ledgerStmt.run(id, 'shards', delta, balance, reason, Date.now());
 

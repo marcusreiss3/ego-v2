@@ -102,7 +102,9 @@ for (const a of ["fontes", "faq", "ver"]) await clica(`lp|${uid}|${a}`, loja.onC
 // tutorial
 const tut = setupTutorial(repo, (u) => ({ id: u.id, name: "Teste", avatar: null }));
 await clica("/tutorial", tut.onCommand, { cmd: true });
-for (const a of ["ir|1", "perfil", "missoes", "arvore", "conferir", "ir|4", "resgatar"]) await clica(`tut|${uid}|${a}`, tut.onComponent);
+for (const a of ["abrir", "jogar", "ir|1", "perfil", "missoes", "arvore", "conferir", "ir|4", "resgatar"]) await clica(`tut|${uid}|${a}`, tut.onComponent);
+
+await clica(`tut|${uid}|jogar (falha ao abrir)`, (i) => tut.onComponent(Object.assign(i, { customId: `tut|${uid}|jogar`, launchActivity: async () => { throw new Error("sem Activity aqui"); } })));
 
 // painéis: privado (atualiza no lugar) e a partir de mensagem pública (abre um privado)
 const c = repo.getCharacter(uid)!;

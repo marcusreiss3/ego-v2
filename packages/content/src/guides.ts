@@ -15,7 +15,7 @@ import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './
 import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
 import { techPointsAt } from './tree';
 import { OFFICIAL_MATCH_COINS } from './events';
-import { TUTORIAL_REWARD_DEFAULT } from './tutorial';
+import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
 import { COSMETICS, COSMETIC_KINDS, DEFAULT_SHARD_PACKS } from './premium';
 import { PASS_DEFAULT_PRICE, PASS_LEVELS, PASS_XP_DEFAULT, PASS_XP_LABEL } from './battlepass';
 import { ATTR_LABEL, type Rarity } from './types';
@@ -87,7 +87,7 @@ export interface CommandRef {
 
 export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/ficha', what: 'Cria sua ficha num chat privado, passo a passo, e envia para a análise. Com ficha aprovada, mostra o perfil.', reqs: 'Só no canal de fichas.', guide: 'criar-ficha' },
-  { name: '/tutorial', what: 'Tutorial interativo com exercícios e a recompensa inicial.', reqs: 'Ficha aprovada.', guide: 'tutorial' },
+  { name: '/tutorial', what: 'Tutorial guiado na Activity, com a recompensa inicial.', reqs: 'Ficha aprovada.', guide: 'tutorial' },
   { name: '/guias', what: 'Link para um artigo desta central.', reqs: 'Nenhum.', guide: 'primeiros-passos' },
   { name: '/perfil [usuario]', what: 'Cartão do jogador: nível, XP, atributos, linhagens, traço, Flow, equipamento e partidas.', reqs: 'Ficha aprovada (a sua ou a de quem você escolher).', guide: 'atributos' },
   { name: '/atributos', what: 'Distribui pontos de atributo, liga o automático ou redistribui.', reqs: 'Ficha aprovada.', guide: 'atributos' },
@@ -144,8 +144,8 @@ export const GUIDES: Guide[] = [
       { t: 'steps', items: [
         'No **canal de fichas**, use `/ficha`. O bot abre um chat privado e guia você por nome, idade, sexo, linhagem, traço e aparência.',
         'Envie a ficha para a análise. A staff aprova ou recusa com o motivo; o resultado chega por mensagem direta.',
-        'Com a ficha aprovada, use `/tutorial`. São 5 etapas curtas, com exercícios conferidos pelo próprio sistema.',
-        'Abra a Activity com `/jogar` e faça um treino focado ou uma partida contra bots.',
+        'Com a ficha aprovada, o convite do tutorial chega na sua DM. Toque em **Começar tutorial** (ou use `/jogar` no servidor) e siga as lições no campo.',
+        'Terminou as lições? Jogue uma partida contra bots no **Fácil**.',
         'Use `/site` para abrir o portal: árvore de habilidades, montagem, traços e mochila.',
       ] },
       { t: 'tip', text: `O tutorial dá uma recompensa inicial uma única vez por conta (hoje: ${tut.xp} XP e ${tut.coins} moedas — o suficiente para o primeiro \`/giro\`).` },
@@ -186,7 +186,7 @@ export const GUIDES: Guide[] = [
       { t: 'tip', text: 'Giros usados (de linhagem e de traço) não voltam, nem cancelando a ficha.' },
       { t: 'h', text: 'Análise' },
       { t: 'list', items: [
-        '**Aprovada:** sua ficha de jogo é criada, você recebe uma DM e a ficha final aparece no canal de fichas aprovadas. Próximo passo: `/tutorial`.',
+        '**Aprovada:** sua ficha de jogo é criada, você recebe uma DM e a ficha final aparece no canal de fichas aprovadas. A DM já traz o botão do tutorial.',
         '**Recusada:** a DM traz o motivo. Seus dados ficam guardados; use `/ficha` para ajustar e reenviar.',
         'Enquanto está em análise, a aparência fica reservada para você.',
       ] },
@@ -197,22 +197,21 @@ export const GUIDES: Guide[] = [
     slug: 'tutorial',
     cat: 'inicio',
     title: 'Tutorial (/tutorial)',
-    summary: 'Cinco etapas curtas com exercícios conferidos pelo sistema e uma recompensa inicial.',
+    summary: 'Aprenda a jogar em lições guiadas no campo e receba a recompensa inicial.',
     status: 'ativo',
-    where: 'Discord → `/tutorial` (painel só seu)',
+    where: 'DM da ficha aprovada · Activity (`/jogar`) · Discord → `/tutorial`',
     reqs: ['Ficha aprovada.'],
-    tags: ['/tutorial', 'recompensa', 'inicial', 'resgate'],
+    tags: ['/tutorial', 'aula', 'lições', 'como jogar', 'recompensa', 'inicial', 'resgate'],
     body: [
-      { t: 'table', head: ['Etapa', 'Exercício'], rows: [
-        ['1. Conheça sua ficha', 'Abrir o seu perfil.'],
-        ['2. Aprenda a evoluir', 'Abrir as suas missões.'],
-        ['3. Entre em campo', 'Terminar um treino focado ou uma partida contra bots na Activity.'],
-        ['4. Explore sua build', 'Ver as técnicas que você pode desbloquear (no painel ou na aba Árvore do portal).'],
-        ['5. Conclua o tutorial', 'Resgatar a recompensa.'],
+      { t: 'p', text: 'Na primeira vez que você abre a Activity, o tutorial começa sozinho. O treinador explica cada lição e destaca onde tocar. Não há limite de tempo nem como perder.' },
+      { t: 'table', head: ['Posição', 'Lições'], rows: [
+        ['Linha', LESSON_PLAN.linha.map((id) => LESSONS[id].title).join(' · ')],
+        ['Goleiro', LESSON_PLAN.goleiro.map((id) => LESSONS[id].title).join(' · ')],
       ] },
-      { t: 'p', text: 'Nada depende de partida pública ou de outro jogador. Você pode sair e voltar: o tutorial abre na etapa onde parou, e dá para navegar entre as etapas livremente.' },
-      { t: 'p', text: `A recompensa (hoje: **${tut.xp} XP** e **${tut.coins} moedas**) só libera com os 4 exercícios feitos e é paga **uma vez por conta** — refazer a ficha ou clicar de novo não paga outra vez.` },
-      { t: 'tip', text: 'Se você já tinha jogado na Activity antes de abrir o tutorial, a etapa 3 já aparece concluída.' },
+      { t: 'p', text: 'Nas lições, a jogada certa sempre dá certo. Nas partidas vale a chance mostrada na tela.' },
+      { t: 'p', text: `A recompensa (hoje: **${tut.xp} XP** e **${tut.coins} moedas**) cai sozinha ao terminar a última lição. Uma ficha nova chega ao nível ${TUTORIAL_TARGET_LEVEL}. É paga **uma vez por conta**: refazer a ficha ou o tutorial não paga de novo.` },
+      { t: 'tip', text: 'Saiu no meio? As lições recomeçam do início, e elas são curtas. Para abrir ou rever o tutorial, use o botão no saguão da Activity.' },
+      { t: 'p', text: 'O painel do `/tutorial` tem mais três etapas opcionais: conhecer a ficha, ver as missões e explorar a árvore de habilidades.' },
     ],
     related: ['primeiros-passos', 'recompensas'],
   },
@@ -514,7 +513,7 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Recompensa', 'Como recebe'], rows: [
         ['Missões', 'Automático ao concluir (aviso por DM).'],
         ['Check-in diário', 'Botão no `/missoes`.'],
-        ['Tutorial', 'Botão na última etapa do `/tutorial`, uma vez por conta.'],
+        ['Tutorial', 'Cai sozinha ao terminar as lições da Activity, uma vez por conta.'],
         ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
         ['XP de RP', 'Automático a cada bloco válido.'],
         ['Eventos', 'Automático no fim do evento (colocação e prêmios individuais).'],
@@ -810,7 +809,7 @@ export const GUIDES: Guide[] = [
         'O saldo pertence à **conta do Discord**: aparece no portal e no **/loja-premium** e continua com você se a ficha for resetada ou recriada.',
         'Não expira, não pode ser transferido entre jogadores e não vira moeda comum.',
         `Compram **espaço de traço** (${TRAIT_SLOT_COST}), **giro de Flow** (${FLOW_ROLL_COST}, 10× por ${n(FLOW_ROLL10_COST)}), o **Passe Premium** e os **visuais da loja semanal**. As chances dos giros aparecem antes de girar.`,
-        'Nada comprado com Shards muda atributos, tetos ou rolagens.',
+        'Os visuais são só aparência. Traço e Flow dão bônus nas partidas.',
         'Toda entrada e saída fica registrada em Portal → Shards → Movimentações.',
       ] },
       { t: 'h', text: 'Como conseguir' },

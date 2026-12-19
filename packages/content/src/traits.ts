@@ -34,8 +34,8 @@ export interface TraitDef {
 
 /** Chance de cada raridade no sorteio do traço (pesos relativos; a soma é normalizada). */
 export const TRAIT_ODDS: Record<Rarity, number> = { comum: 47, rara: 30, epica: 15, lendaria: 4, mitica: 0.5 };
-/** Preço de um espaço de traço extra, em Ego Shards (site). */
-export const TRAIT_SLOT_COST = 350;
+/** Preço de um espaço de traço extra, em Ego Shards (site): o pacote de 250 paga um. */
+export const TRAIT_SLOT_COST = 250;
 /** Espaços de traço: 1 de graça na criação + até 2 comprados. */
 export const MAX_TRAIT_SLOTS = 3;
 /** Quantos Traços Míticos aparecem para escolher. */

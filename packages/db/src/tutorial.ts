@@ -27,7 +27,7 @@ export interface TutorialView {
   /** Quantos exercícios feitos e o total. */
   done: number;
   total: number;
-  /** Todos os exercícios feitos (pode resgatar, se ainda não resgatou). */
+  /** Aula da Activity feita (é ela que libera a recompensa; as outras etapas são opcionais). */
   ready: boolean;
   claimedAt: number | null;
   /** O que foi pago no resgate (ou null). */
@@ -40,6 +40,8 @@ export type TutorialClaim = { ok: true; reward: TutorialReward; view: TutorialVi
 
 export interface TutorialStore {
   view(discordId: string): TutorialView;
+  /** Já jogou na Activity alguma vez (partida ou treino focado)? A sessão de treino narrada não conta. */
+  played(discordId: string): boolean;
   /** Marca um exercício como feito (idempotente). Só conta para quem tem ficha aprovada. */
   mark(discordId: string, check: TutorialCheck): boolean;
   setStep(discordId: string, step: number): TutorialView;
@@ -96,24 +98,21 @@ export function createTutorialStore(d: Deps): TutorialStore {
       return d.tx(() => {
         const r = row(uid);
         const checks = checksOf(r);
-        // a etapa "Entre em campo" confere o banco da Activity sozinha
-        if (!checks.campo && d.getChar(uid) && (playedEvent.get(uid) || playedMatch.get(uid))) {
-          checks.campo = d.now();
-          updChecks.run(JSON.stringify(checks), d.now(), uid);
-        }
         const done = TUTORIAL_CHECKS.filter((c) => checks[c]).length;
         return {
           step: Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, r.step)),
           checks,
           done,
           total: TUTORIAL_CHECKS.length,
-          ready: done === TUTORIAL_CHECKS.length,
+          ready: !!checks.aula,
           claimedAt: r.claimed_at,
           paid: r.reward ? (JSON.parse(r.reward) as TutorialReward) : null,
           reward: store.reward(),
         };
       });
     },
+
+    played: (uid) => !!(playedEvent.get(uid) || playedMatch.get(uid)),
 
     mark(uid, check) {
       if (!TUTORIAL_CHECKS.includes(check)) return false;
@@ -141,7 +140,7 @@ export function createTutorialStore(d: Deps): TutorialStore {
         if (!d.getChar(uid)) return { ok: false, error: 'Você precisa de uma ficha aprovada.' };
         const v = store.view(uid);
         if (v.claimedAt) return { ok: false, error: 'Você já resgatou a recompensa do tutorial.' };
-        if (!v.ready) return { ok: false, error: `Faltam exercícios: ${v.done}/${v.total} feitos.` };
+        if (!v.ready) return { ok: false, error: 'Termine o tutorial guiado na Activity (/jogar) para receber a recompensa.' };
         const reward = store.reward();
         const t = d.now();
         // só uma chamada passa daqui (clique duplo, bot e site): quem não mudou a linha não paga

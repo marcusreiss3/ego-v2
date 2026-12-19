@@ -272,7 +272,7 @@
         #plan { bottom: max(8px, env(safe-area-inset-bottom)); left: 8px; right: 8px; transform: none; width: auto; }
         #plan button { min-width: 0; flex: 1 1 28%; padding: 8px 6px; }
         #zones .goal { grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(2, 50px); }
-        .menu { bottom: 250px; }
+        .menu { bottom: 250px; left: 8px; right: 8px; transform: none; max-width: none; }
         #banner { font-size: 17px; white-space: normal; text-align: center; max-width: calc(100% - 32px); }
         #banner.goal { font-size: 32px; }
         #dice { min-width: 0; width: calc(100% - 32px); }
@@ -282,6 +282,59 @@
         .card { width: 88px; height: 124px; }
         .btn-ico { width: 20px; height: 20px; }
       }
+      /* tutorial jogável */
+      #coach { position: fixed; top: 104px; left: 50%; transform: translateX(-50%); width: min(440px, calc(100% - 16px)); display: none; gap: 8px; padding: 12px 16px; z-index: 6; border-color: var(--you); background: rgba(12, 15, 26, .94); }
+      #coach.show { display: grid; }
+      #coach.cleared { border-color: var(--ok); }
+      #coach h3 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+      #coach h3.ok { color: var(--ok); }
+      #coach p { margin: 0; font-size: 14px; line-height: 1.4; }
+      #coach p.muted { color: var(--muted); }
+      .coach-top { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+      .coach-dots { display: flex; gap: 5px; flex: 1; }
+      .coach-dots i { width: 18px; height: 5px; border-radius: 3px; background: var(--line); }
+      .coach-dots i.now { background: var(--you); }
+      .coach-dots i.ok { background: var(--ok); }
+      .coach-skip { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 12px; text-decoration: underline; padding: 4px; }
+      .coach-step { font-size: 14px; padding: 8px 10px; border-radius: 8px; background: rgba(245, 197, 66, .14); }
+      .coach-step b { color: var(--you); }
+      #coach p.coach-wrong { color: var(--bad); font-size: 13px; }
+      .coach-prize { display: flex; gap: 16px; flex-wrap: wrap; font-weight: 800; font-size: 17px; }
+      .coach-prize span { display: inline-flex; align-items: center; gap: 5px; }
+      .coach-level { color: var(--muted); }
+      .coach-level b { color: var(--you); font-size: 17px; }
+      .coach-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+      .coach-btns button { flex: 1 1 auto; font-weight: 700; color: #062b14; background: var(--ok); border: 0; border-radius: 9px; padding: 11px 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+      .coach-btns button.ghost { background: #1c2133; color: var(--text); border: 1px solid var(--line); }
+      body.in-aula #score, body.in-aula #clock, body.in-aula #timer, body.in-aula #feed, body.in-aula #help, body.in-aula #hint { display: none !important; }
+      body.in-aula #coach { top: 64px; }
+      .pulse { animation: pulse 1s ease-in-out infinite; }
+      @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(245, 197, 66, .9); } 50% { box-shadow: 0 0 0 7px rgba(245, 197, 66, .25); } }
+      #plan button.pulse, .menu button.pulse { border-color: var(--you); }
+      /* no celular a caixa de fôlego cobriria o jogador: só aparece entre as lições */
+      @media (max-width: 640px) { body.in-aula:not(:has(#coach.cleared)) #me { display: none !important; } }
+      /* celular deitado: treinador na coluna da esquerda e jogada compacta embaixo, para sobrar campo */
+      @media (max-height: 500px) {
+        body.in-aula #coach { top: 8px; left: 8px; transform: none; width: 250px; max-height: calc(100% - 16px); overflow-y: auto; gap: 6px; padding: 8px 12px; }
+        body.in-aula #coach h3 { font-size: 15px; }
+        body.in-aula #coach p, body.in-aula .coach-step { font-size: 12.5px; }
+        body.in-aula #me { display: none !important; }
+        body.in-aula #plan { left: 266px; right: 8px; bottom: 8px; transform: none; width: auto; display: none; gap: 4px; padding: 6px; }
+        body.in-aula #plan.show { display: flex; flex-wrap: wrap; justify-content: center; }
+        body.in-aula #plan .steps { display: none; }
+        body.in-aula #plan .extras { border: 0; padding: 0; }
+        body.in-aula #plan button, body.in-aula .menu button { min-width: 0; flex: 0 1 auto; padding: 5px 9px; font-size: 12px; }
+        body.in-aula #plan .btn-ico, body.in-aula .menu .btn-ico { display: none; }
+        body.in-aula .menu { left: 266px; right: 8px; bottom: 8px; transform: none; max-width: none; }
+        body.in-aula #zones { left: calc(50% + 129px); top: 34%; }
+        body.in-aula #zones .goal { grid-template-columns: repeat(3, 70px); grid-template-rows: repeat(2, 44px); }
+      }
+      @media (prefers-reduced-motion: reduce) { .pulse { animation: none; box-shadow: 0 0 0 3px var(--you); } }
+      .tut-card { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--you); background: rgba(245, 197, 66, .1); }
+      .tut-card > div { flex: 1 1 220px; display: grid; gap: 3px; }
+      .tut-card b { font-size: 16px; }
+      .tut-card small { color: var(--muted); font-size: 12.5px; }
+      .tut-prize { font-weight: 700; font-size: 13px; }
       /* eventos: aba do saguão, vestiário, relógio e AFK */
       .sec.ev { border-top: 2px solid var(--team, var(--you)); }
       .crest { display: inline-grid; place-items: center; min-width: 34px; height: 22px; padding: 0 6px; border-radius: 6px; font-size: 11px; font-weight: 800; letter-spacing: .5px; color: #0b0f1c; background: var(--team, #3b6cff); box-shadow: 0 0 0 1px #0006 inset; }
@@ -379,6 +432,7 @@
         <div class="modes"><button id="endAgain"><img class="ico sm" src="/icons/apito.webp" alt="" onerror="this.remove()">Jogar de novo</button><button id="endLobby" class="ghost">Saguão</button></div>
       </div>
     </div>
+    <div id="coach" class="panel"></div>
     <div id="lobby" class="overlay"></div>
     <div id="drill" class="overlay"></div>
     <div id="status" class="hud">Conectando…</div>

@@ -639,14 +639,14 @@ export async function etapasArt(o: { rotulo: string; titulo: string; icone: stri
   return t.render();
 }
 
-const TUT_ICONE = ["check-in", "xp", "bola", "material-ascensao", "bau"];
-const TUT_CURTO = ["Ficha", "Evoluir", "Campo", "Build", "Concluir"];
+const TUT_ICONE = ["bola", "check-in", "xp", "material-ascensao", "bau"];
+const TUT_CURTO = ["Jogar", "Ficha", "Evoluir", "Build", "Concluir"];
 export const tutorialArt = (v: TutorialView) =>
   etapasArt({
     rotulo: `Tutorial · etapa ${v.step + 1} de ${TUTORIAL_STEPS.length}`,
     titulo: TUTORIAL_STEPS[v.step].title,
     icone: TUT_ICONE[v.step] ?? "guia",
-    cenario: v.step === 2 ? "bg-estadio" : "bg-corredor",
+    cenario: v.step === 0 ? "bg-estadio" : "bg-corredor",
     cor: v.claimedAt ? COR.ok : COR.marca,
     lado: `${v.done}/${v.total}`,
     etapas: TUTORIAL_STEPS.map((s, i) => ({ nome: TUT_CURTO[i] ?? s.title, icone: TUT_ICONE[i] ?? "guia", feita: s.check ? !!v.checks[s.check] : !!v.claimedAt, atual: i === v.step })),

@@ -212,7 +212,7 @@ const containers: Record<string, { toJSON(): unknown }> = {};
     await cena(`tut:${k + 1}`, tutorialScene(repo, repo.getCharacter(tu)!, { showTree: true }));
     containers[`tut:${k + 1}`] = tutorialPanel(repo, repo.getCharacter(tu)!, { showTree: true });
   }
-  for (const ck of ["perfil", "missoes", "campo", "arvore"] as const) repo.tutorial.mark(tu, ck);
+  for (const ck of ["aula", "perfil", "missoes", "arvore"] as const) repo.tutorial.mark(tu, ck);
   containers["tut:5-pronto"] = tutorialPanel(repo, repo.getCharacter(tu)!);
   repo.tutorial.claim(tu);
   containers["tut:5-resgatado"] = tutorialPanel(repo, repo.getCharacter(tu)!, { msg: "Recompensa resgatada" });

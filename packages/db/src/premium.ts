@@ -84,6 +84,7 @@ export const PREMIUM_MIGRATIONS = [
 export const PREMIUM_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['payment_order', 'currency', `ALTER TABLE payment_order ADD COLUMN currency TEXT NOT NULL DEFAULT 'BRL'`],
   ['payment_order', 'checkout_url', 'ALTER TABLE payment_order ADD COLUMN checkout_url TEXT'],
+  ['payment_order', 'net_cents', 'ALTER TABLE payment_order ADD COLUMN net_cents INTEGER'],
 ];
 
 export interface CatalogEntry {
@@ -140,6 +141,8 @@ export interface PaymentUpdate {
   status: Exclude<OrderStatus, 'divergente'>;
   /** Valor confirmado pelo provedor, em centavos (confere com o pedido). */
   amountCents?: number;
+  /** O que sobra depois da taxa do provedor, em centavos. */
+  netCents?: number;
   /** Moeda confirmada pelo provedor (confere com o pedido). */
   currency?: string;
   /** Id do pagamento no provedor. */
@@ -210,7 +213,7 @@ const SOURCE_IDS = new Set<string>(SHARD_SOURCES.map((s) => s.id));
 const METHODS: PaymentMethod[] = ['pix', 'cartao'];
 /** Pedido fechado: não muda mais (pago ou em análise). Recusado/cancelado/expirado ainda aceitam uma aprovação
  * posterior do provedor (nova tentativa no mesmo checkout): o dinheiro entrou, então credita uma vez. */
-const FINAL: OrderStatus[] = ['aprovado', 'divergente'];
+const FINAL: OrderStatus[] = ['aprovado', 'divergente', 'estornado'];
 const CLOSED: OrderStatus[] = ['recusado', 'cancelado', 'expirado'];
 
 const int = (v: unknown, min: number, max: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, Math.trunc(v))) : null);
@@ -277,6 +280,7 @@ type OrderRow = {
   created_at: number;
   updated_at: number;
   credited_at: number | null;
+  provider_ref: string | null;
 };
 
 const toOrder = (r: OrderRow): PaymentOrder => ({
@@ -496,6 +500,15 @@ export function createPremiumStore(d: Deps): PremiumStore {
         const t = d.now();
         // o mesmo aviso de novo: não faz nada
         if (!insEvent.run(u.provider, u.eventId, u.orderId, u.status, JSON.stringify(u), t).changes) return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
+        if (u.status === 'estornado') {
+          // o dinheiro voltou para quem pagou: só vale para o pagamento que creditou, e tira os Shards que ainda houver
+          if (row.status !== 'aprovado' || !u.providerRef || row.provider_ref !== u.providerRef) return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
+          db.prepare("UPDATE payment_order SET status = 'estornado', updated_at = ? WHERE id = ?").run(t, row.id);
+          const bal = d.balance(row.discord_id);
+          const back = Math.min(Math.max(0, bal), packTotal({ base: row.shards_base, bonus: row.shards_bonus }) + row.first_bonus);
+          if (back) d.ledger(row.discord_id, -back, bal - back, `estorno do pacote ${row.pack_name} (pedido ${row.id})`);
+          return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: -back, duplicate: false };
+        }
         // pedido já fechado (pago, recusado...): registra o aviso e não muda nada
         if (FINAL.includes(row.status as OrderStatus)) return { ok: true as const, order: toOrder(row), credited: 0, duplicate: true };
         // recusado/cancelado/expirado: só uma aprovação reabre (nova tentativa paga no mesmo checkout)
@@ -517,8 +530,8 @@ export function createPremiumStore(d: Deps): PremiumStore {
         const first = c.firstPurchase.enabled && !creditedStmt.get(row.discord_id) ? Math.floor((row.shards_base * c.firstPurchase.percent) / 100) : 0;
         // só um aviso passa daqui por pedido
         const done = db
-          .prepare("UPDATE payment_order SET status = 'aprovado', first_bonus = ?, provider_ref = COALESCE(?, provider_ref), credited_at = ?, updated_at = ? WHERE id = ? AND credited_at IS NULL")
-          .run(first, u.providerRef ?? null, t, t, row.id);
+          .prepare("UPDATE payment_order SET status = 'aprovado', first_bonus = ?, provider_ref = COALESCE(?, provider_ref), net_cents = ?, credited_at = ?, updated_at = ? WHERE id = ? AND credited_at IS NULL")
+          .run(first, u.providerRef ?? null, u.netCents ?? null, t, t, row.id);
         if (!done.changes) return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: 0, duplicate: true };
         const total = packTotal({ base: row.shards_base, bonus: row.shards_bonus }) + first;
         const bal = d.balance(row.discord_id);

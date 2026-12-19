@@ -13,3 +13,4 @@ export * from './bots';
 export * from './ai';
 export * from './drills';
 export * from './roster';
+export * from './lessons';

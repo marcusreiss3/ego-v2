@@ -44,6 +44,7 @@ import { animacaoScene, finalScene, temGiroAnimado, tocarAnimacao } from "./giro
 import { lineageBlock, spinningScene } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, comArte, e, emoOu, emojiUrl, gallery, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 import { isStaff } from "./staff";
+import { tutorialInvite } from "./tutorial";
 import { traitBlock, traitLine, traitOddsLine } from "./traits-ui";
 
 // ---------- configuração ----------
@@ -785,10 +786,20 @@ export function setupFicha(repo: Repo, client: Client) {
       // versão final no chat de fichas confirmadas
       const done = await client.channels.fetch(FICHA_CFG.done).catch(() => null);
       if (done?.isSendable()) await done.send(msgOf(await reviewCard(now, F.image(f.id), 0, "final"))).catch((err) => console.error("ficha confirmada:", err));
-      await dm(
+      const char = repo.getCharacter(f.discordId);
+      const invite = char ? tutorialInvite(repo, char) : [];
+      const sent = await dm(
         f.discordId,
-        await band(OK, { icone: "concluido", rotulo: "Bem-vindo ao EGO", titulo: "Ficha aprovada", resumo: `${f.data.name} já pode entrar em campo.`, cor: COR.ok, pose: "pose-camisa", cenario: "bg-estadio" }, [text(`Sua ficha **${f.data.name}** foi aprovada por <@${i.user.id}>.\nAgora use **/tutorial** para aprender a jogar e resgatar suas recompensas iniciais.\n-# **/perfil** mostra sua ficha · **/jogar** abre a Activity.`)]),
+        await band(OK, { icone: "concluido", rotulo: "Bem-vindo ao EGO", titulo: "Ficha aprovada", resumo: `${f.data.name} já pode entrar em campo.`, cor: COR.ok, pose: "pose-camisa", cenario: "bg-estadio" }, [text(`Sua ficha **${f.data.name}** foi aprovada por <@${i.user.id}>.`), ...invite]),
       );
+      if (!sent) {
+        // DM fechada: o convite vai no canal de fichas (os botões só respondem ao dono)
+        const ch = await client.channels.fetch(FICHA_CFG.channel).catch(() => null);
+        if (ch?.isSendable())
+          await ch
+            .send({ ...msgOf({ container: card(OK, [text(`<@${f.discordId}>, sua ficha **${f.data.name}** foi aprovada!`), ...invite]), files: [] }), allowedMentions: { users: [f.discordId] } })
+            .catch((err) => console.error("convite do tutorial:", err));
+      }
     }
   }
 

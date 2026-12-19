@@ -24,6 +24,7 @@ import {
   type TurnInput,
   type Zone,
 } from "@ego/rules";
+import { hideCoach, pulse, showCoach, type AulaStep, type AulaView } from "./aula";
 import { playCutin } from "./cutin";
 import { playRoll } from "./dice";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
@@ -44,7 +45,7 @@ const qs = new URLSearchParams(location.search);
 type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL; campo?: Area };
 type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number };
 type EvView = { label: string; home: TeamInfo; away: TeamInfo; pens: { A: number; B: number } | null };
-type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null; aula?: AulaView | null };
 
 let s: MatchState | null = null;
 let you: string | null = null;
@@ -52,6 +53,9 @@ let deadline = 0;
 let clockSkew = 0;
 let ws: WebSocket | null = null;
 let animating = false;
+/** Tutorial jogável em andamento (null = partida normal). */
+let aula: AulaView | null = null;
+let aulaWrong = false;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const names = () => Object.fromEntries((s?.players ?? []).map((p) => [p.id, p.name]));
 
@@ -78,7 +82,7 @@ function freshPlan(): Plan {
 }
 
 function myTurn() {
-  return !!s && !s.finished && !!you && s.actor === you && !animating;
+  return !!s && !s.finished && !!you && s.actor === you && !animating && !aula?.cleared;
 }
 const me = (): PlayerState | null => (s && you ? getPlayer(s, you) : null);
 /** Roda `fn` com o jogador na casa planejada (para calcular opções e chances depois do movimento). */
@@ -108,10 +112,69 @@ function closeMenus() {
   $("zones").className = "panel";
 }
 
+// ---------- tutorial jogável ----------
+
+/** O próximo toque da lição, conforme o que já foi escolhido no plano. */
+function aulaStep(): AulaStep | null {
+  if (!aula || !s || !myTurn()) return null;
+  const a = plan.action;
+  const go: AulaStep = { text: "Tudo pronto: toque em <b>Confirmar</b>.", focus: ["Confirmar"] };
+  const menu = $("menu").classList.contains("show");
+  const goal = $("zones").classList.contains("show");
+  const corner: AulaStep = { text: "Toque num <b>canto do gol</b>.", focus: [], goal: true };
+  switch (aula.id) {
+    case "mover":
+      return plan.move ? (eq(plan.move, s.ball.pos) ? go : { text: "Essa não é a casa da bola. Toque na casa <b>dourada</b>.", focus: [] }) : { text: "Toque na casa <b>dourada</b>, onde está a bola.", focus: [] };
+    case "passe":
+      if (a?.kind === "passe") return go;
+      if (plan.step === "pass") return { text: "Toque no <b>companheiro</b> que vai receber. O número é a chance.", focus: [] };
+      return menu ? { text: "Escolha <b>Rasteiro</b>, o passe mais simples.", focus: ["Rasteiro"] } : { text: "Toque em <b>Passe</b>.", focus: ["Passe"] };
+    case "drible":
+      if (a?.kind === "drible") return go;
+      if (menu) return { text: "Escolha um <b>tipo de drible</b>.", focus: Object.values(DRIBBLE_INFO).map((d) => d.label) };
+      return plan.step === "dribble" ? { text: "Toque no <b>adversário</b> marcado.", focus: [] } : { text: "Toque em <b>Drible</b>.", focus: ["Drible"] };
+    case "desarme":
+      return a?.kind === "desarme" ? go : { text: "Toque em <b>Desarme</b>.", focus: ["Desarme"] };
+    case "chute":
+      return a?.kind === "chute" ? go : goal ? corner : { text: "Toque em <b>Chute</b>.", focus: ["Chute"] };
+    case "ler":
+      return a?.kind === "ler" ? go : goal ? corner : { text: "Toque em <b>Ler o chute</b>.", focus: ["Ler o chute"] };
+    case "repor":
+      return a?.kind === "repor" ? go : plan.step === "repor" ? { text: "Toque no <b>companheiro</b> que vai receber.", focus: [] } : { text: "Toque em <b>Repor</b>.", focus: ["Repor"] };
+    case "comandar":
+      return a?.kind === "comandar" ? go : plan.step === "comandar" ? { text: "Toque num <b>companheiro</b> marcado.", focus: [] } : { text: "Toque em <b>Comandar</b>.", focus: ["Comandar"] };
+    case "tecnica": {
+      const def = me()!.loadout.map((id) => getTechnique(id)).find((t) => t && t.kind !== "despertar");
+      if (!def) return null;
+      // apoio e reação vão junto com uma ação: "Ficar" basta
+      if (def.kind !== "acao" && (plan.support || plan.arm)) return a ? go : { text: "Ela vai junto com uma ação. Toque em <b>Ficar</b>.", focus: ["Ficar"] };
+      if (a?.kind === "tecnica") return go;
+      if (menu) return { text: `Escolha <b>${def.name}</b>.`, focus: [def.name] };
+      if (goal) return corner;
+      if (plan.step === "cross") return { text: "Toque numa <b>casa da área</b>.", focus: [] };
+      if (plan.step === "techTarget") return { text: def.target === "casa" ? "Toque numa <b>casa vazia</b> perto de você." : def.target === "aliado" || def.base === "passe" ? "Toque num <b>companheiro</b> marcado." : "Toque no <b>adversário</b> marcado.", focus: [] };
+      const open = def.kind === "acao" ? "Técnicas" : def.kind === "apoio" ? "Apoio" : "Reação";
+      return { text: `Toque em <b>${open}</b>${def.kind === "reacao" ? ": ela fica armada e dispara sozinha na vez do adversário" : ""}.`, focus: [open] };
+    }
+  }
+}
+
+function drawCoach() {
+  if (!aula || animating) { hideCoach(); pulse(null); return; }
+  const step = aulaStep();
+  showCoach(aula, step, aulaWrong, {
+    next: () => sendMsg({ type: "aula_next" }),
+    exit: () => sendMsg({ type: "aula_exit" }),
+    play: () => { sendMsg({ type: "aula_exit" }); sendMsg({ type: "start", cfg: { mode: "3v3", kind: "bots", difficulty: "facil" } }); },
+  });
+  pulse(step);
+}
+
 // ---------- desenho do painel ----------
 
 function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; icon?: string; click: () => void }): HTMLButtonElement {
   const b = document.createElement("button");
+  b.dataset.k = label;
   b.innerHTML = `${opts.icon ? icon(opts.icon, "ico btn-ico") : ""}<span>${label}</span><small>${sub}</small>`;
   if (opts.on) b.classList.add("on");
   if (opts.cls) b.classList.add(opts.cls);
@@ -132,6 +195,11 @@ const ACTION_LABEL: Record<string, string> = {
 };
 
 function render() {
+  renderPlan();
+  drawCoach();
+}
+
+function renderPlan() {
   const bar = $("plan");
   const hint = $("hint");
   stage.clearMarkers();
@@ -160,6 +228,7 @@ function render() {
   if (plan.step === "move" || plan.step === "action" || plan.step === "ready") {
     for (const c of moveCells(s, p.id, plan.sprint)) stage.tile(c, plan.move && eq(c, plan.move) ? "#f5c542" : "#4ade80", plan.move && eq(c, plan.move) ? 0.55 : 0.28);
     if (plan.move) stage.ghost(plan.move, TEAM_COLOR[p.team]);
+    if (aula?.id === "mover" && !plan.move) stage.tile(s.ball.pos, "#f5c542", 0.7);
   }
 
   const o = atPlan(() => actionOptions(s!, p.id));
@@ -267,6 +336,7 @@ function showMenu(items: HTMLButtonElement[]) {
   const m = $("menu");
   m.replaceChildren(...items, btn("Fechar", "", { click: () => { closeMenus(); render(); } }));
   m.className = "menu panel show";
+  drawCoach();
 }
 
 function openPassMenu() {
@@ -343,6 +413,7 @@ function openZones(keeperRead = false) {
     goal.appendChild(b);
   }
   $("zones").className = "panel show";
+  drawCoach();
 }
 
 // ---------- clique no campo ----------
@@ -374,7 +445,8 @@ function onFieldClick(playerId: string | null, cell: Cell | null) {
       if (playerId && o.mark.includes(playerId)) setAction({ kind: "marcar", target: playerId });
       return;
     case "comandar":
-      if (playerId) setAction({ kind: "comandar", target: playerId });
+      // só defensores do próprio time: outro alvo o motor descartaria e o turno se perderia
+      if (playerId && s.players.some((x) => x.id === playerId && x.team === p.team && !x.keeper)) setAction({ kind: "comandar", target: playerId });
       return;
     case "techTarget": {
       const def = getTechnique(plan.tech!)!;
@@ -487,7 +559,8 @@ function renderHud(msg: StateMsg) {
   matchClock = msg.clock ?? null;
   $("ta").innerHTML = evView ? `<span class="dot" style="background:${evView.home.color}"></span>${evView.home.tag}` : `<span class="dot" style="background:var(--a)"></span>AZUL`;
   $("tb").innerHTML = evView ? `${evView.away.tag}<span class="dot" style="background:${evView.away.color}"></span>` : `VERMELHO<span class="dot" style="background:var(--b)"></span>`;
-  clockBase = evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`;
+  document.body.classList.toggle("in-aula", !!msg.aula);
+  clockBase = msg.aula ? "Tutorial" : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`;
   drawClock();
   stage.setPlacar({
     a: evView?.home.name ?? "Azul",
@@ -502,7 +575,7 @@ function renderHud(msg: StateMsg) {
   const actor = getPlayer(st, st.actor);
   const mine = actor.id === you;
   $("turn").classList.toggle("mine", mine);
-  $("turnText").textContent = st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
+  $("turnText").textContent = msg.aula?.cleared ? "Boa jogada!" : st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
   $("feed").replaceChildren(...msg.feed.map((t) => Object.assign(document.createElement("div"), { textContent: t })));
 
   const p = you ? getPlayer(st, you) : null;
@@ -645,6 +718,8 @@ async function applyState(msg: StateMsg) {
   // partida nova no apito inicial: animações de entrada de quem tem uma equipada
   const kickoff = (!s || s.setup.seed !== msg.match.setup.seed) && msg.match.turn <= 1 && !msg.match.finished;
   s = msg.match;
+  aula = msg.aula ?? null;
+  aulaWrong = false;
   you = msg.you;
   deadline = msg.deadline;
   if (msg.cfg) lastCfg = msg.cfg;
@@ -655,8 +730,8 @@ async function applyState(msg: StateMsg) {
   if (kickoff) stage.playEntrances();
   renderHud(msg);
   await stage.settle(s, msg.events ? 450 : 0);
-  const mine = s.actor === you && !s.finished;
-  stage.setActive(s.finished ? null : s.actor, mine);
+  const mine = s.actor === you && !s.finished && !aula?.cleared;
+  stage.setActive(s.finished || aula?.cleared ? null : s.actor, mine);
   stage.focusOn(s.actor, mine);
   plan = freshPlan();
   if (mine) plan.step = "action";
@@ -675,6 +750,10 @@ let drillChain: Promise<void> = Promise.resolve();
 let demoStarted = false;
 
 function onLobby(msg: LobbyMsg) {
+  aula = null;
+  document.body.classList.remove("in-aula");
+  hideCoach();
+  pulse(null);
   // sem partida na sala: o saguão aparece por cima do campo
   if (msg.phase === "lobby") {
     $("end").classList.remove("show");
@@ -758,7 +837,7 @@ function connect(join: Record<string, unknown>) {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
   // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil][&campo=copa] já começa a partida
   const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal", campo: qs.get("campo") ?? undefined } : undefined;
-  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", start, ...join })));
+  ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", start, aula: qs.get("aula") === "1", lin: qs.get("lin") ?? undefined, pos: qs.get("pos") ?? undefined, ...join })));
   ws.addEventListener("message", (ev) => {
     const msg = JSON.parse(ev.data);
     if (msg.type === "state") {
@@ -768,7 +847,12 @@ function connect(join: Record<string, unknown>) {
       if (first && qs.get("demo")) chain = chain.then(() => { void demo(qs.get("demo")!); });
     } else if (msg.type === "lobby") {
       statusEl.classList.add("hide");
-      onLobby(msg as LobbyMsg);
+      // saindo do tutorial no meio de um lance: espera a animação terminar
+      if (aula) chain = chain.then(() => onLobby(msg as LobbyMsg));
+      else onLobby(msg as LobbyMsg);
+    } else if (msg.type === "aula_hint") {
+      aulaWrong = true;
+      render();
     } else if (msg.type === "evroom") {
       statusEl.classList.add("hide");
       onEvRoom(msg as EvRoomMsg);

@@ -12,6 +12,10 @@
   },
   "dependencies": {
     "@ego/content": "workspace:*",
-    "@ego/rules": "workspace:*"
+    "@ego/rules": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3"
   }
 }

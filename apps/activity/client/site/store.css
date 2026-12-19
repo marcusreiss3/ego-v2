@@ -27,7 +27,7 @@
 .src { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 0; background: var(--panel3); border: 1px solid var(--line); }
 .src b { font-size: 15px; } .src p { margin: 2px 0 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
 .ord { font-size: 14px; font-weight: 600; color: #fcd34d; }
-.ord.aprovado { color: #86efac; } .ord.recusado, .ord.cancelado, .ord.expirado { color: #fca5a5; } .ord.divergente { color: #a9bbea; }
+.ord.aprovado { color: #86efac; } .ord.recusado, .ord.cancelado, .ord.expirado, .ord.estornado { color: #fca5a5; } .ord.divergente { color: #a9bbea; }
 .faq { display: grid; gap: 6px; }
 .faq details { border-radius: 0; background: var(--panel3); border: 1px solid var(--line); padding: 10px 12px; }
 .faq summary { cursor: pointer; font-weight: 700; font-size: 15px; }

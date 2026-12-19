@@ -53,6 +53,7 @@ export interface Profile {
   equipped: Item[];
   materials: Partial<Record<MaterialId, number>>;
   unlocked: { difficulties: Record<BotDifficulty, boolean>; drillLevels: boolean[] };
+  tutorial?: { done: boolean; paid: boolean; reward: { xp: number; coins: number; shards: number } };
 }
 
 export interface LobbyMsg {
@@ -243,6 +244,14 @@ export function profileHtml(p: Profile): string {
     ${mats.length ? `<div class="mats">${mats.map(([m, q]) => `<span title="${MATERIAL_LABEL[m]}">${icon(MATERIAL_ICON[m])}${q}</span>`).join("")}</div>` : ""}`;
 }
 
+/** Convite do tutorial: cartão grande para quem não fez, link discreto para rever. */
+function tutorialHtml(t: NonNullable<Profile["tutorial"]>, locked: boolean): string {
+  if (t.done) return `<button class="seg" data-aula ${locked ? "disabled" : ""}>${icon("guia", "ico sm")}Rever o tutorial</button>`;
+  const r = t.reward;
+  const prize = t.paid ? "" : [r.xp ? `${icon("xp", "ico sm")}${num(r.xp)} XP` : "", r.coins ? `${icon("moeda-jogo", "ico sm")}${num(r.coins)} moedas` : "", r.shards ? `${icon("moeda-premium", "ico sm")}${num(r.shards)} Ego Shards` : ""].filter(Boolean).join(" ");
+  return `<div class="tut-card"><div><b>Primeira vez? Aprenda jogando</b><small>Lições curtas no campo, sem tempo e sem como perder.</small>${prize ? `<span class="tut-prize">${prize}</span>` : ""}</div><button class="play" data-aula ${locked ? "disabled" : ""}>Começar tutorial</button></div>`;
+}
+
 export function renderLobby(msg: LobbyMsg, send: Send) {
   lastLobby = msg;
   setSkew(msg.now);
@@ -272,6 +281,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   };
   root.innerHTML = `
     <div class="lobby-card panel">
+      ${p.tutorial && !p.tutorial.done ? tutorialHtml(p.tutorial, busy && msg.inMatch) : ""}
       <div class="prof">${profileHtml(p)}</div>
       ${msg.event ? eventHtml(msg.event) : ""}
       <div class="sec">
@@ -292,6 +302,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
           })
           .join("")}</div>
       </div>
+      ${p.tutorial?.done ? tutorialHtml(p.tutorial, busy && msg.inMatch) : ""}
       <div class="foot">${icon("check-in", "ico sm")}Na sala: ${msg.players.map(esc).join(", ")}<br><small>O melhor item de cada espaço é equipado sozinho. Mochila, aprimorar, reforjar e desmontar ficam no bot e no site.</small></div>
     </div>`;
   root.classList.toggle("show", !(busy && msg.inMatch));
@@ -304,6 +315,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   root.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((b) => (b.onclick = () => { pick.difficulty = b.dataset.diff as BotDifficulty; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-lvl]").forEach((b) => (b.onclick = () => { pick.drillLevel = Number(b.dataset.lvl) as 1; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-drill]").forEach((b) => (b.onclick = () => send({ type: "drill_start", drill: b.dataset.drill, level: pick.drillLevel })));
+  root.querySelectorAll<HTMLButtonElement>("[data-aula]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "aula_start" }); }));
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
   root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));

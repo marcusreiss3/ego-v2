@@ -1,0 +1,32 @@
+# Cada push na main vai para a Square Cloud: roda os testes, monta, envia só o que mudou e reinicia (scripts/square.mjs).
+# A integração pronta da Square com o GitHub não serve: ela instala com npm, que não entende o workspace do pnpm.
+# Precisa do segredo SQUARECLOUD_API_KEY (Settings > Secrets and variables > Actions).
+name: Enviar para a Square
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: square
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm test:postgres
+      - run: node scripts/square.mjs
+        env:
+          SQUARECLOUD_API_KEY: ${{ secrets.SQUARECLOUD_API_KEY }}
+          SQUARE_APP_ID: a876a7cd7bd0464ebaa7feb61fa08d4c

@@ -23,7 +23,7 @@ import {
   type ItemRarity,
   type MaterialId,
 } from "@ego/content";
-import { openDb, paymentsConfigured, type Repo } from "@ego/db";
+import { nomeDoBanco, openDb, paymentsConfigured, type Repo } from "@ego/db";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, missionsRows, notificationScene } from "./progress-screens";
 import {
   ApplicationCommandOptionType,
@@ -50,6 +50,7 @@ import { EVENT_COMMANDS, setupEvents } from "./events";
 import { setupTutorial } from "./tutorial";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
+import { startSalesNotices } from "./pagamentos";
 import { PASS_ADMIN_COMMAND, PASS_COMMAND, onPassAdmin, setupPass } from "./passe";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
@@ -280,7 +281,7 @@ client.once(Events.ClientReady, async (c) => {
     await g.commands.set(COMMANDS);
     console.log(`comandos registrados em ${g.name}`);
   }
-  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${DB_FILE} · fichas em #${FICHA_CFG.channel}`);
+  console.log(`bot on como ${c.user.tag} · ${n} emojis · banco ${nomeDoBanco(DB_FILE)} · fichas em #${FICHA_CFG.channel}`);
   startAnnouncements();
   startNotifications();
   events.start();
@@ -853,6 +854,8 @@ function startAnnouncements() {
   };
   setInterval(() => void tick().catch((err) => console.error(err)), 15_000);
 }
+
+client.once(Events.ClientReady, () => startSalesNotices(client, repo));
 
 void BAD;
 await client.login(TOKEN).catch((err) => {

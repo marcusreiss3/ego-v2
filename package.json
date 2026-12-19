@@ -7,12 +7,16 @@
     "tunnel": "corepack pnpm --filter @ego/activity tunnel",
     "typecheck": "corepack pnpm -r typecheck",
     "test": "corepack pnpm -r test",
+    "test:postgres": "node scripts/testar-postgres.mjs",
     "sim": "corepack pnpm --filter @ego/rules sim",
     "bot": "corepack pnpm --filter @ego/bot start",
-    "emojis": "corepack pnpm --filter @ego/bot emojis"
+    "emojis": "corepack pnpm --filter @ego/bot emojis",
+    "montar": "node scripts/montar.mjs",
+    "square": "node scripts/square.mjs"
   },
   "devDependencies": {
     "@types/node": "22.18.0",
+    "esbuild": "0.25.10",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vitest": "3.2.7"
