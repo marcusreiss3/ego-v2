@@ -56,6 +56,10 @@ export const FICHA_CFG = {
   done: process.env.FICHA_DONE_CHANNEL ?? process.env.FICHA_CHANNEL ?? "1573936106842619905",
 };
 
+/** Abertura das fichas: 19/12/2026, 14:30 de Brasília. Antes disso o /ficha só avisa o horário; depois abre sozinho. */
+export const FICHA_OPENS_AT = Date.parse("2026-12-19T14:30:00-03:00");
+export const fichaOpen = (now = Date.now()) => now >= FICHA_OPENS_AT;
+
 /** Reserva: se a trilha de etapas não puder ser desenhada. */
 const BANNER_FILE = fileURLToPath(new URL("../assets/ficha-banner.png", import.meta.url));
 const BANNER_NAME = "ficha-banner.png";
@@ -430,6 +434,10 @@ export function setupFicha(repo: Repo, client: Client) {
 
   /** /ficha (o index já tratou quem tem ficha de jogo). */
   async function onCommand(i: ChatInputCommandInteraction) {
+    if (!fichaOpen()) {
+      const s = FICHA_OPENS_AT / 1000;
+      return i.reply(notice(`## 🔒 Fichas ainda fechadas\nA criação de ficha abre <t:${s}:f> (<t:${s}:R>).`, BRAND));
+    }
     const uid = i.user.id;
     const own = F.getDraft(uid);
     const inOwnThread = !!own?.threadId && i.channelId === own.threadId;
