@@ -1,14 +1,13 @@
-// Canal do site e guias: uma mensagem fixa com os sistemas do portal. Cada "Abrir" responde só para quem tocou com um
-// link pessoal que já entra na conta e cai na aba certa (o site não tem login próprio: entra pelo link do bot).
-// Os guias abrem direto, sem entrar.
+// Canal do site e guias: uma mensagem fixa com os sistemas do portal. Cada "Abrir" é um link direto para a aba do site
+// (quem já entrou pelo /site fica conectado 7 dias; quem não entrou vê a tela de entrada). Os guias abrem sem entrar.
 
 import { guideUrl } from "@ego/content";
 import type { Repo } from "@ego/db";
-import { ButtonBuilder, ButtonStyle, MessageFlags, type ButtonInteraction, type Client } from "discord.js";
+import { ButtonBuilder, ButtonStyle, MessageFlags, type Client } from "discord.js";
 import { faixaFixa } from "./art/telas";
 import { ensureMessage } from "./fixa";
 import { publicBase } from "./guides";
-import { BRAND, btn, card, comArte, e, emo, notice, row, sectionBtn, sep, text, view } from "./ui";
+import { BRAND, card, comArte, e, emo, row, sectionBtn, sep, text } from "./ui";
 
 const CHANNEL = process.env.SITE_CHANNEL ?? "1576067436833153054";
 const SITE = "https://ego-project.squareweb.app";
@@ -31,33 +30,26 @@ export async function siteInfoMessage(repo: Repo) {
   const base = siteBase(repo);
   const host = new URL(base).host;
   const draw = () => faixaFixa("site-info", { icone: "portal", rotulo: host, titulo: "Sistemas do site", resumo: "Sua ficha, sua build e os guias, fora do Discord.", cenario: "bg-corredor" });
-  const guias = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(guideUrl(base)).setLabel("Abrir");
+  const abrir = (url: string, icone?: string) => {
+    const b = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url).setLabel("Abrir");
+    const em = icone && emo(icone);
+    if (em) b.setEmoji(em);
+    return b;
+  };
+  const guias = abrir(guideUrl(base));
   const site = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(`${base}/site/`).setLabel("Abrir o site");
   const em = emo("portal");
   if (em) site.setEmoji(em);
   const c = await comArte("site-info", "Sistemas do site", draw, (art) => [
     art ?? text(`## ${e("portal")} Sistemas do site`),
-    text(`-# O site e o bot leem a **mesma ficha**. Para entrar, toque em **Abrir** num dos sistemas (ou use **/site**): o bot manda um link só seu, que já entra na sua conta.`),
-    ...SISTEMAS.flatMap(([aba, icone, titulo, oque, detalhe]) => [sep(), sectionBtn(`### ${e(icone)} ${titulo}\n${oque}\n-# ${detalhe}`, btn(`siteinfo|0|${aba}`, "Abrir", { icon: "portal" }))]),
+    text(`-# O site e o bot leem a **mesma ficha**. Primeira vez? Use **/site** no Discord para entrar com a sua conta: depois os botões abaixo abrem direto, por 7 dias.`),
+    ...SISTEMAS.flatMap(([aba, icone, titulo, oque, detalhe]) => [sep(), sectionBtn(`### ${e(icone)} ${titulo}\n${oque}\n-# ${detalhe}`, abrir(`${base}/site/#${aba}`))]),
     sep(),
     sectionBtn(`### ${e("guia")} Guias\nA central do servidor, para quem está começando e para quem quer o detalhe.\n-# Abre sem entrar: primeiros passos, personagem, progressão, partidas, habilidades, economia e comandos.`, guias),
-    text("-# O link de acesso vale 10 minutos e uma vez; depois você fica conectado por 7 dias. Não compartilhe."),
+    text("-# Os sistemas da sua ficha precisam da ficha aprovada. Os guias abrem para qualquer um."),
     row(site),
   ]);
   return { components: [card(BRAND, c.parts)], files: c.files, attachments: [], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } };
 }
 
 export const ensureSiteInfo = (repo: Repo, client: Client) => ensureMessage(client, repo, { channel: CHANNEL, key: "site_info_message", build: () => siteInfoMessage(repo) });
-
-/** "Abrir" de um sistema: link pessoal (entra e cai na aba). */
-export async function onSiteInfoButton(repo: Repo, i: ButtonInteraction, aba: string) {
-  const s = SISTEMAS.find((x) => x[0] === aba);
-  if (!s) return i.reply(notice("Sistema desconhecido."));
-  if (!repo.getCharacter(i.user.id)) return i.reply(notice(`${e("check-in")} O site precisa da ficha aprovada. Enquanto isso, os **Guias** abrem sem entrar.`, BRAND));
-  repo.setSetting(`avatar:${i.user.id}`, i.user.displayAvatarURL({ size: 256, extension: "png" }));
-  const link = `${siteBase(repo)}/site/entrar?t=${repo.createLoginToken(i.user.id)}&aba=${aba}`;
-  const b = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(link).setLabel(`Abrir ${s[2]}`.slice(0, 80));
-  const em = emo(s[1]);
-  if (em) b.setEmoji(em);
-  return i.reply(view(card(BRAND, [text(`### ${e(s[1])} ${s[2]}\n-# Link só seu: vale 10 minutos e uma vez. Não compartilhe.`), row(b)]), { ephemeral: true }));
-}

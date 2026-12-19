@@ -52,7 +52,7 @@ import { METRO_COMMAND, setupMetro } from "./metro";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
-import { ensureSiteInfo, onSiteInfoButton } from "./site-info";
+import { ensureSiteInfo } from "./site-info";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -634,7 +634,6 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
-  if (cmd === "siteinfo") return i.isButton() ? onSiteInfoButton(repo, i, action) : undefined;
   if (cmd === "teste" && owner === i.user.id) {
     const target = args[0] ?? owner;
     const on = action === "liberar";
