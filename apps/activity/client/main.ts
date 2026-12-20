@@ -15,6 +15,7 @@ import {
   tackleChance,
   techProblem,
   withPos,
+  upcomingActors,
   type ActionInput,
   type Cell,
   type DribbleType,
@@ -575,7 +576,8 @@ function renderHud(msg: StateMsg) {
   $("ta").innerHTML = evView ? `<span class="dot" style="background:${evView.home.color}"></span>${evView.home.tag}` : `<span class="dot" style="background:var(--a)"></span>AZUL`;
   $("tb").innerHTML = evView ? `${evView.away.tag}<span class="dot" style="background:${evView.away.color}"></span>` : `VERMELHO<span class="dot" style="background:var(--b)"></span>`;
   document.body.classList.toggle("in-aula", !!msg.aula);
-  clockBase = msg.aula ? "Tutorial" : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`;
+  stoppageNow = !!st.stoppage && !st.finished;
+  clockBase = msg.aula ? "Tutorial" : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
   drawClock();
   stage.setPlacar({
     a: evView?.home.name ?? "Azul",
@@ -591,6 +593,19 @@ function renderHud(msg: StateMsg) {
   const mine = actor.id === you;
   $("turn").classList.toggle("mine", mine);
   $("turnText").textContent = msg.aula?.cleared ? "Boa jogada!" : st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
+  // fila: quem age depois (se nada mudar em campo); ★ = turno de foco (portador ou o mais perto da bola)
+  const fila = $("fila");
+  if (st.finished || msg.aula) fila.replaceChildren();
+  else
+    fila.innerHTML =
+      "Depois: " +
+      upcomingActors(st, 4)
+        .map(({ id, focus }) => {
+          const q = getPlayer(st, id);
+          const nome = q.id === you ? "Você" : q.name.split(" ")[0];
+          return `<span class="t${q.team}${q.id === you ? " eu" : ""}">${focus ? "★" : ""}${nome}</span>`;
+        })
+        .join(" › ");
   $("feed").replaceChildren(...msg.feed.map((t) => Object.assign(document.createElement("div"), { textContent: t })));
 
   const p = you ? getPlayer(st, you) : null;
@@ -652,6 +667,7 @@ let lastProgress: MatchProgress | null = null;
 let evView: EvView | null = null;
 let matchClock: Clock | null = null;
 let clockBase = "";
+let stoppageNow = false;
 
 function mmss(ms: number) {
   const t = Math.max(0, Math.ceil(ms / 1000));
@@ -663,7 +679,7 @@ function drawClock() {
   if (!matchClock || !evView) { el.textContent = clockBase; el.classList.remove("live"); return; }
   const now = Date.now() + clockSkew;
   el.classList.add("live");
-  el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.half}º tempo · ${mmss(matchClock.endsAt - now)}`;
+  el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.half}º tempo · ${stoppageNow ? "Acréscimos" : mmss(matchClock.endsAt - now)}`;
 }
 setInterval(drawClock, 500);
 $("afkBack").addEventListener("click", () => { sendMsg({ type: "afk_back" }); $("afk").classList.remove("show"); });

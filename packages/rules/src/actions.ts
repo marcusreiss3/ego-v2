@@ -23,7 +23,7 @@ import {
 } from './grid';
 import { buildSide } from './modifiers';
 import type { Rng } from './rng';
-import { addStatus, cannotReact, hasStatus, kickoff, modeOf, removeStatus } from './state';
+import { addStatus, beat, cannotReact, hasStatus, kickoff, modeOf, removeStatus } from './state';
 import type { Cell, DribbleType, MatchEvent, MatchState, PlayerState, RollView, Team, Zone } from './types';
 
 export interface Ctx {
@@ -615,6 +615,8 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
     if (type === 'caneta' || crit) knockDown(ctx, o);
     if (type === 'chapeu') { addStatus(o, 'humilhado', 1); gainFlow(ctx, p, FLOW.chapeu); }
     if (type === 'giro') addStatus(p, 'embalado');
+    // quem foi driblado fica para trás: não desarma nem reage no próximo turno do time dele
+    else beat(ctx.s, o);
     for (const st of o.statuses) ctx.ev.push({ t: 'status', id: o.id, status: st.id, on: true });
     gainFlow(ctx, p, crit ? FLOW.critico : FLOW.acerto);
     ctx.ev.push({ t: 'text', text: type === 'giro' ? `${p.name} gira e protege` : `${info.label}! ${p.name} passa por ${o.name}`, tone: 'good' });
@@ -627,6 +629,9 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
   }
   giveBall(ctx, o, o.pos);
   gainFlow(ctx, o, FLOW.desarme);
+  // perdeu a bola no drible: não pode tentar roubar de volta logo em seguida
+  beat(ctx.s, p);
+  ctx.ev.push({ t: 'status', id: p.id, status: 'batido', on: true });
   if (type === 'caneta') addStatus(p, 'desequilibrado');
   ctx.ev.push({ t: 'text', text: `${o.name} desarma ${p.name}`, tone: 'bad' });
   return `${p.name}: perdeu a bola pra ${o.name}`;
@@ -645,6 +650,9 @@ export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[
     gainFlow(ctx, p, r.atk.die.crit ? FLOW.critico : FLOW.desarme);
     giveBall(ctx, p, p.pos);
     o.flags.ritmo = 0;
+    // quem perdeu a bola não pode tentar o desarme de volta logo em seguida
+    beat(ctx.s, o);
+    ctx.ev.push({ t: 'status', id: o.id, status: 'batido', on: true });
     if (r.atk.die.crit) {
       const step = { x: p.pos.x + attackDir(p.team), y: p.pos.y };
       if (isFree(ctx.s, step, ctx.m)) moveTo(ctx, p, step);

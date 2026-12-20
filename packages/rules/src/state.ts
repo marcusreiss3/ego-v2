@@ -116,7 +116,7 @@ export function removeStatus(p: PlayerState, id: StatusId): void {
 
 /** Não pode reagir (interceptar, bloquear, disputar). */
 export function cannotReact(p: PlayerState): boolean {
-  return hasStatus(p, 'caido') || hasStatus(p, 'fora_posicao');
+  return hasStatus(p, 'caido') || hasStatus(p, 'fora_posicao') || hasStatus(p, 'batido');
 }
 
 /** Fôlego máximo do jogador: 80 + 2 × Físico + traços. */
@@ -153,8 +153,15 @@ export function baseMoveRange(p: PlayerState): number {
 
 // ---------- ordem dos turnos ----------
 
-/** Um turno de foco a cada N turnos do time. */
+/** Um turno de foco a cada N turnos do time (com a bola, o portador tem foco mais vezes). */
 export const FOCUS_EVERY = 3;
+export const FOCUS_EVERY_WITH_BALL = 2;
+
+/** Batido: driblado ou acabou de perder a bola. Sai quando o próximo turno do time dele termina. */
+export function beat(s: MatchState, p: PlayerState): void {
+  addStatus(p, 'batido');
+  getStatus(p, 'batido')!.since = s.turn;
+}
 
 /** Jogadores que entram no rodízio do time (goleiro só se for humano). */
 function rotation(s: MatchState, team: Team): PlayerState[] {
@@ -187,7 +194,8 @@ export function advanceActor(s: MatchState): void {
     }
     if (!ready.length) continue;
     // turno de foco a cada FOCUS_EVERY turnos do time (e sempre na saída de bola)
-    if (s.focusNext[team] || s.rotSince[team] >= FOCUS_EVERY - 1) {
+    const every = holder && holder.team === team ? FOCUS_EVERY_WITH_BALL : FOCUS_EVERY;
+    if (s.focusNext[team] || s.rotSince[team] >= every - 1) {
       s.focusNext[team] = false;
       let focus: PlayerState | undefined;
       if (holder && holder.team === team) focus = ready.find((p) => p.id === holder.id);
@@ -215,4 +223,20 @@ export function advanceActor(s: MatchState): void {
   }
   // todo mundo caído dos dois lados: passa para o primeiro de pé
   s.actor = s.players.find((p) => !p.keeper)!.id;
+}
+
+/**
+ * Quem age depois do atual, se nada mudar em campo (para a fila na tela). A ordem real pode mudar com o lance:
+ * a bola trocar de time muda quem tem o foco.
+ */
+export function upcomingActors(s: MatchState, n = 4): { id: string; focus: boolean }[] {
+  const c: MatchState = { ...s, players: s.players.map((p) => ({ ...p, statuses: p.statuses.map((st) => ({ ...st })) })), nextIdx: { ...s.nextIdx }, focusNext: { ...s.focusNext }, rotSince: { ...s.rotSince }, lastFocus: { ...s.lastFocus } };
+  const out: { id: string; focus: boolean }[] = [];
+  for (let i = 0; i < n; i++) {
+    advanceActor(c);
+    const p = getPlayer(c, c.actor);
+    // foco: o turno do foco zera o rodízio do time (o rodízio soma 1)
+    out.push({ id: c.actor, focus: c.rotSince[p.team] === 0 });
+  }
+  return out;
 }

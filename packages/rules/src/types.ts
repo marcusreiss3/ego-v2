@@ -16,7 +16,9 @@ export type StatusId =
   | 'pedindo'
   | 'tabela'
   | 'reposicao'
-  | 'comandado';
+  | 'comandado'
+  /** Acabou de ser driblado ou de perder a bola: não desarma nem reage até o próximo turno do próprio time passar. */
+  | 'batido';
 
 export interface Status {
   id: StatusId;
@@ -26,6 +28,8 @@ export interface Status {
   uses: number;
   /** Quem aplicou (marcado). */
   by?: string;
+  /** Turno da partida em que foi aplicado (batido). */
+  since?: number;
 }
 
 export interface PlayerStats {
@@ -176,6 +180,8 @@ export interface MatchState {
   finished: boolean;
   winner: Team | 'draw' | null;
   rng: RngState;
+  /** Acréscimos: o tempo acabou com um ataque em andamento; o lance continua até terminar (ou acabar o limite). */
+  stoppage?: { team: Team; left: number } | null;
 }
 
 // ---------- entrada do turno ----------

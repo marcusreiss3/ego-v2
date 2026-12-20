@@ -158,7 +158,8 @@ type EventRoom = {
   started: boolean;
   /** Dono de cada lugar (A = mandante). */
   owners: { A: Lineup; B: Lineup };
-  clock: { half: 1 | 2; endsAt: number; intervalUntil: number } | null;
+  /** stoppage: o relógio zerou com ataque em andamento; o tempo acaba quando o lance termina (no applyTurn). */
+  clock: { half: 1 | 2; endsAt: number; intervalUntil: number; stoppage?: boolean } | null;
   /** Quem esteve em campo (recebe as recompensas de partida oficial). */
   live: Set<string>;
   pens: { A: number; B: number } | null;
@@ -535,6 +536,15 @@ function finishEventResult(room: Room) {
 function play(room: Room, input: TurnInput) {
   if (!room.match) return;
   const r = applyTurn(room.match, input);
+  // partida oficial nos acréscimos: o lance acabou e o tempo fechou aqui (intervalo, ou fim de jogo logo abaixo)
+  const ck = room.event?.clock;
+  if (ck?.stoppage && !room.match.stoppage) {
+    ck.stoppage = false;
+    if (!room.match.finished) {
+      ck.half = 2;
+      ck.intervalUntil = Date.now() + INTERVAL_MS;
+    }
+  }
   if (room.match.finished) finishMatch(room);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
   room.readyAt = Date.now() + eventsMs(r.events);
@@ -784,10 +794,17 @@ function eventTick() {
         room.readyAt = now + 600;
         schedule(room);
         broadcast(room, null, null);
-      } else if (!ck.intervalUntil && now >= ck.endsAt) {
+      } else if (!ck.intervalUntil && !ck.stoppage && now >= ck.endsAt) {
+        const r = forceHalfEnd(s);
+        if (r.stoppage) {
+          // acréscimos: o jogo segue até o lance terminar; o play() fecha o tempo
+          ck.stoppage = true;
+          room.feed = ["Acréscimos: o lance continua", ...room.feed].slice(0, 6);
+          broadcast(room, null, null);
+          continue;
+        }
         if (room.timer) clearTimeout(room.timer);
         room.timer = null;
-        const r = forceHalfEnd(s);
         room.feed = [r.summary, ...room.feed].slice(0, 6);
         if (s.finished) finishMatch(room);
         else {

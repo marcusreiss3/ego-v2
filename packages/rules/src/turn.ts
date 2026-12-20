@@ -18,7 +18,7 @@ import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
 import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, teammates } from './grid';
 import { addStatus, advanceActor, baseMoveRange, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
-import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, TurnInput, TurnResult, Zone } from './types';
+import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, Team, TurnInput, TurnResult, Zone } from './types';
 
 // ---------- movimento ----------
 
@@ -182,7 +182,7 @@ export function actionOptions(s: MatchState, id: string): ActionOptions {
           .map((o) => ({ target: o.id, types: (['corte', 'finta', 'caneta', 'chapeu', 'arrancada', 'giro'] as const).filter((t) => dribbleDest(s, m, p, o, t)) }))
           .filter((d) => d.types.length)
       : [],
-    tackle: !carrier && holder && holder.team !== p.team && !holder.keeper && cheb(holder.pos, p.pos) === 1 ? [holder.id] : [],
+    tackle: !carrier && holder && holder.team !== p.team && !holder.keeper && !hasStatus(p, 'batido') && cheb(holder.pos, p.pos) === 1 ? [holder.id] : [],
     mark: !carrier ? opp.filter((o) => !o.keeper && cheb(o.pos, p.pos) <= 1).map((o) => o.id) : [],
     keeper: p.keeper,
   };
@@ -505,13 +505,35 @@ function endHalf(s: MatchState, ctx: Ctx): void {
   finish(s, ctx);
 }
 
+/** Limite de turnos de acréscimos. */
+export const STOPPAGE_TURNS = 3;
+
+/** Ataque em andamento: o time está com a bola (fora do goleiro) no terço final do campo. */
+export function attackLive(s: MatchState, team?: Team): boolean {
+  const h = s.ball.holder ? getPlayer(s, s.ball.holder) : null;
+  if (!h || h.keeper || (team && h.team !== team)) return false;
+  return inFinalThird(h.pos, h.team, modeOf(s));
+}
+
+/** O tempo acabou: com ataque em andamento, entra nos acréscimos (true) em vez de encerrar. */
+function startStoppage(s: MatchState, ctx: Ctx): boolean {
+  if (s.stoppage || !attackLive(s)) return false;
+  const h = getPlayer(s, s.ball.holder!);
+  s.stoppage = { team: h.team, left: STOPPAGE_TURNS };
+  ctx.ev.push({ t: 'text', text: 'Acréscimos: o lance continua', tone: 'info' });
+  return true;
+}
+
 /**
  * Encerra o tempo atual pelo relógio (partida oficial com tempo real: 2 × 10 min). Devolve os eventos para a
- * tela, como um turno.
+ * tela, como um turno. Com ataque em andamento entra nos acréscimos: o tempo acaba sozinho no applyTurn quando o
+ * lance termina (`stoppage` no resultado avisa o servidor).
  */
-export function forceHalfEnd(s: MatchState): TurnResult {
+export function forceHalfEnd(s: MatchState): TurnResult & { stoppage?: boolean } {
   if (s.finished) return { actor: s.actor, events: [], summary: 'Partida encerrada' };
   const ctx: Ctx = { s, m: modeOf(s), rng: rngOf(s), ev: [], goal: null, ok: null };
+  if (s.stoppage) return { actor: s.actor, events: [], summary: 'Acréscimos', stoppage: true };
+  if (startStoppage(s, ctx)) return { actor: s.actor, events: ctx.ev, summary: 'Acréscimos', stoppage: true };
   const first = s.half === 1;
   endHalf(s, ctx);
   return { actor: s.actor, events: ctx.ev, summary: first ? 'Fim do 1º tempo' : 'Fim de jogo' };
@@ -585,6 +607,11 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
     }
   }
   endOfTurn(p);
+  // batido dura até o fim do próximo turno do próprio time (o de agora, se foi aplicado antes)
+  for (const x of s.players) {
+    const b = x.team === p.team ? x.statuses.find((st) => st.id === 'batido') : undefined;
+    if (b && (b.since ?? -1) < s.turn) removeStatus(x, 'batido');
+  }
 
   s.turn++;
   s.teamTurns[p.team]++;
@@ -599,7 +626,19 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   } else keepersTrack(ctx);
 
   const perHalf = s.setup.turnsPerHalf ?? m.turnsPerHalf;
-  if (s.teamTurns.A >= perHalf && s.teamTurns.B >= perHalf) {
+  if (s.stoppage) {
+    // acréscimos: acaba quando o lance termina (gol, bola perdida, chute defendido…) ou no limite de turnos
+    s.stoppage.left--;
+    if (ctx.goal || s.stoppage.left <= 0 || !attackLive(s, s.stoppage.team)) {
+      s.stoppage = null;
+      endHalf(s, ctx);
+      return { actor: p.id, events: ctx.ev, summary };
+    }
+  } else if (s.teamTurns.A >= perHalf && s.teamTurns.B >= perHalf) {
+    if (!ctx.goal && startStoppage(s, ctx)) {
+      advanceActor(s);
+      return { actor: p.id, events: ctx.ev, summary };
+    }
     endHalf(s, ctx);
     return { actor: p.id, events: ctx.ev, summary };
   }

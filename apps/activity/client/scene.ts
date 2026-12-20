@@ -144,6 +144,7 @@ const STATUS_SHORT: Partial<Record<StatusId | "cansado", { t: string; c: string 
   marcado: { t: "Marcado", c: "#c9a2ff" },
   humilhado: { t: "Humilh.", c: "#ff7a85" },
   embalado: { t: "Embalado", c: "#4ade80" },
+  batido: { t: "Batido", c: "#ffb86b" },
   em_fluxo: { t: "FLUXO", c: "#22d3ee" },
   protegendo: { t: "Protege", c: "#93c5fd" },
   pedindo: { t: "Pede!", c: "#e8eaf0" },
