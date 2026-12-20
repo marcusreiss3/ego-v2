@@ -9,7 +9,7 @@ import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXT
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
 import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COSTS } from './traits';
-import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, RP_DAILY_MESSAGES, TRAINING_CYCLE, masteryForLevel } from './progress';
+import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
 import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
 import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
 import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
@@ -401,7 +401,7 @@ export const GUIDES: Guide[] = [
     tags: ['rp', 'roleplay', 'cena', 'mensagem', 'treino'],
     body: [
       { t: 'list', items: [
-        `Cada mensagem nos canais de RP dá **${RP_CONFIG.messageXp} XP** na hora, até **${RP_CONFIG.dailyXp} XP por dia** (${RP_DAILY_MESSAGES} mensagens).`,
+        `Cada mensagem nos canais de RP dá de **${RP_CONFIG.minXp} a ${RP_CONFIG.maxXp} XP** na hora, até **${RP_CONFIG.dailyXp} XP por dia**.`,
         'Pode ser sozinho: não precisa de outro jogador nem de tempo mínimo de cena.',
         `Para contar: **${RP_CONFIG.minChars} caracteres** de texto ou mais, ${RP_CONFIG.minIntervalMs / 1000} s desde a última que contou, sem repetir mensagem e sem ser comando.`,
         `As mensagens enchem as missões de Narrativa. Com **${RP_CONFIG.trainingMessages} no dia**, o RP também vale como o treino do dia: missão Treinamento e 1 sessão do \`/treino\`.`,

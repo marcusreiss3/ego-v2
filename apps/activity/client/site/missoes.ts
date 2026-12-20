@@ -1,7 +1,7 @@
 // Missões do portal: cada missão é uma cena (sala + jogador fazendo a jogada) e as três enchem o caminho até o baú
 // do bônus. Só desenha: progresso, prêmios e horário de renovação vêm do servidor.
 
-import { MATERIAL_LABEL, RP_CONFIG, RP_DAILY_MESSAGES, type MaterialId, type MissionDef, type MissionStat } from "@ego/content";
+import { MATERIAL_LABEL, RP_CONFIG, type MaterialId, type MissionDef, type MissionStat } from "@ego/content";
 import { MATERIAL_ICON, icon } from "../icons";
 import { faiscas } from "./festa";
 import { left } from "./store";
@@ -80,13 +80,13 @@ function periodo(titulo: string, v: MissionPeriodView, fim: number | undefined, 
 }
 
 function metaRp(rp: RpGoal) {
-  const total = RP_DAILY_MESSAGES;
-  // pelo XP, que é o que o teto olha
-  const pagas = Math.floor(rp.xp / RP_CONFIG.messageXp);
+  // a mensagem paga um valor sorteado: as casas marcam o XP do dia, não as mensagens
+  const casas = 10;
+  const porCasa = rp.goal / casas;
   return `<section class="mrp ${rp.completed ? "feita" : ""}">
     <div class="mrp-n"><h2>Meta diária de RP</h2><p><b data-conta="${rp.xp}">${num(rp.xp)}</b> de ${num(rp.goal)} XP</p></div>
-    <div class="mrp-bl" title="${pagas} de ${total} mensagens hoje">${Array.from({ length: total }, (_, i) => `<i class="${i < pagas ? "on" : ""}">${icon("xp")}<small>+${RP_CONFIG.messageXp}</small></i>`).join("")}</div>
-    <details><summary>${rp.completed ? "Meta de hoje concluída. Ver regras" : `Cada mensagem de RP vale ${RP_CONFIG.messageXp} XP. Ver regras`}</summary><ul>
+    <div class="mrp-bl" title="${rp.messages} ${rp.messages === 1 ? "mensagem" : "mensagens"} hoje">${Array.from({ length: casas }, (_, i) => `<i class="${rp.xp >= (i + 1) * porCasa ? "on" : ""}">${icon("xp")}<small>${num((i + 1) * porCasa)}</small></i>`).join("")}</div>
+    <details><summary>${rp.completed ? "Meta de hoje concluída. Ver regras" : `Cada mensagem de RP vale de ${RP_CONFIG.minXp} a ${RP_CONFIG.maxXp} XP. Ver regras`}</summary><ul>
       <li>Não precisa de outro jogador: cada mensagem conta sozinha</li>
       <li>Pelo menos ${RP_CONFIG.minChars} caracteres de texto, sem contar menções, links e emojis</li>
       <li>Intervalo de ${Math.round(RP_CONFIG.minIntervalMs / 1000)} s entre mensagens; texto repetido não conta</li>

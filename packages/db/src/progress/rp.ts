@@ -7,7 +7,7 @@
 // repetição.
 
 import { createHash } from 'node:crypto';
-import { RP_CONFIG } from '@ego/content';
+import { RP_CONFIG, rollRpXp } from '@ego/content';
 import { dayKey } from '../time';
 import type { Ctx } from './ctx';
 import type { MissionRow, MissionService } from './missions';
@@ -129,7 +129,7 @@ export function createRp(ctx: Ctx, deps: { xp: XpService; missions: MissionServi
     },
 
     /** Processa uma mensagem. Idempotente pelo id da mensagem. */
-    onMessage(m: RpMessage): RpResult {
+    onMessage(m: RpMessage, rng: () => number = Math.random): RpResult {
       const res: RpResult = { kind: null, valid: false, xp: 0, trainingSession: false, missions: [] };
       if (m.isBot) return res;
       const kind = channelKind(m.channelId, m.parents);
@@ -157,7 +157,7 @@ export function createRp(ctx: Ctx, deps: { xp: XpService; missions: MissionServi
 
         const day = dayKey(m.createdAt);
         const d = dailyOf(m.authorId, day);
-        const pay = Math.min(RP_CONFIG.messageXp, RP_CONFIG.dailyXp - d.xp);
+        const pay = Math.min(rollRpXp(rng), RP_CONFIG.dailyXp - d.xp);
         if (pay <= 0) return { ...res, reason: 'limite do dia' };
         const ref = `rp:${m.messageId}`;
         res.xp = deps.xp.award(m.authorId, pay, 'rp', ref, 'mensagem de RP', { day }).delta;

@@ -44,9 +44,11 @@ function rpText(): string {
   return `${ws.join(' ')} e ${s} lances depois o jogo seguia intenso.`;
 }
 
+/** Sorteio fixo: 25 XP por mensagem. */
+const rng25 = () => 10 / 16;
 let mid = 1000;
 function say(db: Repo, author: string, channel: string, at: number, content = rpText()) {
-  return db.progress.rp.onMessage({ messageId: String(mid++), authorId: author, channelId: channel, content, createdAt: at });
+  return db.progress.rp.onMessage({ messageId: String(mid++), authorId: author, channelId: channel, content, createdAt: at }, rng25);
 }
 
 function withChars(db: Repo, ...ids: string[]) {
@@ -142,7 +144,17 @@ describe('RP automático', () => {
       expect(say(db, 'a', 'rp1', T0 + (8 + i) * MIN, t).xp).toBe(25);
   });
 
-  it('cada mensagem paga 25 XP na hora, sozinho e com qualquer intervalo, até 500 por dia', () => {
+  it('cada mensagem sorteia de 15 a 30 XP', () => {
+    const roll = (r: number) => {
+      const { db } = clockDb();
+      withChars(db, 'a');
+      db.progress.rp.setChannel('rp1', 'rp', 'staff');
+      return db.progress.rp.onMessage({ messageId: 'x', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: T0 }, () => r).xp;
+    };
+    expect([roll(0), roll(0.5), roll(0.9999)]).toEqual([15, 23, 30]);
+  });
+
+  it('cada mensagem paga na hora, sozinho e com qualquer intervalo, até 500 por dia', () => {
     const { db } = clockDb();
     withChars(db, 'a');
     db.progress.rp.setChannel('rp1', 'rp', 'staff');
@@ -172,7 +184,7 @@ describe('RP automático', () => {
       withChars(a.db, 'a');
       a.db.progress.rp.setChannel('rp1', 'rp', 'staff');
       const m1 = { messageId: 'm1', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: T0 };
-      expect(a.db.progress.rp.onMessage(m1).xp).toBe(25);
+      expect(a.db.progress.rp.onMessage(m1, rng25).xp).toBe(25);
       a.db.close();
       const raw = new DatabaseSync(file);
       raw.exec("INSERT INTO rp_channel VALUES ('t1', 'treino', 'staff', 0)");

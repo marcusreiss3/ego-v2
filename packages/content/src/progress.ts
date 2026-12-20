@@ -6,9 +6,10 @@ import type { AttrKey } from './types';
 // ---------- RP automático ----------
 
 export const RP_CONFIG = {
-  /** XP de personagem por mensagem válida num canal de RP. Não precisa de outro jogador. */
-  messageXp: 25,
-  /** Teto de XP de RP por dia (= 20 mensagens). Depois dele a mensagem não conta para nada até o dia virar. */
+  /** XP de personagem por mensagem válida num canal de RP: sorteado nesta faixa. Não precisa de outro jogador. */
+  minXp: 15,
+  maxXp: 30,
+  /** Teto de XP de RP por dia (umas 22 mensagens). Depois dele a mensagem não conta para nada até o dia virar. */
   dailyXp: 500,
   /** Com esta quantidade de mensagens no dia, o RP vale como o treino do dia (missão Treinamento + ciclo do /treino). */
   trainingMessages: 10,
@@ -23,8 +24,8 @@ export const RP_CONFIG = {
   repeatSimilarity: 0.8,
 } as const;
 
-/** Mensagens que pagam por dia. */
-export const RP_DAILY_MESSAGES = RP_CONFIG.dailyXp / RP_CONFIG.messageXp;
+/** XP de uma mensagem de RP: inteiro de minXp a maxXp, todos com a mesma chance. */
+export const rollRpXp = (rng: () => number = Math.random) => RP_CONFIG.minXp + Math.floor(rng() * (RP_CONFIG.maxXp - RP_CONFIG.minXp + 1));
 
 // ---------- maestria de linhagem ----------
 
