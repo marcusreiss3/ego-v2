@@ -878,6 +878,21 @@ export class Stage {
     });
   }
 
+  /** Etiqueta que sobe e some sobre o jogador (ex.: "Batido!" quando fica para trás num drible). */
+  popTag(id: string, text: string, color: string) {
+    const t = this.tokens.get(id);
+    if (!t) return;
+    const tag = textSprite(text, { bg: color, color: "#111", size: 38 });
+    tag.renderOrder = 12;
+    const base = tag.scale.clone();
+    this.addFx(tag, 1300, (k) => {
+      const pop = k < 0.12 ? 0.6 + (k / 0.12) * 0.55 : k < 0.2 ? 1.15 - ((k - 0.12) / 0.08) * 0.15 : 1;
+      tag.scale.set(base.x * pop, base.y * pop, 1);
+      tag.position.copy(t.group.position).setY(2.6 + k * 0.9);
+      (tag.material as THREE.SpriteMaterial).opacity = k > 0.7 ? (1 - k) / 0.3 : 1;
+    });
+  }
+
   shake(ms = 350, amp = 0.35) {
     const base = this.yawOffset;
     void tween(ms, (k) => { this.yawOffset = base + Math.sin(k * 40) * amp * 0.05 * (1 - k); }).then(() => (this.yawOffset = base));

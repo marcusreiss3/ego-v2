@@ -6,6 +6,7 @@ import {
   dribbleChance,
   eq,
   getPlayer,
+  hasStatus,
   inArea,
   isFree,
   moveCells,
@@ -265,7 +266,8 @@ function renderPlan() {
     list.push(btn("Comandar", "+1 a um defensor", { chance: "", icon: "comandar", on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
   } else {
     const tk = o.tackle[0];
-    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    const batido = hasStatus(p, "batido");
+    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : batido ? "Batido: espere um turno" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
     list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
     list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
@@ -576,7 +578,10 @@ function renderHud(msg: StateMsg) {
   $("ta").innerHTML = evView ? `<span class="dot" style="background:${evView.home.color}"></span>${evView.home.tag}` : `<span class="dot" style="background:var(--a)"></span>AZUL`;
   $("tb").innerHTML = evView ? `${evView.away.tag}<span class="dot" style="background:${evView.away.color}"></span>` : `VERMELHO<span class="dot" style="background:var(--b)"></span>`;
   document.body.classList.toggle("in-aula", !!msg.aula);
+  const wasStoppage = stoppageNow;
   stoppageNow = !!st.stoppage && !st.finished;
+  if (stoppageNow && !wasStoppage) banner("+ Acréscimos", "stoppage", 1600);
+  $("clock").classList.toggle("acrescimo", stoppageNow);
   clockBase = msg.aula ? "Tutorial" : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
   drawClock();
   stage.setPlacar({
@@ -596,16 +601,28 @@ function renderHud(msg: StateMsg) {
   // fila: quem age depois (se nada mudar em campo); ★ = turno de foco (portador ou o mais perto da bola)
   const fila = $("fila");
   if (st.finished || msg.aula) fila.replaceChildren();
-  else
+  else {
+    const prox = upcomingActors(st, 4);
+    const chave = prox.map((x) => x.id).join(",");
+    // pisca quando a ordem muda de verdade (ex.: a bola trocou de time), não no avanço normal da fila
+    const antes = fila.dataset.k?.split(",") ?? [];
+    if (antes.length && fila.dataset.k !== chave && antes[1] !== prox[0]?.id) {
+      fila.classList.remove("muda");
+      void fila.offsetWidth;
+      fila.classList.add("muda");
+    }
+    fila.dataset.k = chave;
+    fila.title = "Ordem prevista de quem joga depois. ★ = turno de foco (quem está com a bola, ou o mais perto dela). Muda se a bola trocar de time.";
     fila.innerHTML =
       "Depois: " +
-      upcomingActors(st, 4)
-        .map(({ id, focus }) => {
+      prox
+        .map(({ id, focus }, i) => {
           const q = getPlayer(st, id);
           const nome = q.id === you ? "Você" : q.name.split(" ")[0];
-          return `<span class="t${q.team}${q.id === you ? " eu" : ""}">${focus ? "★" : ""}${nome}</span>`;
+          return `<span class="f">${i ? " › " : ""}<span class="t${q.team}${q.id === you ? " eu" : ""}">${focus ? "★" : ""}${nome}</span></span>`;
         })
-        .join(" › ");
+        .join("");
+  }
   $("feed").replaceChildren(...msg.feed.map((t) => Object.assign(document.createElement("div"), { textContent: t })));
 
   const p = you ? getPlayer(st, you) : null;
@@ -716,6 +733,7 @@ async function playEvent(e: MatchEvent) {
       return playRoll(e.roll, names());
     case "status":
       if (e.status === "caido" && e.on) return stage.fall(e.id);
+      if (e.status === "batido" && e.on) { stage.popTag(e.id, "Batido!", "#ffb86b"); return wait(350); }
       return;
     case "text":
       banner(e.text, e.tone, e.tone === "goal" ? 2100 : 760);

@@ -44,6 +44,7 @@ export const STATUS_ICON: Partial<Record<StatusId | "cansado", string>> = {
   marcado: "estado-marcado",
   humilhado: "estado-humilhado",
   embalado: "estado-embalado",
+  batido: "estado-batido",
   em_fluxo: "estado-em-fluxo",
   protegendo: "acao-proteger",
   pedindo: "bola",

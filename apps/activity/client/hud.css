@@ -181,4 +181,12 @@ body.in-aula #top { top: 12px; }
 #fila .tB { color: #ff9aa5; }
 #fila .eu { color: #fff; text-decoration: underline; }
 body.in-aula #fila { display: none !important; }
-@media (max-width: 700px) { #fila { font-size: 9px; } }
+#fila.muda { animation: fila-muda .6s ease-out; }
+@keyframes fila-muda { 0% { box-shadow: 0 0 0 2px #f5c542; color: #fff; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (max-width: 700px) { #fila { font-size: 10px; } #fila .f:nth-child(n+4) { display: none; } }
+@media (max-height: 500px) and (pointer: coarse) { #fila { font-size: 10px; } #fila .f:nth-child(n+4) { display: none; } }
+
+/* acréscimos: relógio âmbar pulsando + banner próprio */
+#clock.acrescimo { color: #ffcf6b !important; font-weight: 700; animation: acrescimo 1.1s ease-in-out infinite; }
+@keyframes acrescimo { 50% { opacity: .55; } }
+#banner.stoppage { --borda: #f5a524; color: #ffcf6b; }
