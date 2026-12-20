@@ -125,7 +125,7 @@ type Premium = StorePremium & {
 type Progression = {
   attrs: { spent: number; byAttr: Record<AttrKey, { spent: number; trained: number; stored: number; effective: number; cap: number }> };
   missions: { daily: MissionPeriodView; weekly: MissionPeriodView };
-  rpGoal: { day: string; xp: number; blocks: number; goal: number; completed: boolean; maxXp: number };
+  rpGoal: { day: string; xp: number; messages: number; goal: number; completed: boolean };
 };
 
 const $ = (s: string) => document.querySelector(s) as HTMLElement;

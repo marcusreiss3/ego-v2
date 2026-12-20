@@ -103,24 +103,24 @@ describe('Passe de Batalha: XP pelos eventos de progressão', () => {
   it('XP vai para a temporada ativa no momento do evento; sem temporada não conta; para no nível 50', () => {
     const { db, clock } = world();
     publish(db, 's1', { startsAt: T0 + DAY, endsAt: T0 + 10 * DAY });
-    expect(db.pass.onEvent('a', 'antes', 'cena')).toBe(0);
+    expect(db.pass.onEvent('a', 'antes', 'rp-mensagem')).toBe(0);
     clock.t = T0 + 2 * DAY;
-    expect(db.pass.onEvent('a', 'durante', 'cena')).toBeGreaterThan(0);
+    expect(db.pass.onEvent('a', 'durante', 'rp-mensagem')).toBeGreaterThan(0);
     reach(db, 'a', 50);
     const max = passXpForLevel(db.pass.active()!.data.xpBands, 50);
     db.pass.onEvent('a', 'extra', 'missao-semanal');
     expect(db.pass.view('a')).toMatchObject({ level: 50, xp: max, max: true });
     clock.t = T0 + 11 * DAY;
-    expect(db.pass.onEvent('a', 'depois', 'cena')).toBe(0);
+    expect(db.pass.onEvent('a', 'depois', 'rp-mensagem')).toBe(0);
   });
 
   it('staff configura quanto cada atividade vale (0 = não conta)', () => {
     const { db } = world();
     publish(db);
-    db.pass.setXp('cena', 0);
-    expect(db.pass.onEvent('a', 'c1', 'cena')).toBe(0);
-    db.pass.setXp('cena', 333);
-    expect(db.pass.onEvent('a', 'c2', 'cena')).toBe(333);
+    db.pass.setXp('rp-mensagem', 0);
+    expect(db.pass.onEvent('a', 'c1', 'rp-mensagem')).toBe(0);
+    db.pass.setXp('rp-mensagem', 333);
+    expect(db.pass.onEvent('a', 'c2', 'rp-mensagem')).toBe(333);
     expect(db.pass.onEvent('a', 'x', 'desconhecido')).toBe(0);
   });
 });
@@ -206,7 +206,7 @@ describe('Passe de Batalha: premium e resgates', () => {
     expect(v.canBuy).toBe(false);
     db.grantShards('a', 999, 'apoio');
     expect(db.pass.buyPremium('a').ok).toBe(false);
-    expect(db.pass.onEvent('a', 'tarde', 'cena')).toBe(0);
+    expect(db.pass.onEvent('a', 'tarde', 'rp-mensagem')).toBe(0);
     expect(db.pass.claim('a', 5, 'free').ok).toBe(true);
     clock.t = T0 + 34 * DAY;
     expect(db.pass.view('a').season).toBeNull();

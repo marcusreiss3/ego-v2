@@ -9,7 +9,7 @@ import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXT
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
 import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COSTS } from './traits';
-import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, SCENE_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
+import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, RP_DAILY_MESSAGES, TRAINING_CYCLE, masteryForLevel } from './progress';
 import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
 import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
 import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
@@ -396,15 +396,15 @@ export const GUIDES: Guide[] = [
     title: 'XP de RP',
     summary: 'Como as mensagens de roleplay viram XP de personagem.',
     status: 'ativo',
-    where: 'Canais de RP marcados pela staff (canal, thread ou categoria)',
+    where: 'Tokyo, Kyoto, os trens, a estrada e o Complexo Blue Lock (inclui os posts das escolas e blocos)',
     reqs: ['Ficha aprovada.', 'Escrever nos canais de RP.'],
-    tags: ['rp', 'roleplay', 'cena', 'mensagem', 'bloco'],
+    tags: ['rp', 'roleplay', 'cena', 'mensagem', 'treino'],
     body: [
       { t: 'list', items: [
-        `Mensagem válida: pelo menos **${RP_CONFIG.minChars} caracteres** de texto e **${RP_CONFIG.minDistinctWords} palavras diferentes**, sem comando, sem repetir mensagens recentes e com ${RP_CONFIG.minIntervalMs / 1000} s desde a última válida.`,
-        `A cada bloco de 10 minutos com pelo menos ${RP_CONFIG.blockMinMessages} mensagens válidas e ${RP_CONFIG.blockMinChars} caracteres, você ganha **${RP_CONFIG.blockXp} XP**.`,
-        `Máximo de ${RP_CONFIG.maxBlocksPerDay} blocos por dia (**${RP_CONFIG.maxBlocksPerDay * RP_CONFIG.blockXp} XP**).`,
-        `**Cena:** mensagens válidas no mesmo canal sem pausa de mais de 30 minutos, com ${SCENE_CONFIG.minParticipants}+ participantes e ${SCENE_CONFIG.minMessages}+ mensagens suas respondendo a outra pessoa. Conta para as missões de Narrativa.`,
+        `Cada mensagem nos canais de RP dá **${RP_CONFIG.messageXp} XP** na hora, até **${RP_CONFIG.dailyXp} XP por dia** (${RP_DAILY_MESSAGES} mensagens).`,
+        'Pode ser sozinho: não precisa de outro jogador nem de tempo mínimo de cena.',
+        `Para contar: **${RP_CONFIG.minChars} caracteres** de texto ou mais, ${RP_CONFIG.minIntervalMs / 1000} s desde a última que contou, sem repetir mensagem e sem ser comando.`,
+        `As mensagens enchem as missões de Narrativa. Com **${RP_CONFIG.trainingMessages} no dia**, o RP também vale como o treino do dia: missão Treinamento e 1 sessão do \`/treino\`.`,
       ] },
       { t: 'tip', text: 'Bots e webhooks (Tupperbox etc.) não contam. O texto das mensagens não é guardado.' },
     ],
@@ -429,7 +429,7 @@ export const GUIDES: Guide[] = [
       { t: 'h', text: 'Treinamento especializado (/treino)' },
       { t: 'list', items: [
         'Escolha 1 atributo em foco. O ciclo pede **' + TRAINING_CYCLE.sessions + ' sessões em dias diferentes** e dura pelo menos **' + TRAINING_CYCLE.minDays + ' dias**; no fim, +1 permanente nesse atributo.',
-        'Sessão válida: um treino focado do atributo em foco na Activity, ou uma sessão narrada (3 mensagens válidas) num canal de treino.',
+        'Sessão válida: um treino focado do atributo em foco na Activity, ou ' + RP_CONFIG.trainingMessages + ' mensagens de RP no mesmo dia.',
         'Limite total de pontos treinados: nível ÷ 5 (arredondado para baixo). Trocar o foco abandona o ciclo.',
         'Goleiro treina Reflexo no lugar de Finalização.',
       ] },
@@ -517,7 +517,7 @@ export const GUIDES: Guide[] = [
         ['Check-in diário', 'Botão no `/missoes`.'],
         ['Tutorial', 'Cai sozinha ao terminar as lições da Activity, uma vez por conta.'],
         ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
-        ['XP de RP', 'Automático a cada bloco válido.'],
+        ['XP de RP', 'Na hora, a cada mensagem válida.'],
         ['Eventos', 'Automático no fim do evento (colocação e prêmios individuais).'],
       ] },
       { t: 'tip', text: 'Toda moeda e todo XP passam por um registro com chave única: o mesmo pagamento nunca acontece duas vezes.' },

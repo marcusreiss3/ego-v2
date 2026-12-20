@@ -2,13 +2,13 @@
 // É a única porta para recompensas — o bot, a Activity e o site chamam daqui (nunca calculam XP sozinhos).
 
 import { randomUUID } from 'node:crypto';
-import { DRILL_DEFS, levelFromXp, LEVEL_UNLOCKS, MASTERY_REWARDS, RP_CONFIG, type AttrKey, type BotDifficulty, type DrillId } from '@ego/content';
+import { DRILL_DEFS, levelFromXp, LEVEL_UNLOCKS, MASTERY_REWARDS, type AttrKey, type BotDifficulty, type DrillId } from '@ego/content';
 import { attrBreakdown, sumAttrs, type CharacterRow } from '../character';
 import { createBuilds } from './builds';
 import type { Ctx } from './ctx';
 import { createMastery, type MasteryAward } from './mastery';
 import { createMissions, type MissionRow } from './missions';
-import { createRp } from './rp';
+import { createRp, type ChannelKind } from './rp';
 import { createTraining } from './training';
 import { createXp } from './xp';
 
@@ -148,7 +148,7 @@ export function createProgress(ctx: Ctx) {
       });
     },
 
-    adminChannel(staffId: string, channelId: string, kind: 'rp' | 'treino' | 'bloqueado' | null) {
+    adminChannel(staffId: string, channelId: string, kind: ChannelKind | null) {
       ctx.tx(() => {
         rp.setChannel(channelId, kind, staffId);
         audit(staffId, 'canal', channelId, { kind });
@@ -207,7 +207,7 @@ export function createProgress(ctx: Ctx) {
       masteryRewards: MASTERY_REWARDS,
       training: training.view(c.discordId),
       missions: missions.view(c.discordId),
-      rpGoal: { ...rp.dailyGoal(c.discordId), maxXp: RP_CONFIG.maxBlocksPerDay * RP_CONFIG.blockXp },
+      rpGoal: rp.dailyGoal(c.discordId),
       builds: { slots: builds.slotsAt(c.level), active: c.builds.active, saved: c.builds.slots.map((b) => (b ? { lineages: b.lineages, savedAt: b.savedAt } : null)), lastSwapDay: c.builds.lastSwapDay },
       history: xp.history(c.discordId, { limit: 20 }),
     };

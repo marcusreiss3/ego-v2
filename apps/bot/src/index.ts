@@ -49,6 +49,7 @@ import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
+import { marcarCanaisRp } from "./canais-rp";
 import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
@@ -161,7 +162,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
       },
       {
         name: "canal",
-        description: "Canais de RP (XP automático), de treino e sem XP — vale canal, thread ou categoria",
+        description: "Canais de RP (XP por mensagem) e sem XP — vale canal, thread ou categoria",
         type: ApplicationCommandOptionType.Subcommand,
         options: [
           {
@@ -171,8 +172,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
             required: true,
             choices: [
               { name: "Listar", value: "listar" },
-              { name: "Marcar como RP (XP automático)", value: "rp" },
-              { name: "Marcar como treino", value: "treino" },
+              { name: "Marcar como RP (XP por mensagem)", value: "rp" },
               { name: "Marcar como sem XP", value: "bloqueado" },
               { name: "Remover configuração", value: "remover" },
             ],
@@ -304,6 +304,7 @@ client.once(Events.ClientReady, async (c) => {
   await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
   await ensureSiteInfo(repo, c).catch((err) => console.error("mensagem do site:", err));
   await boost.start().catch((err) => console.error("boost:", err));
+  if (RP_ON) marcarCanaisRp(repo, c);
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
@@ -313,6 +314,8 @@ client.once(Events.ClientReady, async (c) => {
 
 client.on(Events.MessageCreate, (m) => boost.onMessage(m));
 client.on(Events.GuildMemberUpdate, (old, m) => boost.onMemberUpdate(old, m));
+client.on(Events.GuildMemberRemove, (m) => boost.onMemberRemove(m));
+client.on(Events.GuildUpdate, (old, g) => boost.onGuildUpdate(old, g));
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
 client.on(Events.GuildMemberAdd, (m) => void cargos.entrou(m).catch((err) => console.error("cargos de quem voltou:", err)));
 
@@ -508,12 +511,12 @@ async function onAdmin(i: ChatInputCommandInteraction) {
     const ch = i.options.getChannel("canal");
     if (acao !== "listar") {
       if (!ch) return i.reply(notice("Escolha o canal (ou categoria)."));
-      repo.progress.adminChannel(staff, ch.id, acao === "remover" ? null : (acao as "rp" | "treino" | "bloqueado"));
+      repo.progress.adminChannel(staff, ch.id, acao === "remover" ? null : (acao as "rp" | "bloqueado"));
     }
     const list = repo.progress.rp.channels();
     const by = (k: string) => list.filter((x) => x.kind === k).map((x) => `<#${x.channelId}>`).join(" ") || "—";
-    const head = acao === "listar" ? "" : `${e("check-in")} <#${ch!.id}> ${acao === "remover" ? "sem configuração" : `marcado como **${acao === "rp" ? "RP" : acao === "treino" ? "treino" : "sem XP"}**`}.\n`;
-    return i.reply(notice(`${head}**RP (XP automático):** ${by("rp")}\n**Treino:** ${by("treino")}\n**Sem XP:** ${by("bloqueado")}\n-# Categoria vale para os canais e threads dentro dela. Prioridade: sem XP > treino > RP. Canais de treino nunca dão XP de RP.`, OK));
+    const head = acao === "listar" ? "" : `${e("check-in")} <#${ch!.id}> ${acao === "remover" ? "sem configuração" : `marcado como **${acao === "rp" ? "RP" : "sem XP"}**`}.\n`;
+    return i.reply(notice(`${head}**RP (XP por mensagem):** ${by("rp")}\n**Sem XP:** ${by("bloqueado")}\n-# Categoria vale para os canais e threads dentro dela. Sem XP vence RP.`, OK));
   }
   if (sub === "missao-campo") {
     const periodo = i.options.getString("periodo", true);

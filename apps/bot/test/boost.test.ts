@@ -1,0 +1,93 @@
+import { openDb } from "@ego/db";
+import { Collection, MessageType, SnowflakeUtil } from "discord.js";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+vi.mock("../src/fixa", () => ({ ensureMessage: async () => {} }));
+const { setupBoost } = await import("../src/boost");
+
+const T0 = Date.UTC(2026, 11, 20, 12);
+const MIN = 60_000;
+
+function mundo() {
+  const db = openDb(":memory:");
+  const membros = new Map<string, { id: string; premiumSinceTimestamp: number | null }>();
+  const msgs: { id: string; type: MessageType; author: { id: string }; createdTimestamp: number }[] = [];
+  const log: string[] = [];
+  const g = {
+    id: "g",
+    premiumSubscriptionCount: 0,
+    members: { fetch: async () => new Collection(membros) },
+    systemChannelFlags: { has: () => false },
+    systemChannel: {
+      messages: {
+        fetch: async ({ after, limit }: { after: string; limit: number }) =>
+          new Collection(msgs.filter((m) => BigInt(m.id) > BigInt(after)).slice(0, limit).reverse().map((m) => [m.id, m] as const)),
+      },
+    },
+  };
+  const canal = { guildId: "g", isDMBased: () => false, isSendable: () => true, send: async (m: unknown) => void log.push(JSON.stringify(m)) };
+  const client = { channels: { fetch: async () => canal }, guilds: { fetch: async () => g }, users: { fetch: async () => ({ send: async () => {} }) } };
+  const boost = setupBoost(db, client as never);
+  return {
+    db, g, membros, log, boost,
+    boosta(id: string, n = 1) {
+      if (!membros.get(id)?.premiumSinceTimestamp) membros.set(id, { id, premiumSinceTimestamp: Date.now() });
+      for (let i = 0; i < n; i++) msgs.push({ id: SnowflakeUtil.generate({ timestamp: Date.now() }).toString(), type: MessageType.GuildBoost, author: { id }, createdTimestamp: Date.now() });
+      g.premiumSubscriptionCount += n;
+    },
+    n: (id: string) => db.boost.view(id).boosts,
+  };
+}
+
+beforeEach(() => void vi.useFakeTimers({ now: T0 }));
+afterEach(() => void vi.useRealTimers());
+
+it("conta pelo histórico, inclusive o que veio com o bot desligado, e nunca duas vezes", async () => {
+  const m = mundo();
+  m.boosta("a", 2);
+  m.db.boost.atLeast("a", 1); // a versão antiga tinha contado só 1
+  await vi.advanceTimersByTimeAsync(5 * MIN);
+  await m.boost.start();
+  expect(m.n("a")).toBe(2);
+  expect(m.db.shards("a").balance).toBe(500);
+  m.boosta("a");
+  m.boosta("b");
+  await vi.advanceTimersByTimeAsync(30 * MIN);
+  expect([m.n("a"), m.n("b")]).toEqual([3, 1]);
+  expect(m.db.shards("a").balance).toBe(750);
+});
+
+it("percebe quem tirou tudo, quem saiu do servidor e quem tirou só um", async () => {
+  const m = mundo();
+  m.boosta("a", 2);
+  m.boosta("b");
+  m.boosta("c");
+  await vi.advanceTimersByTimeAsync(5 * MIN);
+  await m.boost.start();
+  m.membros.get("b")!.premiumSinceTimestamp = null;
+  m.membros.delete("c");
+  m.g.premiumSubscriptionCount = 1;
+  await vi.advanceTimersByTimeAsync(30 * MIN);
+  expect([m.n("a"), m.n("b"), m.n("c")]).toEqual([1, 0, 0]);
+  expect(m.log.some((x) => x.includes("<@b> tirou o boost"))).toBe(true);
+  expect(m.log.some((x) => x.includes("<@c> saiu do servidor"))).toBe(true);
+  expect(m.log.some((x) => x.includes("<@a> tirou parte"))).toBe(true);
+  // voltou a impulsionar: conta de novo, sem pagar outra vez
+  const antes = m.db.shards("b").balance;
+  m.boosta("b");
+  await vi.advanceTimersByTimeAsync(20 * MIN);
+  expect(m.n("b")).toBe(1);
+  expect(m.db.shards("b").balance).toBe(antes);
+});
+
+it("sem saber de quem é a diferença, avisa a staff uma vez e não mexe em ninguém", async () => {
+  const m = mundo();
+  m.boosta("a", 2);
+  m.boosta("b", 2);
+  await vi.advanceTimersByTimeAsync(5 * MIN);
+  await m.boost.start();
+  m.g.premiumSubscriptionCount = 3;
+  await vi.advanceTimersByTimeAsync(60 * MIN);
+  expect([m.n("a"), m.n("b")]).toEqual([2, 2]);
+  expect(m.log.filter((x) => x.includes("contagem do bot")).length).toBe(1);
+});

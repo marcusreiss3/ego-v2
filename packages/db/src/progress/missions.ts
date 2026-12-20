@@ -1,4 +1,4 @@
-// Missões com progresso automático. Cada fonte (partida, cena, treino) entra uma vez só (progress_event) e pode
+// Missões com progresso automático. Cada fonte (partida, mensagem de RP, treino) entra uma vez só (progress_event) e pode
 // alimentar várias missões ao mesmo tempo (diária e semanal) — a sobreposição é intencional.
 // Concluir paga na hora (XP pelo xp_ledger, moedas pelo currency_ledger), uma única vez por missão e período.
 
@@ -103,7 +103,7 @@ export function createMissions(ctx: Ctx, xp: XpService) {
 
     /**
      * Uma atividade concluída alimenta as missões. `ref` identifica a fonte: a mesma ref nunca conta duas vezes
-     * para o mesmo jogador (reinício do bot, partida reenviada, cena repetida).
+     * para o mesmo jogador (reinício do bot, partida reenviada, mensagem repetida).
      */
     applyEvent(discordId: string, ref: string, kind: string, stats: Stats): MissionRow[] {
       return ctx.tx(() => {

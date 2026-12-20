@@ -1,7 +1,7 @@
 // Telas da progressão (Components V2): /missoes, /treino, /build, consultas da staff e avisos por DM.
 // Os dados vêm sempre do banco (repo.progress), nunca de contadores em memória.
 
-import { ATTR_LABEL, BUILD_SLOT2_LEVEL, CHECKIN_REWARD, getLineage, getMission, MASTERY_REWARDS, MATERIAL_LABEL, TRAINING_CYCLE, type AttrKey, type MaterialId } from "@ego/content";
+import { ATTR_LABEL, BUILD_SLOT2_LEVEL, CHECKIN_REWARD, getLineage, getMission, MASTERY_REWARDS, MATERIAL_LABEL, RP_CONFIG, TRAINING_CYCLE, type AttrKey, type MaterialId } from "@ego/content";
 import { timeZone, type CharacterRow, type LedgerRow, type MissionRow, type Repo } from "@ego/db";
 import { faixaArt, type Faixa } from "./art/telas";
 import { COR, RAR } from "./art/kit";
@@ -131,8 +131,8 @@ export function trainingScreen(repo: Repo, c: CharacterRow, opts: { msg?: string
       [
         `**Como treinar** (1 sessão por dia conta para o ciclo):`,
         `▸ Activity: treino focado do atributo em foco (Finalização, Rondo, Circuito, Arrancada, Muralha, Duelo, Reflexo).`,
-        `▸ RP: uma sessão narrada num canal de treino (3 mensagens de verdade).`,
-        `-# Qualquer treino válido também completa a missão diária de Treinamento. O treino em si não dá XP de personagem.`,
+        `▸ RP: ${RP_CONFIG.trainingMessages} mensagens nos canais de RP no mesmo dia, mesmo sozinho.`,
+        `-# Qualquer treino válido também completa a missão diária de Treinamento. O treino em si não dá XP de personagem; as mensagens de RP dão.`,
       ].join("\n"),
     ),
   );
@@ -195,7 +195,7 @@ export function adminXpScreen(repo: Repo, c: CharacterRow, kind?: "char" | "mast
   const hist = repo.progress.xp.history(c.discordId, { kind, limit: 15 });
   const totals = repo.progress.xp.totalsBySource(c.discordId, Date.now() - 7 * 86_400_000);
   return [
-    text(`## ${e("xp")} ${c.name} · XP\nNível **${s.level}** · ${num(s.xp.into)}/${num(s.xp.need)} · total **${num(s.xp.total)}**${s.prestige.xp ? ` · prestígio ${s.prestige.level} (${num(s.prestige.xp)})` : ""}\nRP hoje: ${s.rpGoal.xp}/${s.rpGoal.goal} (${s.rpGoal.blocks} blocos)${s.rpGoal.completed ? " · meta concluída" : ""}`),
+    text(`## ${e("xp")} ${c.name} · XP\nNível **${s.level}** · ${num(s.xp.into)}/${num(s.xp.need)} · total **${num(s.xp.total)}**${s.prestige.xp ? ` · prestígio ${s.prestige.level} (${num(s.prestige.xp)})` : ""}\nRP hoje: ${s.rpGoal.xp}/${s.rpGoal.goal} (${s.rpGoal.messages} mensagens)${s.rpGoal.completed ? " · meta concluída" : ""}`),
     sep(),
     text(`**Últimos 7 dias por fonte:** ${totals.map((t) => `${t.source} ${num(t.xp)} (${t.count})`).join(" · ") || "nada"}`),
     text(`**xp_ledger** ${kind ? `(${kind === "char" ? "personagem" : "maestria"})` : ""}\n${hist.map(ledgerLine).join("\n") || "vazio"}`.slice(0, 3900)),

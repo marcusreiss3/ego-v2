@@ -9,7 +9,6 @@ import {
   masteryGain,
   MASTERY_FARM,
   PRESTIGE_XP,
-  RP_CONFIG,
   trainingPointLimit,
   XP_CAP,
   xpForLevel,
@@ -130,7 +129,7 @@ describe('RP automático', () => {
     db.progress.rp.setChannel('rp1', 'rp', 'staff');
     expect(say(db, 'a', 'rp1', T0, 'oi tudo bem').reason).toBe('curta');
     expect(say(db, 'a', 'rp1', T0 + MIN, `!rank ${rpText()}`).reason).toBe('comando');
-    expect(say(db, 'a', 'rp1', T0 + 2 * MIN, 'palavra '.repeat(40)).valid).toBe(false);
+    expect(say(db, 'a', 'rp1', T0 + 2 * MIN, 'palavra '.repeat(40)).reason).toBe('repetitiva');
     const text = rpText();
     expect(say(db, 'a', 'rp1', T0 + 3 * MIN, text).valid).toBe(true);
     expect(say(db, 'a', 'rp1', T0 + 3 * MIN + 10_000).reason).toBe('rápida demais');
@@ -138,96 +137,83 @@ describe('RP automático', () => {
     expect(db.progress.rp.onMessage({ messageId: 'bot1', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: T0 + 6 * MIN, isBot: true }).valid).toBe(false);
     // canal não configurado não conta
     expect(say(db, 'a', 'outro', T0 + 7 * MIN).kind).toBeNull();
+    // jeitos comuns de narrar não são comando
+    for (const [i, t] of ['- Chega de treino por hoje, vamos para casa descansar.', '... o atacante respira fundo e encara o goleiro.', '*Ele caminha devagar até a quadra vazia de Tokyo.*'].entries())
+      expect(say(db, 'a', 'rp1', T0 + (8 + i) * MIN, t).xp).toBe(25);
   });
 
-  it('paga 50 XP por bloco de 10 min válido, até 500 por dia, e a meta interna não paga a mais', () => {
+  it('cada mensagem paga 25 XP na hora, sozinho e com qualquer intervalo, até 500 por dia', () => {
     const { db } = clockDb();
     withChars(db, 'a');
     db.progress.rp.setChannel('rp1', 'rp', 'staff');
-    const start = Math.ceil(T0 / RP_CONFIG.blockMs) * RP_CONFIG.blockMs;
-    let total = 0;
-    for (let b = 0; b < 14; b++) {
-      const at = start + b * RP_CONFIG.blockMs;
-      total += say(db, 'a', 'rp1', at + MIN).xp; // 1 mensagem: ainda não fecha bloco
-      total += say(db, 'a', 'rp1', at + 3 * MIN).xp;
-    }
-    expect(total).toBe(500);
-    expect(db.getCharacter('a')!.xpTotal).toBe(500);
-    const goal = db.progress.rp.dailyGoal('a', start + MIN);
-    expect(goal).toMatchObject({ xp: 500, blocks: 10, goal: 500, completed: true });
-    // a meta não aparece nas missões
-    const v = db.progress.missions.view('a');
-    expect([...v.daily.missions, ...v.weekly.missions].some((m) => m.def.stat === ('rp' as never))).toBe(false);
+    for (let i = 0; i < 20; i++) expect(say(db, 'a', 'rp1', T0 + i * MIN).xp).toBe(25);
+    expect(say(db, 'a', 'rp1', T0 + 20 * MIN)).toMatchObject({ xp: 0, reason: 'limite do dia' });
+    const rpXp = () => db.progress.xp.totalsBySource('a').find((s) => s.source === 'rp')!.xp;
+    expect(rpXp()).toBe(500);
+    expect(db.progress.rp.dailyGoal('a')).toMatchObject({ xp: 500, messages: 20, goal: 500, completed: true });
+    // no dia seguinte volta a pagar
+    expect(say(db, 'a', 'rp1', T0 + DAY).xp).toBe(25);
   });
 
-  it('uma palavra por mensagem nunca fecha bloco', () => {
+  it('categoria configurada vale para os canais e posts dentro dela; sem XP vence', () => {
     const { db } = clockDb();
-    withChars(db, 'a');
-    db.progress.rp.setChannel('rp1', 'rp', 'staff');
-    for (let i = 0; i < 60; i++) say(db, 'a', 'rp1', T0 + i * 40_000, `palavra${i}`);
-    expect(db.getCharacter('a')!.xpTotal).toBe(0);
-  });
-
-  it('canal de treino não dá XP de RP; categoria configurada vale para os canais dentro dela; bloqueado vence', () => {
-    const { db } = clockDb();
-    withChars(db, 'a');
     db.progress.rp.setChannel('cat', 'rp', 'staff');
-    db.progress.rp.setChannel('treino1', 'treino', 'staff');
     db.progress.rp.setChannel('off', 'bloqueado', 'staff');
     expect(db.progress.rp.channelKind('canal-na-cat', ['cat'])).toBe('rp');
-    expect(db.progress.rp.channelKind('treino1', ['cat'])).toBe('treino');
+    expect(db.progress.rp.channelKind('post', ['forum', 'cat'])).toBe('rp');
     expect(db.progress.rp.channelKind('off', ['cat'])).toBe('bloqueado');
-    for (let i = 0; i < 6; i++) say(db, 'a', 'treino1', T0 + i * 2 * MIN);
-    // XP de personagem só pela missão de treinamento (50), nunca pelo RP automático
-    const sources = db.progress.xp.totalsBySource('a');
-    expect(sources.find((s) => s.source === 'rp')).toBeUndefined();
   });
 
-  it('reiniciar o bot (reabrir o banco) e reprocessar a mesma mensagem não paga de novo', () => {
+  it('reabrir o banco: a mesma mensagem não paga de novo, canal de treino vira RP e a Narrativa antiga é convertida', () => {
     const dir = mkdtempSync(join(tmpdir(), 'ego-rp-'));
     const file = join(dir, 'ego.db');
     try {
       const a = clockDb(file);
       withChars(a.db, 'a');
       a.db.progress.rp.setChannel('rp1', 'rp', 'staff');
-      const start = Math.ceil(T0 / RP_CONFIG.blockMs) * RP_CONFIG.blockMs;
-      const m1 = { messageId: 'm1', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: start + MIN };
-      const m2 = { messageId: 'm2', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: start + 3 * MIN };
-      a.db.progress.rp.onMessage(m1);
-      expect(a.db.progress.rp.onMessage(m2).xp).toBe(50);
+      const m1 = { messageId: 'm1', authorId: 'a', channelId: 'rp1', content: rpText(), createdAt: T0 };
+      expect(a.db.progress.rp.onMessage(m1).xp).toBe(25);
       a.db.close();
-      const b = clockDb(file);
-      expect(b.db.progress.rp.onMessage(m2).reason).toBe('já processada');
-      expect(b.db.progress.rp.onMessage(m1).reason).toBe('já processada');
-      expect(b.db.getCharacter('a')!.xpTotal).toBe(50);
-      b.db.close();
+      const raw = new DatabaseSync(file);
+      raw.exec("INSERT INTO rp_channel VALUES ('t1', 'treino', 'staff', 0)");
+      raw.exec("UPDATE mission_progress SET goal = 1, progress = 0 WHERE mission_id = 'd_narrativa'");
+      raw.exec("UPDATE mission_progress SET goal = 5, progress = 2 WHERE mission_id = 'w_narrativa'");
+      raw.close();
+      for (let i = 0; i < 2; i++) {
+        const b = clockDb(file);
+        expect(b.db.progress.rp.onMessage(m1).reason).toBe('já processada');
+        expect(b.db.getCharacter('a')!.xpTotal).toBe(25);
+        expect(b.db.progress.rp.channelKind('t1')).toBe('rp');
+        const v = b.db.progress.missions.view('a');
+        expect(v.daily.missions[0]).toMatchObject({ missionId: 'd_narrativa', goal: 5, progress: 0 });
+        expect(v.weekly.missions[0]).toMatchObject({ missionId: 'w_narrativa', goal: 30, progress: 12 });
+        b.db.close();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 });
 
-describe('cenas e missões', () => {
-  it('cena com 2 jogadores e 3 mensagens conta uma vez para cada (diária e semanal)', () => {
-    const { db } = clockDb();
-    withChars(db, 'a', 'b');
-    db.progress.rp.setChannel('rp1', 'rp', 'staff');
-    say(db, 'a', 'rp1', T0);
-    say(db, 'b', 'rp1', T0 + 2 * MIN);
-    const r = say(db, 'a', 'rp1', T0 + 4 * MIN);
-    expect(r.sceneCredits.sort()).toEqual(['a', 'b']);
-    // mais mensagens na mesma cena não contam de novo
-    expect(say(db, 'b', 'rp1', T0 + 6 * MIN).sceneCredits).toEqual([]);
-    const v = db.progress.missions.view('a');
-    expect(v.daily.missions.find((m) => m.def.category === 'narrativa')!.completedAt).toBeTruthy();
-    expect(v.weekly.missions.find((m) => m.def.category === 'narrativa')!.progress).toBe(1);
-  });
-
-  it('um jogador sozinho não completa cena', () => {
+describe('missões', () => {
+  it('RP sozinho: 5 mensagens fecham a Narrativa do dia e 10 valem como o treino do dia', () => {
     const { db } = clockDb();
     withChars(db, 'a');
     db.progress.rp.setChannel('rp1', 'rp', 'staff');
-    for (let i = 0; i < 5; i++) expect(say(db, 'a', 'rp1', T0 + i * 2 * MIN).sceneCredits).toEqual([]);
+    const daily = (cat: string) => db.progress.missions.view('a').daily.missions.find((m) => m.def.category === cat)!;
+    for (let i = 0; i < 4; i++) say(db, 'a', 'rp1', T0 + i * MIN);
+    expect(daily('narrativa')).toMatchObject({ progress: 4, completedAt: null });
+    say(db, 'a', 'rp1', T0 + 4 * MIN);
+    expect(daily('narrativa').completedAt).toBeTruthy();
+    for (let i = 5; i < 9; i++) expect(say(db, 'a', 'rp1', T0 + i * MIN).trainingSession).toBe(false);
+    expect(daily('treinamento').completedAt).toBeNull();
+    expect(say(db, 'a', 'rp1', T0 + 9 * MIN).trainingSession).toBe(true);
+    expect(daily('treinamento').completedAt).toBeTruthy();
+    // foco escolhido depois das 10: a próxima mensagem ainda conta hoje, uma vez só
+    expect(db.progress.chooseFocus('a', 'passe').ok).toBe(true);
+    for (let i = 10; i < 13; i++) say(db, 'a', 'rp1', T0 + i * MIN);
+    expect(db.progress.training.view('a')!.sessionDays).toEqual([dayKey(T0)]);
+    expect(db.progress.missions.view('a').weekly.missions.find((m) => m.def.category === 'narrativa')!.progress).toBe(13);
   });
 
   it('três diárias completas dão 200 XP no total com o bônus, uma vez só', () => {
@@ -235,7 +221,7 @@ describe('cenas e missões', () => {
     withChars(db, 'a');
     db.setSetting('missoes.campo_diaria', 'd_jogar3');
     const p = db.progress;
-    p.missions.applyEvent('a', 'cena:x', 'cena', { scenes: 1 });
+    p.missions.applyEvent('a', 'rp:x', 'rp-mensagem', { rpMessages: 5 });
     p.missions.applyEvent('a', 'treino:x', 'treino', { trainings: 1 });
     for (let i = 0; i < 3; i++) p.missions.applyEvent('a', `partida:${i}`, 'partida', { matches: 1 });
     const v = p.missions.view('a');
@@ -244,8 +230,8 @@ describe('cenas e missões', () => {
     const daily = p.xp.history('a', { kind: 'char', limit: 50 }).filter((h) => h.ref.startsWith('missao:d:'));
     expect(daily.reduce((s, h) => s + h.delta, 0)).toBe(200);
     // repetir eventos não paga de novo
-    p.missions.applyEvent('a', 'cena:x', 'cena', { scenes: 1 });
-    p.missions.applyEvent('a', 'cena:y', 'cena', { scenes: 1 });
+    p.missions.applyEvent('a', 'rp:x', 'rp-mensagem', { rpMessages: 5 });
+    p.missions.applyEvent('a', 'rp:y', 'rp-mensagem', { rpMessages: 5 });
     const again = p.xp.history('a', { kind: 'char', limit: 50 }).filter((h) => h.ref.startsWith('missao:d:'));
     expect(again.length).toBe(4);
   });
@@ -290,14 +276,14 @@ describe('cenas e missões', () => {
     const { db, clock } = clockDb();
     withChars(db, 'a');
     clock.t = sat;
-    db.progress.missions.applyEvent('a', 'cena:1', 'cena', { scenes: 1 });
+    db.progress.missions.applyEvent('a', 'rp:1', 'rp-mensagem', { rpMessages: 5 });
     const before = db.progress.missions.view('a');
     expect(before.weekly.key).toBe('w:2026-12-06');
     clock.t = sun;
     const after = db.progress.missions.view('a');
     expect(after.weekly.key).toBe('w:2026-12-13');
     expect(after.daily.missions.every((m) => !m.completedAt)).toBe(true);
-    expect(db.progress.missions.history('a', 'w:2026-12-06').find((m) => m.def.category === 'narrativa')!.progress).toBe(1);
+    expect(db.progress.missions.history('a', 'w:2026-12-06').find((m) => m.def.category === 'narrativa')!.progress).toBe(5);
   });
 });
 
@@ -510,12 +496,12 @@ describe('builds e staff', () => {
     db.progress.adminXp('staff', 'a', -300, 'correção');
     expect(db.getCharacter('a')!.xpTotal).toBe(700);
     expect(db.progress.auditLog(10, 'a').filter((x) => x.action === 'xp').length).toBe(2);
-    const r = db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 1);
+    const r = db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 5);
     expect(r.ok).toBe(true);
     expect(db.getCharacter('a')!.xpTotal).toBe(750);
     const reset = db.progress.adminMissionReset('staff', 'a', 'd_narrativa');
     expect(reset.ok && reset.wasPaid).toBe(true);
-    db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 1);
+    db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 5);
     expect(db.getCharacter('a')!.xpTotal).toBe(750);
     expect(db.progress.adminMissionAdjust('staff', 'a', 'nao_existe', 1).ok).toBe(false);
   });

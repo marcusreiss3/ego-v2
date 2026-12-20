@@ -40,7 +40,7 @@ export type TutorialClaim = { ok: true; reward: TutorialReward; view: TutorialVi
 
 export interface TutorialStore {
   view(discordId: string): TutorialView;
-  /** Já jogou na Activity alguma vez (partida ou treino focado)? A sessão de treino narrada não conta. */
+  /** Já jogou na Activity alguma vez (partida ou treino focado)? O treino pelo RP não conta. */
   played(discordId: string): boolean;
   /** Marca um exercício como feito (idempotente). Só conta para quem tem ficha aprovada. */
   mark(discordId: string, check: TutorialCheck): boolean;
@@ -82,7 +82,7 @@ export function createTutorialStore(d: Deps): TutorialStore {
   const updChecks = db.prepare('UPDATE tutorial SET checks = ?, updated_at = ? WHERE discord_id = ?');
   const updStep = db.prepare('UPDATE tutorial SET step = ?, updated_at = ? WHERE discord_id = ?');
   const claimStmt = db.prepare('UPDATE tutorial SET claimed_at = ?, reward = ?, updated_at = ? WHERE discord_id = ? AND claimed_at IS NULL');
-  // já jogou na Activity? (partida de qualquer tipo ou treino focado; a sessão narrada "treino-rp:" não conta)
+  // já jogou na Activity? (partida de qualquer tipo ou treino focado; o treino pelo RP, "treino-rp:", não conta)
   const playedEvent = db.prepare("SELECT 1 FROM progress_event WHERE discord_id = ? AND (kind IN ('partida', 'partida-oficial') OR (kind = 'treino' AND ref LIKE 'treino:%')) LIMIT 1");
   const playedMatch = db.prepare('SELECT 1 FROM match_player WHERE discord_id = ? LIMIT 1');
 

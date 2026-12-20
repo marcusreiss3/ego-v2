@@ -166,7 +166,7 @@ function stepBody(repo: Repo, c: CharacterRow, v: TutorialView, showTree: boolea
       parts.push(
         text(
           `**XP de personagem** sobe o seu nível. Você está no nível **${c.level}**${lv.need ? ` · \`${bar(lv.into, lv.need, 10)}\` ${lv.into}/${lv.need} XP` : ""}.\n` +
-            `• **RP** nos canais de roleplay: ${RP_CONFIG.blockXp} XP a cada 10 minutos de cena válida (até ${RP_CONFIG.maxBlocksPerDay * RP_CONFIG.blockXp} por dia)\n` +
+            `• **RP** nos canais de roleplay: ${RP_CONFIG.messageXp} XP por mensagem (até ${RP_CONFIG.dailyXp} por dia), mesmo sozinho\n` +
             `• **Missões** diárias e semanais em **/missoes** — pagam sozinhas ao concluir\n` +
             `• **Eventos** e premiações da staff`,
         ),

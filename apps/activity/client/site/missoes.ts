@@ -1,14 +1,14 @@
 // Missões do portal: cada missão é uma cena (sala + jogador fazendo a jogada) e as três enchem o caminho até o baú
 // do bônus. Só desenha: progresso, prêmios e horário de renovação vêm do servidor.
 
-import { MATERIAL_LABEL, RP_CONFIG, type MaterialId, type MissionDef, type MissionStat } from "@ego/content";
+import { MATERIAL_LABEL, RP_CONFIG, RP_DAILY_MESSAGES, type MaterialId, type MissionDef, type MissionStat } from "@ego/content";
 import { MATERIAL_ICON, icon } from "../icons";
 import { faiscas } from "./festa";
 import { left } from "./store";
 
 export type MissionRow = { missionId: string; goal: number; progress: number; xp: number; coins: number; materials: Partial<Record<MaterialId, number>>; completedAt: number | null; def: MissionDef };
 export type MissionPeriodView = { key: string; missions: MissionRow[]; bonus: MissionRow; done: number };
-export type RpGoal = { day: string; xp: number; blocks: number; goal: number; completed: boolean; maxXp: number };
+export type RpGoal = { day: string; xp: number; messages: number; goal: number; completed: boolean };
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const num = (n: number) => n.toLocaleString("pt-BR");
@@ -16,7 +16,7 @@ const pct = (a: number, b: number) => (b > 0 ? Math.max(0, Math.min(100, (a / b)
 
 /** Cena de cada objetivo: sala de fundo e figura (null = a cena já tem gente). */
 const CENA: Record<MissionStat, [string, string | null]> = {
-  scenes: ["sala-corredor", "camisa"],
+  rpMessages: ["sala-corredor", "camisa"],
   trainings: ["sala-treino", "drible"],
   trainingsL2: ["sala-treino", "drible"],
   matches: ["cena-regional", null],
@@ -80,16 +80,17 @@ function periodo(titulo: string, v: MissionPeriodView, fim: number | undefined, 
 }
 
 function metaRp(rp: RpGoal) {
-  const total = RP_CONFIG.maxBlocksPerDay;
-  const minutos = Math.round(RP_CONFIG.blockMs / 60000);
+  const total = RP_DAILY_MESSAGES;
+  // pelo XP, que é o que o teto olha
+  const pagas = Math.floor(rp.xp / RP_CONFIG.messageXp);
   return `<section class="mrp ${rp.completed ? "feita" : ""}">
     <div class="mrp-n"><h2>Meta diária de RP</h2><p><b data-conta="${rp.xp}">${num(rp.xp)}</b> de ${num(rp.goal)} XP</p></div>
-    <div class="mrp-bl" title="${rp.blocks} de ${total} blocos hoje">${Array.from({ length: total }, (_, i) => `<i class="${i < rp.blocks ? "on" : ""}">${icon("xp")}<small>+${RP_CONFIG.blockXp}</small></i>`).join("")}</div>
-    <details><summary>${rp.completed ? "Meta de hoje concluída. Ver regras" : `Cada ${minutos} min de RP válido acende um bloco. Ver regras`}</summary><ul>
-      <li>Mensagens com pelo menos ${RP_CONFIG.minChars} caracteres de texto, sem contar menções, links e emojis</li>
-      <li>Pelo menos ${RP_CONFIG.blockMinMessages} mensagens e ${RP_CONFIG.blockMinChars} caracteres dentro do bloco</li>
+    <div class="mrp-bl" title="${pagas} de ${total} mensagens hoje">${Array.from({ length: total }, (_, i) => `<i class="${i < pagas ? "on" : ""}">${icon("xp")}<small>+${RP_CONFIG.messageXp}</small></i>`).join("")}</div>
+    <details><summary>${rp.completed ? "Meta de hoje concluída. Ver regras" : `Cada mensagem de RP vale ${RP_CONFIG.messageXp} XP. Ver regras`}</summary><ul>
+      <li>Não precisa de outro jogador: cada mensagem conta sozinha</li>
+      <li>Pelo menos ${RP_CONFIG.minChars} caracteres de texto, sem contar menções, links e emojis</li>
       <li>Intervalo de ${Math.round(RP_CONFIG.minIntervalMs / 1000)} s entre mensagens; texto repetido não conta</li>
-      <li>Só nos canais de RP liberados pela staff</li></ul></details>
+      <li>${RP_CONFIG.trainingMessages} mensagens no dia também valem como o treino do dia</li></ul></details>
   </section>`;
 }
 

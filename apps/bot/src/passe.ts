@@ -288,7 +288,7 @@ export async function onPassAdmin(repo: Repo, i: ChatInputCommandInteraction, au
     const v = i.options.getInteger("xp");
     const cfg = k !== null && v !== null ? repo.pass.setXp(k, v) : repo.pass.xpConfig();
     if (k !== null && v !== null) audit("passe-xp", null, { [k]: v });
-    return i.reply(notice(`## ${e("passe-temporada")} XP do passe por atividade\n${(Object.keys(PASS_XP_LABEL) as (keyof PassXpConfig)[]).map((x) => `▸ ${PASS_XP_LABEL[x]}: **${num(cfg[x])}**`).join("\n")}\n-# Cada evento conta uma vez (mesma partida, cena ou missão não soma de novo).`, OK));
+    return i.reply(notice(`## ${e("passe-temporada")} XP do passe por atividade\n${(Object.keys(PASS_XP_LABEL) as (keyof PassXpConfig)[]).map((x) => `▸ ${PASS_XP_LABEL[x]}: **${num(cfg[x])}**`).join("\n")}\n-# Cada evento conta uma vez (mesma partida, mensagem ou missão não soma de novo).`, OK));
   }
   const id = i.options.getString("id", true).trim().toLowerCase();
   if (sub === "temporada") {

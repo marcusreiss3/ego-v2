@@ -6,42 +6,25 @@ import type { AttrKey } from './types';
 // ---------- RP automático ----------
 
 export const RP_CONFIG = {
-  /** XP por bloco de 10 minutos de RP válido. */
-  blockXp: 50,
-  blockMs: 10 * 60_000,
-  /** Máximo de blocos pagos por dia (= 500 XP). */
-  maxBlocksPerDay: 10,
-  /** Meta diária interna (não aparece no /missoes; não paga nada a mais). */
-  dailyGoalXp: 500,
-  /** Mensagem válida: pelo menos 120 caracteres de texto (sem menções, links e emojis). */
-  minChars: 120,
-  /** Pelo menos 8 palavras diferentes e variedade mínima de palavras. */
-  minDistinctWords: 8,
+  /** XP de personagem por mensagem válida num canal de RP. Não precisa de outro jogador. */
+  messageXp: 25,
+  /** Teto de XP de RP por dia (= 20 mensagens). Depois dele a mensagem não conta para nada até o dia virar. */
+  dailyXp: 500,
+  /** Com esta quantidade de mensagens no dia, o RP vale como o treino do dia (missão Treinamento + ciclo do /treino). */
+  trainingMessages: 10,
+  /** Mensagem válida: tamanho mínimo do texto (sem menções, links e emojis). */
+  minChars: 40,
+  /** Contra spam: variedade mínima de palavras ("gol gol gol gol" não conta). */
   minWordVariety: 0.35,
   /** Intervalo mínimo entre duas mensagens válidas do mesmo jogador. */
   minIntervalMs: 30_000,
   /** Quantas mensagens anteriores comparar para achar repetição, e a semelhança que já conta como repetida. */
   repeatWindow: 10,
   repeatSimilarity: 0.8,
-  /** Um bloco paga com pelo menos N mensagens válidas e T caracteres somados dentro dos 10 minutos. */
-  blockMinMessages: 2,
-  blockMinChars: 300,
-  /** Prefixos de comando (mensagens que começam assim não contam). */
-  commandPrefixes: ['/', '!', '.', '?', '$', '%', '-', '+', '>', ';', '&', 'p!', 'tul!'],
 } as const;
 
-/** Cena de RP: mensagens válidas num canal de RP sem uma pausa maior que `gapMs`. */
-export const SCENE_CONFIG = {
-  gapMs: 30 * 60_000,
-  minParticipants: 2,
-  minMessages: 3,
-} as const;
-
-/** Sessão de treinamento narrada (canal de treino): N mensagens válidas sem pausa maior que `gapMs`. */
-export const RP_TRAINING_CONFIG = {
-  gapMs: 30 * 60_000,
-  minMessages: 3,
-} as const;
+/** Mensagens que pagam por dia. */
+export const RP_DAILY_MESSAGES = RP_CONFIG.dailyXp / RP_CONFIG.messageXp;
 
 // ---------- maestria de linhagem ----------
 

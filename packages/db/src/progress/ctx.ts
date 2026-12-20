@@ -78,7 +78,7 @@ export const PROGRESS_MIGRATIONS = [
      rewarded_at INTEGER,
      PRIMARY KEY (discord_id, period_key, mission_id)
    )`,
-  // cada fonte (partida, cena, treino) só alimenta as missões uma vez
+  // cada fonte (partida, mensagem de RP, treino) só alimenta as missões uma vez
   `CREATE TABLE IF NOT EXISTS progress_event (
      discord_id TEXT NOT NULL,
      ref TEXT NOT NULL,
@@ -128,31 +128,16 @@ export const PROGRESS_MIGRATIONS = [
      sig TEXT NOT NULL,
      scene_id TEXT,
      session_id TEXT,
-     bucket INTEGER NOT NULL,
+     bucket INTEGER NOT NULL DEFAULT 0,
      created_at INTEGER NOT NULL
    )`,
   `CREATE INDEX IF NOT EXISTS rp_message_user ON rp_message(discord_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS rp_message_scene ON rp_message(scene_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS rp_message_bucket ON rp_message(discord_id, bucket)`,
-  `CREATE TABLE IF NOT EXISTS rp_scene (
-     id TEXT PRIMARY KEY,
-     channel_id TEXT NOT NULL,
-     started_at INTEGER NOT NULL,
-     last_at INTEGER NOT NULL,
-     messages INTEGER NOT NULL
-   )`,
-  `CREATE INDEX IF NOT EXISTS rp_scene_channel ON rp_scene(channel_id, last_at)`,
-  `CREATE TABLE IF NOT EXISTS rp_training_session (
-     id TEXT PRIMARY KEY,
-     discord_id TEXT NOT NULL,
-     channel_id TEXT NOT NULL,
-     started_at INTEGER NOT NULL,
-     last_at INTEGER NOT NULL,
-     messages INTEGER NOT NULL,
-     completed_at INTEGER
-   )`,
-  `CREATE INDEX IF NOT EXISTS rp_training_user ON rp_training_session(discord_id, channel_id, last_at)`,
-  // meta diária de RP (interna)
+  // não existe mais canal de treino: os que estavam marcados valem como RP
+  `UPDATE rp_channel SET kind = 'rp' WHERE kind = 'treino'`,
+  // Narrativa passou de cenas (1 por dia, 5 por semana) para mensagens (5 e 30): acerta as missões já sorteadas
+  `UPDATE mission_progress SET goal = 5 WHERE mission_id = 'd_narrativa' AND goal = 1 AND completed_at IS NULL`,
+  `UPDATE mission_progress SET goal = 30, progress = progress * 6 WHERE mission_id = 'w_narrativa' AND goal = 5 AND completed_at IS NULL`,
+  // RP pago por dia (`blocks` = mensagens pagas; o nome é do sistema antigo, por blocos)
   `CREATE TABLE IF NOT EXISTS rp_daily (
      discord_id TEXT NOT NULL,
      day TEXT NOT NULL,

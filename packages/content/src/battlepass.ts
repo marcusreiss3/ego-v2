@@ -3,7 +3,7 @@
 // - Temporada = nome, início, fim, preço premium (Ego Shards), faixas de XP, recompensas por nível/trilha e dias de
 //   resgate depois do fim. Fica em RASCUNHO até estar completa e a staff publicar (/admin passe-*).
 // - XP do passe é separado do XP de personagem: sai dos eventos de progressão que o jogo já registra
-//   (partida, treino, cena, missão, RP, evento oficial). Quanto cada atividade vale fica no servidor (PASS_XP_DEFAULT,
+//   (partida, treino, mensagem de RP, missão, evento oficial). Quanto cada atividade vale fica no servidor (PASS_XP_DEFAULT,
 //   editável por /admin passe-xp).
 // - Recompensas usam os tipos que a economia e o inventário já entregam: moedas, Ego Shards, materiais,
 //   equipamento (sorteado na raridade dada), XP de personagem, Flow exclusivo e visual.
@@ -76,12 +76,10 @@ export interface PassXpConfig {
   vitoria: number;
   /** Partida oficial de evento. */
   'partida-oficial': number;
-  /** Treino focado da Activity ou sessão narrada de treino. */
+  /** Treino focado da Activity ou treino do dia pelo RP. */
   treino: number;
-  /** Cena de RP concluída. */
-  cena: number;
-  /** Bloco de RP automático pago. */
-  'rp-bloco': number;
+  /** Mensagem de RP paga. */
+  'rp-mensagem': number;
   /** Participação em evento oficial registrada. */
   evento: number;
   /** Missão diária concluída (inclui a bônus). */
@@ -95,8 +93,7 @@ export const PASS_XP_LABEL: Record<keyof PassXpConfig, string> = {
   vitoria: 'Vitória (extra)',
   'partida-oficial': 'Partida oficial',
   treino: 'Treino',
-  cena: 'Cena de RP',
-  'rp-bloco': 'Bloco de RP',
+  'rp-mensagem': 'Mensagem de RP',
   evento: 'Evento oficial',
   'missao-diaria': 'Missão diária',
   'missao-semanal': 'Missão semanal',
@@ -107,8 +104,7 @@ export const PASS_XP_DEFAULT: PassXpConfig = {
   vitoria: 30,
   'partida-oficial': 120,
   treino: 40,
-  cena: 60,
-  'rp-bloco': 10,
+  'rp-mensagem': 8,
   evento: 120,
   'missao-diaria': 80,
   'missao-semanal': 250,
@@ -121,8 +117,7 @@ export function passXpFor(cfg: PassXpConfig, kind: string, stats: Record<string,
       return cfg.partida + (stats.wins ? cfg.vitoria : 0);
     case 'partida-oficial':
     case 'treino':
-    case 'cena':
-    case 'rp-bloco':
+    case 'rp-mensagem':
     case 'evento':
     case 'missao-diaria':
     case 'missao-semanal':

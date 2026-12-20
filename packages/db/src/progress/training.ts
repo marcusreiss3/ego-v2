@@ -119,7 +119,7 @@ export function createTraining(ctx: Ctx) {
     },
 
     /**
-     * Uma sessão válida (treino focado na Activity ou sessão narrada no canal de treino). Conta no máximo 1 por
+     * Uma sessão válida (treino focado na Activity ou o treino do dia pelo RP). Conta no máximo 1 por
      * dia para o ciclo. Na Activity, só conta para o ciclo se o treino for do atributo em foco.
      */
     recordSession(discordId: string, s: { source: 'activity' | 'rp'; ref: string; attr?: AttrKey }): { counted: boolean; cycle: CycleRow | null } {

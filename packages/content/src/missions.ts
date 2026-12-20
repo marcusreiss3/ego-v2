@@ -6,10 +6,11 @@
 // Integração: uma vez por jogador, para quem está começando.
 
 import type { MaterialId } from './items';
+import { RP_CONFIG } from './progress';
 
-/** Contadores que alimentam as missões. Vêm de dados reais: cenas do RP, treinos e estatísticas do motor. */
+/** Contadores que alimentam as missões. Vêm de dados reais: mensagens de RP, treinos e estatísticas do motor. */
 export type MissionStat =
-  | 'scenes'
+  | 'rpMessages'
   | 'trainings'
   | 'trainingsL2'
   | 'matches'
@@ -54,8 +55,8 @@ const w = (m: Omit<MissionDef, 'period'>): MissionDef => ({ ...m, period: 'weekl
 
 // ---------- diárias ----------
 
-export const DAILY_NARRATIVE = d({ id: 'd_narrativa', name: 'Narrativa', desc: 'Complete uma cena de RP com outro jogador.', category: 'narrativa', stat: 'scenes', goal: 1, xp: 50, coins: 80, unit: ['cena', 'cenas'], icon: 'faixa' });
-export const DAILY_TRAINING = d({ id: 'd_treino', name: 'Treinamento', desc: 'Complete um treinamento válido (treino focado na Activity ou sessão no canal de treino).', category: 'treinamento', stat: 'trainings', goal: 1, xp: 50, coins: 60, materials: { fragmento: 2 }, unit: ['treinamento', 'treinamentos'], icon: 'treino' });
+export const DAILY_NARRATIVE = d({ id: 'd_narrativa', name: 'Narrativa', desc: 'Mande 5 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 5, xp: 50, coins: 80, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
+export const DAILY_TRAINING = d({ id: 'd_treino', name: 'Treinamento', desc: `Faça um treino focado na Activity ou mande ${RP_CONFIG.trainingMessages} mensagens de RP no dia.`, category: 'treinamento', stat: 'trainings', goal: 1, xp: 50, coins: 60, materials: { fragmento: 2 }, unit: ['treinamento', 'treinamentos'], icon: 'treino' });
 
 /** Objetivos esportivos da missão diária de Campo (o mesmo grupo que existia nas missões antigas, agora com XP). */
 export const FIELD_DAILY_POOL: MissionDef[] = [
@@ -74,7 +75,7 @@ export const DAILY_BONUS = d({ id: 'd_bonus', name: 'Bônus diário', desc: 'Com
 
 // ---------- semanais ----------
 
-export const WEEKLY_NARRATIVE = w({ id: 'w_narrativa', name: 'Narrativa', desc: 'Complete 5 cenas de RP com outros jogadores.', category: 'narrativa', stat: 'scenes', goal: 5, xp: 150, coins: 300, unit: ['cena', 'cenas'], icon: 'faixa' });
+export const WEEKLY_NARRATIVE = w({ id: 'w_narrativa', name: 'Narrativa', desc: 'Mande 30 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 30, xp: 150, coins: 300, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
 
 /** Desafios esportivos semanais (sorteados por semana, ou fixados pela staff). */
 export const FIELD_WEEKLY_POOL: MissionDef[] = [

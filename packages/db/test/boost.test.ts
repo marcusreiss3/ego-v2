@@ -1,4 +1,4 @@
-import { BOOST_RULES } from '@ego/content';
+import { BOOST_RULES, conferirTotal } from '@ego/content';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/index';
 
@@ -49,6 +49,18 @@ describe('Boost do servidor', () => {
     db.boost.stop('a');
     t += BOOST_RULES.monthMs * 2;
     expect(db.boost.payMonthly()).toEqual([]);
+  });
+
+  it('total do servidor mostra quem tirou só parte dos boosts', () => {
+    const c = (o: Record<string, number>) => Object.entries(o).map(([id, boosts]) => ({ id, boosts }));
+    expect(conferirTotal(c({ a: 2, b: 1 }), 3)).toEqual({ baixar: [], duvida: false });
+    expect(conferirTotal(c({ a: 2, b: 1 }), 2)).toEqual({ baixar: [{ id: 'a', boosts: 1 }], duvida: false });
+    expect(conferirTotal(c({ a: 4, b: 1 }), 3)).toEqual({ baixar: [{ id: 'a', boosts: 2 }], duvida: false });
+    expect(conferirTotal(c({ a: 2, b: 2 }), 2)).toEqual({ baixar: [{ id: 'a', boosts: 1 }, { id: 'b', boosts: 1 }], duvida: false });
+    // um dos dois tirou: não dá para saber qual
+    expect(conferirTotal(c({ a: 2, b: 2 }), 3)).toEqual({ baixar: [], duvida: true });
+    // boost sem dono conhecido
+    expect(conferirTotal(c({ a: 1 }), 2)).toEqual({ baixar: [], duvida: true });
   });
 
   it('staff corrige a contagem', () => {
