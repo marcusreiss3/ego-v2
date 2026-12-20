@@ -6,7 +6,8 @@ import { AWAKEN_MS, CUTIN_MS } from "./timing";
 
 let manifest: Promise<Record<string, string>> | null = null;
 const loadManifest = (): Promise<Record<string, string>> =>
-  (manifest ??= fetch("/cutins/cutins.json")
+  // sempre fresco: o servidor deixa arquivos de public/ em cache por dias, e uma lista velha (era {}) apaga todos os olhares
+  (manifest ??= fetch("/cutins/cutins.json?v=2", { cache: "no-cache" })
     .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
     .catch(() => ({})));
 
