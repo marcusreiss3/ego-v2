@@ -145,6 +145,25 @@ describe('técnicas', () => {
     expect(passInterceptors(s, m, getPlayer(s, 'B1'), { x: 8, y: 5 }).some((i) => i.p.id === 'A1')).toBe(true);
   });
 
+  it.each(['sae.milimetrico', 'bachira.calcanhar', 'gagamaru.goleiro_linha'])('%s: ninguém corta o passe no caminho', (tech) => {
+    let certos = 0;
+    for (let i = 0; i < 40; i++) {
+      const s = createMatch(quickSetup('5v5', { seed: `corte-${i}`, plain: true }));
+      place(s, { A1: [5, 5], A2: [9, 5], B1: [7, 5] });
+      const p = getPlayer(s, 'A1');
+      p.lineages = [tech.split('.')[0]];
+      p.loadout = [tech];
+      s.ball = { holder: 'A1', pos: { x: 5, y: 5 } };
+      s.actor = 'A1';
+      expect(passInterceptors(s, getMode('5v5'), p, { x: 9, y: 5 }).map((x) => x.p.id)).toContain('B1');
+      const r = applyTurn(s, { action: { kind: 'tecnica', tech, target: 'A2' } });
+      expect(r.events.some((e) => e.t === 'tech' && e.tech === tech)).toBe(true);
+      expect(r.events.some((e) => e.t === 'roll' && e.roll.label === 'Interceptação')).toBe(false);
+      if (r.events.some((e) => e.t === 'roll' && e.roll.label === 'Passe' && e.roll.success)) certos++;
+    }
+    expect(certos).toBeGreaterThan(0);
+  });
+
   it('Despertar: precisa do Fluxo cheio e só 1 vez por tempo', () => {
     const s = setup();
     place(s, { A1: [7, 5], A2: [8, 5], AG: [0, 5], BG: [14, 5] });

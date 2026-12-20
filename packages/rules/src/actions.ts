@@ -196,6 +196,8 @@ function throwBall(ctx: Ctx, p: PlayerState, to: Cell, style: 'rasteiro' | 'alto
   const bonus = bonusOf(ctx, a.side);
   // receptor com "primeira" (ou técnica que ignora a dificuldade): o passe não rola contra a dificuldade
   const autoOk = (receiver && hasSpecial(receiver, 'primeira') !== null) || ignores(s, p, 'dc_passe', { tag });
+  // lido antes do consume(): a proteção vem no buff da técnica, que é gasto na rolagem do passe
+  const noCut = style === 'alto' || ignores(s, p, 'interceptacao', { tag });
   let total: number;
   let crit = false;
   if (autoOk) {
@@ -214,7 +216,7 @@ function throwBall(ctx: Ctx, p: PlayerState, to: Cell, style: 'rasteiro' | 'alto
   }
   a.consume();
   p.stats.passes++;
-  if (style !== 'alto' && !ignores(s, p, 'interceptacao', { tag })) {
+  if (!noCut) {
     for (const i of passInterceptors(s, ctx.m, p, to)) {
       const boost = triggerReaction(ctx, i.p, 'passe_perto');
       const extraMods: Mod[] = i.penalty ? [{ source: 'situacao', value: i.penalty, label: 'Longe da linha' }] : [];
