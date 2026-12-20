@@ -9,6 +9,7 @@ import {
   DRILL_LEVEL_AREA,
   DRILLS,
   EVENT_RULES,
+  acceptStatus,
   HUMAN_TURN_MS,
   LINEUP_LABEL,
   LINEUP_ORDER,
@@ -149,7 +150,11 @@ type EventRoom = {
   home: string;
   away: string;
   label: string;
+  /** Apito automático (com janela, o limite dela). */
   kickoffAt: number;
+  /** Rodada com janela: começa quando a maioria de cada escola aceita. */
+  window: boolean;
+  accepted: Set<string>;
   started: boolean;
   /** Dono de cada lugar (A = mandante). */
   owners: { A: Lineup; B: Lineup };
@@ -272,11 +277,12 @@ const teamInfo = (id: string) => {
   return { id, name: t?.name ?? id, tag: t?.tag ?? id.slice(0, 3).toUpperCase(), color: `#${(t?.color ?? 0x3b6cff).toString(16).padStart(6, "0")}` };
 };
 const matchLabel = (m: EventMatch) => `${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`;
-/** Dá para entrar: sala aberta (10 min antes) ou partida rolando aqui. */
-const roomOpen = (m: EventMatch) => (m.status === "agendada" && Date.now() >= m.scheduledAt - EVENT_RULES.roomOpensMs) || (m.status === "jogando" && rooms.has(`ev:${m.id}`));
+/** Dá para entrar: sala aberta ou partida rolando aqui. */
+const roomOpen = (m: EventMatch) => (m.status === "agendada" && Date.now() >= repo.events.timing(m).opensAt) || (m.status === "jogando" && rooms.has(`ev:${m.id}`));
 
 function matchCard(m: EventMatch) {
-  return { id: m.id, label: matchLabel(m), home: teamInfo(m.home), away: teamInfo(m.away), at: m.scheduledAt, status: m.status, open: roomOpen(m), score: m.status === "encerrada" ? [m.scoreHome, m.scoreAway] : null };
+  const t = repo.events.timing(m);
+  return { opensAt: t.opensAt, deadline: t.deadline, window: t.window, id: m.id, label: matchLabel(m), home: teamInfo(m.home), away: teamInfo(m.away), at: m.scheduledAt, status: m.status, open: roomOpen(m), score: m.status === "encerrada" ? [m.scoreHome, m.scoreAway] : null };
 }
 
 /** Tudo que a aba Eventos precisa: minha escola, próxima partida, escalação (editável pelo capitão) e o que está ao vivo. */
@@ -327,6 +333,13 @@ function lobbyAll(room: Room) {
   for (const [ws, c] of room.sockets) if (!c.aula) sendLobby(room, ws, c);
 }
 
+/** Aceites de um lado: só vale quem está escalado, na sala e aceitou. */
+function acceptOf(room: Room, side: "A" | "B") {
+  const ev = room.event!;
+  const here = new Set([...room.sockets.values()].map((c) => c.userId));
+  return acceptStatus(Object.values(ev.owners[side]).filter(Boolean) as string[], (id) => here.has(id) && ev.accepted.has(id));
+}
+
 /** Vestiário da partida oficial: escalações com quem já chegou e a contagem para o apito. */
 function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
   const ev = room.event!;
@@ -340,7 +353,7 @@ function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
       const id = l[slot] ?? null;
       const ref = names[slot] ?? null;
       const bot = isBotRef(ref) ? getSchoolBot(botRefId(ref)) : null;
-      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : bot ? bot.name : null, bot: !!bot, portrait: bot ? schoolBotPortrait(bot) : id ? repo.rosterOf(id)?.portrait ?? null : null, here: !!id && present.has(id) };
+      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : bot ? bot.name : null, bot: !!bot, portrait: bot ? schoolBotPortrait(bot) : id ? repo.rosterOf(id)?.portrait ?? null : null, here: !!id && present.has(id), ready: !!id && present.has(id) && ev.accepted.has(id) };
     });
   };
   const mine = ev.owners.A && Object.values(ev.owners.A).includes(c.userId) ? "A" : Object.values(ev.owners.B).includes(c.userId) ? "B" : null;
@@ -348,6 +361,7 @@ function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
     type: "evroom",
     match: { id: ev.matchId, label: ev.label, home: teamInfo(ev.home), away: teamInfo(ev.away) },
     kickoffAt: ev.kickoffAt,
+    accept: ev.window ? { A: acceptOf(room, "A"), B: acceptOf(room, "B"), you: ev.accepted.has(c.userId) } : null,
     lineups: { A: side("A"), B: side("B") },
     you: mine,
     spectators: [...room.sockets.values()].filter((x) => !Object.values(ev.owners.A).includes(x.userId) && !Object.values(ev.owners.B).includes(x.userId)).map((x) => x.name),
@@ -682,7 +696,8 @@ function eventRoomFor(matchId: number): Room | string {
   if (existing) return existing;
   if (m.status === "encerrada") return `Partida encerrada: ${teamInfo(m.home).name} ${m.scoreHome} × ${m.scoreAway} ${teamInfo(m.away).name}.`;
   if (m.status === "jogando") return "Essa partida está sendo simulada agora.";
-  if (Date.now() < m.scheduledAt - EVENT_RULES.roomOpensMs) return "A sala abre 10 minutos antes do apito.";
+  const t = repo.events.timing(m);
+  if (Date.now() < t.opensAt) return t.window ? "A sala ainda não abriu: espere o começo da janela de jogos." : "A sala abre 10 minutos antes do apito.";
   const room = newRoom(`ev:${m.id}`);
   room.cfg = { mode: EVENT_RULES.mode, kind: "jogadores", difficulty: "normal", campo: "regional", official: true };
   room.event = {
@@ -691,7 +706,9 @@ function eventRoomFor(matchId: number): Room | string {
     home: m.home,
     away: m.away,
     label: `Jogos Regionais · ${matchLabel(m)}`,
-    kickoffAt: m.scheduledAt,
+    kickoffAt: t.deadline,
+    window: t.window,
+    accepted: new Set(),
     started: false,
     owners: repo.events.slotOwners(m),
     clock: null,
@@ -751,8 +768,9 @@ function eventTick() {
       }
       const expected = new Set([...Object.values(ev.owners.A), ...Object.values(ev.owners.B)].filter(Boolean) as string[]);
       const here = new Set([...room.sockets.values()].map((c) => c.userId));
-      // começa no horário, ou antes se toda a escalação humana das duas escolas chegou
-      const all = expected.size > 0 && [...expected].every((id) => here.has(id));
+      // começa no horário (ou no limite da janela); antes, com a maioria de cada escola aceitando ou, sem janela,
+      // quando toda a escalação humana chegou
+      const all = expected.size > 0 && (ev.window ? acceptOf(room, "A").ok && acceptOf(room, "B").ok : [...expected].every((id) => here.has(id)));
       if (now >= ev.kickoffAt || all) kickoffEvent(room);
       continue;
     }
@@ -1098,6 +1116,15 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         const target = eventRoomFor(Number(msg.matchId));
         if (typeof target === "string") return err(target);
         moveTo(target);
+        return;
+      }
+      case "ev_accept": {
+        const ev = r.event;
+        if (!ev || !ev.window || ev.started) return;
+        if (![...Object.values(ev.owners.A), ...Object.values(ev.owners.B)].includes(c.userId)) return err("Só quem está escalado aceita a partida.");
+        if (msg.on === false) ev.accepted.delete(c.userId);
+        else ev.accepted.add(c.userId);
+        lobbyAll(r);
         return;
       }
       case "ev_lineup": {

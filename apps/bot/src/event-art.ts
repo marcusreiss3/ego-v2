@@ -34,6 +34,9 @@ export function hourLabel(ms: number): string {
   return `${p.find((x) => x.type === "hour")?.value ?? "00"}h${p.find((x) => x.type === "minute")?.value ?? "00"}`;
 }
 
+/** "23/12 · 20h00" ou, com janela, "23/12 · 15h–20h". */
+const dayHourLabel = (ms: number, janelaMs = 0) => `${new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: TZ }).format(ms)} · ${janelaMs ? `${hourLabel(ms).replace(/h00$/, "h")}–${hourLabel(ms + janelaMs).replace(/h00$/, "h")}` : hourLabel(ms)}`;
+
 async function text(t: string, size: number, color: string, font: Font, o: { spacing?: number; slant?: number; width?: number } = {}) {
   const ls = o.spacing ? ` letter_spacing="${Math.round(o.spacing * 1024)}"` : "";
   let buf = await sharp({ text: { text: `<span foreground="${color}"${ls}>${esc(t)}</span>`, font: `${font.name} ${size}`, fontfile: font.file, rgba: true, dpi: 72, ...(o.width ? { width: o.width } : {}) } })
@@ -130,7 +133,7 @@ export interface ArtMatch {
  * Cronograma: título grande ("1ª RODADA"), linha de apoio ("JOGOS REGIONAIS · FASE DE GRUPOS") e uma faixa por
  * jogo com brasão, nome da escola, horário (ou placar) e VS.
  */
-export async function scheduleArt(o: { title: string; subtitle: string; matches: ArtMatch[]; accent?: string }): Promise<Buffer> {
+export async function scheduleArt(o: { title: string; subtitle: string; matches: ArtMatch[]; accent?: string; janelaMs?: number }): Promise<Buffer> {
   const accent = o.accent ?? GOLD;
   const junto = o.matches.length > 3; // quatro jogos: faixas mais baixas, para caber na altura do Discord
   const rowH = junto ? 122 : 168;
@@ -167,8 +170,8 @@ export async function scheduleArt(o: { title: string; subtitle: string; matches:
     parts.push({ input: as.input, left: xR - as.w, top: Math.round(y + (rowH - block) / 2 + an.h + 4) });
     // centro: etiqueta, horário (ou placar) e VS
     const cx = 30 + half;
-    const top = m.score ? `${m.score[0]}  ×  ${m.score[1]}` : hourLabel(m.at);
-    const t1 = await text(top, m.score ? 46 : 34, m.live ? "#FF8A95" : GOLD, FONT.titulo, { spacing: 1 });
+    const top = m.score ? `${m.score[0]}  ×  ${m.score[1]}` : dayHourLabel(m.at, o.janelaMs);
+    const t1 = await text(top, m.score ? 46 : 28, m.live ? "#FF8A95" : GOLD, FONT.titulo, { spacing: 1 });
     const vs = await sharp(icon("confronto-vs.png")).resize(junto ? 50 : 78).png().toBuffer();
     const tag = m.tag ? await text(m.tag.toUpperCase(), 18, CYAN, FONT.rotulo, { spacing: 4 }) : null;
     let cy = y + (junto ? 5 : 10);
@@ -371,7 +374,7 @@ export async function posterBlueLockArt(inscritos: number): Promise<Buffer[]> {
 }
 
 /** A grande final: escola contra escola. */
-export async function posterFinalArt(home: string, away: string, at: number): Promise<Buffer[]> {
+export async function posterFinalArt(home: string, away: string, at: number, janelaMs = 0): Promise<Buffer[]> {
   const t = new Tela(LARG, 806, COR.ouro).cortar(556);
   capa(t, "banner-final");
   t.metal("A grande final", LARG / 2, 470, 124, { a: "c", tilt: 0.1, tom: "ouro", max: LARG - 120 });
@@ -381,6 +384,6 @@ export async function posterFinalArt(home: string, away: string, at: number): Pr
     brasao(t, id, x, 680, 190);
     t.txt(nomeEscola(id).toUpperCase(), i ? x - 112 : x + 112, 680, 58, { a: i ? "d" : "e", fonte: "titulo", tilt: 0.1, max: 220, min: 30 });
   });
-  t.metal("x", LARG / 2, 660, 96, { a: "c" }).etiqueta(hourLabel(at), LARG / 2 - 72, 742, 144, { cor: COR.ouro, cheia: true, size: 30, h: 48 });
+  t.metal("x", LARG / 2, 660, 96, { a: "c" }).etiqueta(dayHourLabel(at, janelaMs), LARG / 2 - 120, 742, 240, { cor: COR.ouro, cheia: true, size: 30, h: 48 });
   return t.render();
 }

@@ -17,13 +17,11 @@ const corDoTime = (id: string) => (id === "hakuho" ? "#B9C4D6" : hex(getRegional
 const dia = (ms: number) => new Intl.DateTimeFormat("pt-BR", { weekday: "long", hour: "2-digit", minute: "2-digit", timeZone: process.env.EGO_TZ || "America/Sao_Paulo" }).format(ms).replace(/^./, (x) => x.toUpperCase());
 
 /** Pôster do torneio (só muda quando o evento muda de fase). */
-function posterRegional(ev: EventRow): Promise<Cena> {
-  const inicio = repoInicio(ev);
+function posterRegional(repo: Repo, ev: EventRow): Promise<Cena> {
+  const inicio = repo.events.firstRoundAt(ev);
   const faixa = ev.status === "inscricoes" ? "Inscrições abertas" : ev.status === "cancelado" ? "Cancelado" : ev.status === "encerrado" ? "Encerrado" : "Em andamento";
   return comArte("poster", `Pôster dos Jogos Regionais: ${faixa.toLowerCase()}`, () => posterRegionalArt({ faixa, quando: dia(inicio) }), (art) => (art ? [art] : []));
 }
-/** Apito da 1ª rodada: fim das inscrições + a espera configurada. */
-const repoInicio = (ev: EventRow) => ev.closesAt + ev.cfg.firstMatchMin * 60_000;
 
 /** Anúncio: as oito escolas com vagas e capitães (redesenhado a cada inscrição). */
 export async function announceCena(repo: Repo, ev: EventRow): Promise<Cena> {
@@ -31,7 +29,7 @@ export async function announceCena(repo: Repo, ev: EventRow): Promise<Cena> {
   const rotulo = ev.status === "inscricoes" ? "Inscrições abertas" : ev.status === "cancelado" ? "Evento cancelado" : ev.status === "encerrado" ? "Evento encerrado" : "Inscrições encerradas";
   const c = await comArte("regionais", `Jogos Regionais, ${rotulo.toLowerCase()}: ${times.map((t) => `${t.team.name} ${t.members.length}/${EVENT_RULES.teamMax}`).join(", ")}`, () => escolasArt(times, rotulo), (art) => announceScreen(repo, ev, art));
   if (!c.files.length) return { ...c, files: [asset(BANNER.regionais)] };
-  const p = await posterRegional(ev);
+  const p = await posterRegional(repo, ev);
   return { parts: [...p.parts, ...c.parts], files: [...p.files, ...c.files] };
 }
 
@@ -53,7 +51,7 @@ export async function scheduleCena(repo: Repo, ev: EventRow): Promise<Cena> {
   const jogos = groupsScreen(repo, ev).art.matches;
   const at = jogos.find((m) => !m.score)?.at ?? jogos.at(-1)!.at;
   const rodada = jogos.filter((m) => m.at === at);
-  return comArte("agenda", "Próxima rodada dos Jogos Regionais", () => scheduleArt({ title: rodada.every((m) => m.score) ? "Último jogo" : "Próxima rodada", subtitle: "Jogos Regionais · agenda completa abaixo", matches: rodada }), (art) => scheduleScreen(repo, ev, art));
+  return comArte("agenda", "Próxima rodada dos Jogos Regionais", () => scheduleArt({ title: rodada.every((m) => m.score) ? "Último jogo" : "Próxima rodada", subtitle: "Jogos Regionais · agenda completa abaixo", matches: rodada, janelaMs: repo.events.windowMs(ev) }), (art) => scheduleScreen(repo, ev, art));
 }
 
 export async function myEntryCena(repo: Repo, ev: EventRow, uid: string, msg = ""): Promise<{ cena: Cena; color: number }> {
@@ -66,7 +64,7 @@ export async function myEntryCena(repo: Repo, ev: EventRow, uid: string, msg = "
   const t = getRegionalTeam(entry.team)!;
   const next = ev.status === "inscricoes" ? null : repo.events.nextMatchOf(ev.id, entry.team);
   const draw = () => {
-    if (next) return scheduleArt({ title: next.status === "jogando" ? "Rolando agora" : "Próxima partida", subtitle: `Jogos Regionais · ${STAGE_LABEL[next.stage]}`, accent: corDoTime(entry.team), matches: [{ home: next.home, away: next.away, at: next.scheduledAt, live: next.status === "jogando" }] });
+    if (next) return scheduleArt({ title: next.status === "jogando" ? "Rolando agora" : "Próxima partida", subtitle: `Jogos Regionais · ${STAGE_LABEL[next.stage]}`, accent: corDoTime(entry.team), janelaMs: repo.events.windowMs(ev), matches: [{ home: next.home, away: next.away, at: next.scheduledAt, live: next.status === "jogando" }] });
     const fim = ev.status === "encerrado";
     return faixaArt({ icone: `escola-${entry.team}`, rotulo: fim ? "Campanha encerrada" : "Sua escola", titulo: t.name, resumo: fim ? PLACEMENT_LABEL[repo.events.placementsOf(ev.id)[entry.team] ?? "grupos"] : t.motto, cor: corDoTime(entry.team), cenario: "bg-estadio", numero: ev.status === "inscricoes" ? `${repo.events.teams(ev.id).find((x) => x.team.id === entry.team)!.members.length}/${EVENT_RULES.teamMax}` : undefined });
   };
@@ -96,7 +94,7 @@ export async function phaseCena(repo: Repo, ev: EventRow, step: "semis" | "final
   const s = phaseScreen(repo, ev, step);
   const f = step === "final" ? repo.events.plannedKnockout(ev.id).find((k) => k.stage === "final") : undefined;
   if (!f?.home.team || !f.away.team) return { ...s, files: [] as AttachmentBuilder[] };
-  const c = await comArte("final", `A grande final: ${teamName(f.home.team)} contra ${teamName(f.away.team)}`, () => posterFinalArt(f.home.team!, f.away.team!, f.at), (art) => [...(art ? [art] : []), ...s.parts]);
+  const c = await comArte("final", `A grande final: ${teamName(f.home.team)} contra ${teamName(f.away.team)}`, () => posterFinalArt(f.home.team!, f.away.team!, f.at, repo.events.windowMs(ev)), (art) => [...(art ? [art] : []), ...s.parts]);
   // com o pôster, a arte do cronograma (um jogo só) seria repetida
   return c.files.length ? { parts: c.parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma")), files: c.files, art: null } : { ...s, files: [] as AttachmentBuilder[] };
 }

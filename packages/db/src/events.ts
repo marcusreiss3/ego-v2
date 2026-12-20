@@ -35,6 +35,7 @@ import {
 import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
 import type { RosterData } from './index';
+import { nextHour } from './time';
 
 export const EVENT_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS event (
@@ -107,6 +108,10 @@ export interface EventCfg {
   roundGapMin: number;
   /** Diferença máxima de inscritos entre a equipe mais cheia e a mais vazia (0 = sem trava; bots completam). */
   maxDiff: number;
+  /** Hora em que a janela dos jogos abre (fuso do servidor); sem ela, cada rodada tem horário exato. */
+  startHour?: number | null;
+  /** Duração da janela em minutos (0 ou ausente = horário exato). */
+  windowMin?: number;
   halfMs: number;
   intervalMs: number;
 }
@@ -115,6 +120,8 @@ export interface EventData {
   groups?: { A: string[]; B: string[] };
   /** Horários de rodada já avisados no canal (sala aberta). */
   pinged?: number[];
+  /** Rodadas cuja última chamada (antes do limite da janela) já saiu. */
+  reminded?: number[];
   /** Mensagens de fase já publicadas (grupos, semis, final, fim, convite). */
   posted?: Record<string, boolean>;
   /** Quando sai o convite da próxima etapa. */
@@ -563,8 +570,23 @@ export function createEventStore(d: EventDeps) {
   }
 
   const lastAt = (ms: EventMatch[]) => Math.max(0, ...ms.map((m) => m.scheduledAt));
+  const windowMs = (ev: EventRow | null) => (ev?.cfg.startHour != null ? (ev.cfg.windowMin ?? 0) * 60_000 : 0);
+  /** 1ª rodada: a espera depois do fim das inscrições; com janela, na abertura seguinte a ela. */
+  const firstRound = (ev: EventRow, from: number) => {
+    const at = from + ev.cfg.firstMatchMin * 60_000;
+    return windowMs(ev) ? nextHour(at, ev.cfg.startHour!) : at;
+  };
+  /** Rodada seguinte; com janela (uma por dia), volta sempre para a hora de abertura, mesmo se a anterior foi antecipada. */
+  const roundAfter = (ev: EventRow, at: number) => {
+    const gap = ev.cfg.roundGapMin * 60_000;
+    return windowMs(ev) ? nextHour(at + gap / 2, ev.cfg.startHour!) : at + gap;
+  };
   /** Próxima fase: no mínimo 10 minutos (a sala abre na hora) e nunca antes do horário normal da rodada seguinte. */
-  const nextSlot = (ev: EventRow, prev: EventMatch[]) => Math.max(now() + EVENT_RULES.roomOpensMs, lastAt(prev) + ev.cfg.roundGapMin * 60_000);
+  const nextSlot = (ev: EventRow, prev: EventMatch[]) => {
+    const soon = now() + EVENT_RULES.roomOpensMs;
+    const at = roundAfter(ev, lastAt(prev));
+    return at >= soon ? at : windowMs(ev) ? nextHour(soon, ev.cfg.startHour!) : soon;
+  };
 
   const store = {
     /** Evento em andamento (inscrições, grupos ou mata-mata). */
@@ -579,14 +601,23 @@ export function createEventStore(d: EventDeps) {
     },
     get,
 
-    create(o: { kind?: EventKind; channelId: string | null; registrationMin: number; firstMatchMin?: number; roundGapMin?: number; maxDiff?: number }): EvResult<{ event: EventRow }> {
+    create(o: { kind?: EventKind; channelId: string | null; registrationMin: number; firstMatchMin?: number; roundGapMin?: number; maxDiff?: number; startHour?: number; endHour?: number }): EvResult<{ event: EventRow }> {
       return tx(() => {
         if (store.active()) return { ok: false as const, error: 'Já existe um evento em andamento. Encerre ou cancele antes de criar outro.' };
         const D = EVENT_RULES.defaults;
+        // janela só com uma rodada por dia; quem pede espera ou intervalo próprios (sem dizer a hora) quer horário exato
+        const asked = o.startHour != null || o.endHour != null;
+        const daily = (o.roundGapMin ?? D.roundGapMin) === 24 * 60;
+        const startHour = daily && (asked || (o.firstMatchMin == null && o.roundGapMin == null)) ? o.startHour ?? D.startHour : null;
+        const endHour = o.endHour ?? D.endHour;
+        if (asked && !daily) return { ok: false as const, error: 'A janela de horário só funciona com uma rodada por dia (intervalo de 1440 min).' };
+        if (startHour != null && endHour <= startHour) return { ok: false as const, error: 'A hora limite precisa ser depois da hora de início.' };
         const cfg: EventCfg = {
           firstMatchMin: Math.max(0, o.firstMatchMin ?? D.firstMatchMin),
           roundGapMin: Math.max(5, o.roundGapMin ?? D.roundGapMin),
           maxDiff: Math.max(0, o.maxDiff ?? D.maxDiff),
+          startHour,
+          windowMin: startHour == null ? 0 : (endHour - startHour) * 60,
           halfMs: EVENT_RULES.halfMs,
           intervalMs: EVENT_RULES.intervalMs,
         };
@@ -658,9 +689,9 @@ export function createEventStore(d: EventDeps) {
         const order = shuffle(REGIONAL_TEAMS.map((t) => t.id), rng);
         const groups = { A: order.slice(0, 4), B: order.slice(4) };
         const t = now();
-        const first = t + ev.cfg.firstMatchMin * 60_000;
+        let at = firstRound(ev, t);
         GROUP_ROUNDS.forEach((pairs, r) => {
-          const at = first + r * ev.cfg.roundGapMin * 60_000;
+          if (r) at = roundAfter(ev, at);
           for (const g of ['A', 'B'] as const) for (const [h, a] of pairs) insertMatch(eventId, g, r + 1, groups[g][h], groups[g][a], at);
         });
         for (const tv of teams(eventId)) saveLineup(eventId, tv.team.id, autoLineup(tv.members, tv.team.id));
@@ -669,6 +700,16 @@ export function createEventStore(d: EventDeps) {
         saveData(eventId, ev.data);
         return { ok: true as const, event: get(eventId)! };
       });
+    },
+
+    /** Duração da janela em ms (0 = horário exato). */
+    windowMs,
+    /** Abertura da 1ª rodada (prevista durante as inscrições). */
+    firstRoundAt: (ev: EventRow) => firstRound(ev, ev.closesAt),
+    /** Quando a sala abre e até quando a partida precisa começar (sem janela: 10 min antes e o próprio horário). */
+    timing(m: EventMatch): { window: boolean; opensAt: number; deadline: number } {
+      const w = windowMs(get(m.eventId));
+      return { window: w > 0, opensAt: w ? m.scheduledAt : m.scheduledAt - EVENT_RULES.roomOpensMs, deadline: m.scheduledAt + w };
     },
 
     lineupOf,
@@ -744,6 +785,7 @@ export function createEventStore(d: EventDeps) {
     dueForSim(eventId: number, force: 'nenhum' | 'rodada' | 'todas' = 'nenhum'): EventMatch[] {
       const t = now();
       const all = matches(eventId);
+      const window = windowMs(get(eventId));
       const pending = all.filter((m) => m.status === 'agendada');
       if (force === 'todas') return [...pending, ...all.filter((m) => m.status === 'jogando' && (m.startedAt ?? 0) + EVENT_RULES.staleMatchMs <= t)];
       if (force === 'rodada') {
@@ -752,7 +794,7 @@ export function createEventStore(d: EventDeps) {
       }
       return all.filter(
         (m) =>
-          (m.status === 'agendada' && (m.scheduledAt + EVENT_RULES.noShowGraceMs <= t || (m.scheduledAt <= t && humansIn(eventId, m.home) + humansIn(eventId, m.away) === 0))) ||
+          (m.status === 'agendada' && (m.scheduledAt + window + EVENT_RULES.noShowGraceMs <= t || (m.scheduledAt <= t && humansIn(eventId, m.home) + humansIn(eventId, m.away) === 0))) ||
           (m.status === 'jogando' && (m.startedAt ?? 0) + EVENT_RULES.staleMatchMs <= t),
       );
     },
@@ -824,8 +866,10 @@ export function createEventStore(d: EventDeps) {
         const at = now() + 60_000;
         if (first <= at) return { what: 'nada', at: first };
         tx(() => {
-          // a rodada vem para agora e as seguintes andam junto (mantém o intervalo entre elas)
           const shift = first - at;
+          // com janela, só esta rodada é antecipada: as seguintes continuam na hora de abertura
+          if (windowMs(ev)) return void db.prepare("UPDATE event_match SET scheduled_at = ? WHERE event_id = ? AND status = 'agendada' AND scheduled_at = ?").run(at, eventId, first);
+          // a rodada vem para agora e as seguintes andam junto (mantém o intervalo entre elas)
           db.prepare("UPDATE event_match SET scheduled_at = scheduled_at - ? WHERE event_id = ? AND status = 'agendada'").run(shift, eventId);
         });
         return { what: 'antecipou', at };
@@ -926,12 +970,11 @@ export function createEventStore(d: EventDeps) {
       const ev = get(eventId);
       if (!ev?.data.groups) return [];
       const all = matches(eventId);
-      const gap = ev.cfg.roundGapMin * 60_000;
       const groupMs = all.filter((m) => m.stage === 'A' || m.stage === 'B');
       const semis = all.filter((m) => m.stage === 'semi');
       const final = all.find((m) => m.stage === 'final') ?? null;
       const side = (team: string | null, label: string) => ({ team, label });
-      const semiAt = semis[0]?.scheduledAt ?? lastAt(groupMs) + gap;
+      const semiAt = semis[0]?.scheduledAt ?? roundAfter(ev, lastAt(groupMs));
       const SEMI_LABELS: [string, string][] = [
         ['1º do Grupo A', '2º do Grupo B'],
         ['1º do Grupo B', '2º do Grupo A'],
@@ -944,7 +987,7 @@ export function createEventStore(d: EventDeps) {
       out.push({
         stage: 'final',
         round: 5,
-        at: final?.scheduledAt ?? semiAt + gap,
+        at: final?.scheduledAt ?? roundAfter(ev, semiAt),
         home: side(final?.home ?? winner(semis[0]), 'Vencedor da SF1'),
         away: side(final?.away ?? winner(semis[1]), 'Vencedor da SF2'),
         real: final,

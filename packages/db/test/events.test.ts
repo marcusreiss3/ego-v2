@@ -1,4 +1,4 @@
-import { EVENT_RULES, REGIONAL_TEAMS } from '@ego/content';
+import { EVENT_RULES, acceptStatus, REGIONAL_TEAMS } from '@ego/content';
 import { describe, expect, it } from 'vitest';
 import { emptyLine, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
 
@@ -292,5 +292,52 @@ describe('eventos: Jogos Regionais', () => {
     expect(ko2[0].real).not.toBeNull();
     expect(ko2[0].home.team).toBe(ko2[0].real!.home);
     expect(ko2[2].real).toBeNull();
+  });
+
+  it('janela padrão: uma rodada por dia das 15h às 20h, de segunda a domingo', () => {
+    const { repo, clock, char } = setup();
+    clock.advance(Date.parse('2026-12-21T20:30:00-03:00') - clock.now()); // segunda
+    char('a');
+    const ev = repo.events.create({ channelId: null, registrationMin: EVENT_RULES.defaults.registrationMin });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.join(id, 'a', 'akudo');
+    const first = Date.parse('2026-12-23T15:00:00-03:00'); // quarta
+    expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(first);
+    clock.advance(24 * 3600_000 + 8_000); // o bot fecha com alguns segundos de atraso
+    repo.events.close(id);
+    const days = [...new Set([...repo.events.matches(id).map((m) => m.scheduledAt), ...repo.events.plannedKnockout(id).map((k) => k.at)])];
+    expect(days).toEqual([0, 1, 2, 3, 4].map((d) => first + d * 86_400_000)); // quarta a domingo
+    const m = repo.events.matches(id).find((x) => x.home === 'akudo' || x.away === 'akudo')!;
+    expect(repo.events.timing(m)).toEqual({ window: true, opensAt: first, deadline: first + 5 * 3600_000 });
+    // só bots: simula na abertura; com gente: só depois do limite
+    clock.advance(first - clock.now());
+    expect(repo.events.dueForSim(id)).toHaveLength(3);
+    clock.advance(5 * 3600_000);
+    expect(repo.events.dueForSim(id).some((x) => x.id === m.id)).toBe(false);
+    clock.advance(EVENT_RULES.noShowGraceMs);
+    expect(repo.events.dueForSim(id).some((x) => x.id === m.id)).toBe(true);
+  });
+
+  it('janela: antecipar uma rodada não tira as outras das 15h; hora inválida é recusada', () => {
+    const { repo, clock } = setup();
+    expect(repo.events.create({ channelId: null, registrationMin: 10, startHour: 20, endHour: 15 }).ok).toBe(false);
+    expect(repo.events.create({ channelId: null, registrationMin: 10, startHour: 15, roundGapMin: 30 }).ok).toBe(false);
+    const ev = repo.events.create({ channelId: null, registrationMin: 10 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.close(id);
+    const before = repo.events.matches(id).map((m) => m.scheduledAt);
+    expect(repo.events.forceNext(id).what).toBe('antecipou');
+    const after = repo.events.matches(id).map((m) => m.scheduledAt);
+    expect(after.slice(0, 4)).toEqual(Array(4).fill(clock.now() + 60_000));
+    expect(after.slice(4)).toEqual(before.slice(4));
+  });
+
+  it('aceite: maioria de cada escola; escola só de bots está pronta', () => {
+    const on = (...ids: string[]) => (id: string) => ids.includes(id);
+    expect(acceptStatus([], on()).ok).toBe(true);
+    expect(acceptStatus(['a'], on()).ok).toBe(false);
+    expect(acceptStatus(['a'], on('a')).ok).toBe(true);
+    expect(acceptStatus(['a', 'b'], on('a')).ok).toBe(false);
+    expect(acceptStatus(['a', 'b', 'c', 'd', 'e'], on('a', 'b', 'c'))).toEqual({ accepted: 3, need: 3, ok: true });
   });
 });

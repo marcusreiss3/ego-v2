@@ -59,9 +59,30 @@ export const EVENT_RULES = {
   staleMatchMs: 45 * 60_000,
   /** Convite da próxima etapa: sai até 24h depois do fim (padrão: 10 min). */
   nextStageDelayMs: 10 * 60_000,
-  /** Padrões do /eventoadm criar. */
-  defaults: { registrationMin: 24 * 60, firstMatchMin: 30, roundGapMin: 30, maxDiff: 0 },
+  /** Padrões do /eventoadm criar: uma semana (dia 1 inscrições, dia 2 sorteio, dias 3 a 5 grupos, dia 6 semis, dia 7 final). */
+  defaults: {
+    registrationMin: 24 * 60,
+    /** Com janela: preparo mínimo antes da 1ª rodada (ela cai na próxima abertura da janela depois disso). */
+    firstMatchMin: 12 * 60,
+    roundGapMin: 24 * 60,
+    maxDiff: 0,
+    /** Janela dos jogos (fuso do servidor): a sala abre às 15h e a partida começa até as 20h. */
+    startHour: 15,
+    endHour: 20,
+  },
+  /** Com janela: aviso de última chamada antes do limite. */
+  lastCallMs: 60 * 60_000,
 } as const;
+
+/**
+ * Partida com janela: pode começar antes do limite quando a maioria dos escalados de cada escola aceitou (e está
+ * na sala). Escola só de bots não precisa aceitar. `owners` = humanos escalados de cada lado.
+ */
+export function acceptStatus(owners: string[], ready: (id: string) => boolean): { accepted: number; need: number; ok: boolean } {
+  const accepted = owners.filter(ready).length;
+  const need = owners.length ? Math.floor(owners.length / 2) + 1 : 0;
+  return { accepted, need, ok: accepted >= need };
+}
 
 /** Critérios de desempate na fase de grupos, na ordem. */
 export const TIEBREAKERS = ['Pontos', 'Vitórias', 'Saldo de gols', 'Gols marcados', 'Confronto direto', 'Menos gols sofridos', 'Sorteio'] as const;

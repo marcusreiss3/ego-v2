@@ -70,7 +70,7 @@ export interface LobbyMsg {
 // ---------- eventos ----------
 
 export interface TeamInfo { id: string; name: string; tag: string; color: string }
-export interface MatchCard { id: number; label: string; home: TeamInfo; away: TeamInfo; at: number; status: "agendada" | "jogando" | "encerrada"; open: boolean; score: [number, number] | null }
+export interface MatchCard { id: number; label: string; home: TeamInfo; away: TeamInfo; at: number; opensAt: number; deadline: number; window: boolean; status: "agendada" | "jogando" | "encerrada"; open: boolean; score: [number, number] | null }
 export interface EventInfo {
   id: number;
   status: "inscricoes" | "grupos" | "mata" | "encerrado" | "cancelado";
@@ -92,7 +92,9 @@ export interface EvRoomMsg {
   type: "evroom";
   match: { id: number; label: string; home: TeamInfo; away: TeamInfo };
   kickoffAt: number;
-  lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; bot: boolean; portrait: string | null; here: boolean }[]>;
+  /** Rodada com janela: aceites de cada lado (null = horário exato). */
+  accept: ({ you: boolean } & Record<"A" | "B", { accepted: number; need: number; ok: boolean }>) | null;
+  lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; bot: boolean; portrait: string | null; here: boolean; ready: boolean }[]>;
   you: "A" | "B" | null;
   spectators: string[];
   gone: string | null;
@@ -109,6 +111,7 @@ function countdown(at: number): string {
   const s = Math.ceil(ms / 1000);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
+  if (h >= 24) return `em ${Math.floor(h / 24)}d ${h % 24}h`;
   return h ? `em ${h}h ${String(m).padStart(2, "0")}min` : `em ${m}:${String(s % 60).padStart(2, "0")}`;
 }
 // contagens regressivas vivas (qualquer elemento com data-at)
@@ -116,14 +119,19 @@ setInterval(() => document.querySelectorAll<HTMLElement>("[data-at]").forEach((e
 
 /** Brasão da escola (ícone próprio) com a sigla; sem o ícone, só a sigla na cor da escola. */
 const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${icon(`escola-${t.id}`, "crest-img")}${esc(t.tag)}</span>`;
-const ROOM_OPENS_MS = 10 * 60_000;
+/** Horário da partida: com janela, "abre em…" e depois "começa até…"; sem janela, o apito. */
+const when = (m: MatchCard) => {
+  const open = m.opensAt <= Date.now() + skew;
+  const [label, at] = !m.window ? ["apito", m.at] : open ? ["limite para começar", m.deadline] : ["sala abre", m.opensAt];
+  return `${label} <b data-at="${at}">${countdown(at as number)}</b>`;
+};
 
 function eventHtml(ev: EventInfo): string {
   const head = `<h3>${icon("trofeu-regional")}Jogos Regionais <small>${ev.status === "inscricoes" ? "inscrições abertas" : ev.status === "grupos" ? "fase de grupos" : ev.status === "mata" ? "mata-mata" : ev.status === "encerrado" ? "encerrado" : "cancelado"}</small></h3>`;
   const watch = ev.watch.filter((m) => !ev.team || (m.home.id !== ev.team.id && m.away.id !== ev.team.id));
   const watchHtml = watch.length
     ? `<div class="ev-watch"><div class="note">${icon("apito", "ico sm")}Ao vivo e salas abertas</div>${watch
-        .map((m) => `<div class="ev-row">${crest(m.home)}<span>${esc(m.home.name)} × ${esc(m.away.name)}</span>${crest(m.away)}<small>${m.status === "jogando" ? "ao vivo" : `apito <b data-at="${m.at}">${countdown(m.at)}</b>`}</small><button class="seg" data-evjoin="${m.id}">Assistir</button></div>`)
+        .map((m) => `<div class="ev-row">${crest(m.home)}<span>${esc(m.home.name)} × ${esc(m.away.name)}</span>${crest(m.away)}<small>${m.status === "jogando" ? "ao vivo" : when(m)}</small><button class="seg" data-evjoin="${m.id}">Assistir</button></div>`)
         .join("")}</div>`
     : "";
   const champ = ev.champion ? `<div class="ev-champ">${crest(ev.champion, true)}<b>${esc(ev.champion.name)}</b> é campeã dos Regionais!</div>` : "";
@@ -136,12 +144,12 @@ function eventHtml(ev: EventInfo): string {
     return `<div class="sec ev">${head}${champ}${body}${watchHtml}</div>`;
   }
   const n = t.next;
-  const canEnter = !!n && (n.open || n.status === "jogando" || n.at - ROOM_OPENS_MS <= Date.now() + skew);
+  const canEnter = !!n && (n.open || n.status === "jogando" || n.opensAt <= Date.now() + skew);
   const nextHtml = n
     ? `<div class="ev-next">
         <div class="ev-vs">${crest(n.home, true)}<b>${esc(n.home.name)}</b><span class="x">×</span><b>${esc(n.away.name)}</b>${crest(n.away, true)}</div>
-        <div class="ev-when">${esc(n.label)} · ${n.status === "jogando" ? `<b class="live">ao vivo</b>` : `apito <b data-at="${n.at}">${countdown(n.at)}</b>`}</div>
-        <button class="play" data-evjoin="${n.id}" ${canEnter ? "" : "disabled"}>${icon(ACTION_ICON.confirmar)}${canEnter ? "Entrar na partida" : "Sala abre 10 min antes"}</button>
+        <div class="ev-when">${esc(n.label)} · ${n.status === "jogando" ? `<b class="live">ao vivo</b>` : when(n)}</div>
+        <button class="play" data-evjoin="${n.id}" ${canEnter ? "" : "disabled"}>${icon(ACTION_ICON.confirmar)}${canEnter ? "Entrar na partida" : n.window ? "Sala ainda fechada" : "Sala abre 10 min antes"}</button>
       </div>`
     : ev.status === "inscricoes"
       ? `<div class="note">Inscrições fecham <b data-at="${ev.closesAt}">${countdown(ev.closesAt)}</b>. Depois disso saem os grupos e os horários.</div>`
@@ -183,20 +191,27 @@ export function renderEvRoom(msg: EvRoomMsg, send: Send) {
   const root = $("lobby");
   const row = (team: "A" | "B") =>
     msg.lineups[team]
-      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}">${s.portrait ? `<img class="ev-face" src="${s.portrait}" alt="">` : ""}<b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.here ? "chegou" : "IA joga com a ficha") : s.bot ? "bot da escola" : ""}</small></div>`)
+      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}">${s.portrait ? `<img class="ev-face" src="${s.portrait}" alt="">` : ""}<b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.ready ? "aceitou" : s.here ? "chegou" : "IA joga com a ficha") : s.bot ? "bot da escola" : ""}</small></div>`)
       .join("");
   const you = msg.you ? `Você joga pela <b>${esc(msg.you === "A" ? msg.match.home.name : msg.match.away.name)}</b>` : "Você está assistindo";
+  const a = msg.accept;
+  const side = (k: "A" | "B") => (a![k].need ? `${a![k].accepted}/${a![k].need} aceites` : "só bots, pronta");
+  const accept = a
+    ? `<div class="note">${esc(msg.match.home.name)}: <b>${side("A")}</b> · ${esc(msg.match.away.name)}: <b>${side("B")}</b></div>${msg.you ? `<button class="${a.you ? "seg" : "play"}" data-evaccept>${a.you ? "Cancelar aceite" : `${icon(ACTION_ICON.confirmar)}Aceitar e jogar agora`}</button>` : ""}`
+    : "";
   root.innerHTML = `
     <div class="lobby-card panel evroom">
       <div class="note">${icon("trofeu-regional", "ico sm")}${esc(msg.match.label)}</div>
       <div class="ev-vs big">${crest(msg.match.home, true)}<b>${esc(msg.match.home.name)}</b><span class="x">×</span><b>${esc(msg.match.away.name)}</b>${crest(msg.match.away, true)}</div>
-      ${msg.gone ? `<div class="ev-gone">${esc(msg.gone)}</div>` : `<div class="ev-count">${icon("apito")}Apito <b data-at="${msg.kickoffAt}">${countdown(msg.kickoffAt)}</b><small>começa antes se as duas escalações chegarem</small></div>`}
+      ${msg.gone ? `<div class="ev-gone">${esc(msg.gone)}</div>` : `<div class="ev-count">${icon("apito")}${msg.accept ? "Apito automático" : "Apito"} <b data-at="${msg.kickoffAt}">${countdown(msg.kickoffAt)}</b><small>${msg.accept ? "começa antes quando a maioria de cada escola aceitar" : "começa antes se as duas escalações chegarem"}</small></div>${accept}`}
       <div class="ev-cols"><div style="--team:${msg.match.home.color}">${row("A")}</div><div style="--team:${msg.match.away.color}">${row("B")}</div></div>
       <div class="note">${you} · 5 na linha + goleiro · 2 × 10 min, intervalo de 2${msg.spectators.length ? ` · assistindo: ${msg.spectators.map(esc).join(", ")}` : ""}</div>
       <button class="seg" data-evleave>Voltar ao saguão</button>
     </div>`;
   root.classList.add("show");
   document.body.classList.add("in-lobby");
+  const ok = root.querySelector<HTMLButtonElement>("[data-evaccept]");
+  if (ok) ok.onclick = () => send({ type: "ev_accept", on: !a!.you });
   root.querySelector<HTMLButtonElement>("[data-evleave]")!.onclick = () => send({ type: "lobby" });
 }
 

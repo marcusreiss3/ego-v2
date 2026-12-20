@@ -14,7 +14,7 @@ import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
 import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
 import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
 import { techPointsAt } from './tree';
-import { OFFICIAL_MATCH_COINS } from './events';
+import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
 import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
 import { COSMETICS, COSMETIC_KINDS, DEFAULT_SHARD_PACKS } from './premium';
 import { PASS_DEFAULT_PRICE, PASS_LEVELS, PASS_XP_DEFAULT, PASS_XP_LABEL } from './battlepass';
@@ -672,6 +672,8 @@ export const GUIDES: Guide[] = [
       { t: 'list', items: [
         'Inscreva-se por uma escola (até 5 jogadores por escola). O primeiro inscrito é o **capitão** e monta a escalação.',
         'Partidas oficiais no campo 5+G (5 na linha + goleiro), 2 tempos de 10 minutos de relógio.',
+        'No calendário padrão dura uma semana: 1 dia de inscrição, 1 dia para montar a escalação e depois uma rodada por dia.',
+        `Cada rodada tem uma janela das ${EVENT_RULES.defaults.startHour}h às ${EVENT_RULES.defaults.endHour}h (horário de Brasília). Entre na sala e toque em **Aceitar e jogar agora**: a partida começa quando a maioria dos escalados de cada escola aceitar, ou sozinha no limite.`,
         'Dois grupos, 3 rodadas, semifinais e final. Vaga sem jogador é coberta pelo bot da escola.',
         'Não apareceu? A IA joga com a sua ficha.',
         `Moedas por partida oficial: vitória ${OFFICIAL_MATCH_COINS.win} · empate ${OFFICIAL_MATCH_COINS.draw} · derrota ${OFFICIAL_MATCH_COINS.loss}, mais prêmios de colocação e individuais.`,

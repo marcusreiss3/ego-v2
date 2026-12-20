@@ -22,6 +22,7 @@ import {
   LIVE_COLOR,
   adminStatusScreen,
   championScreen,
+  lastCallScreen,
   noticeCard,
   roundCallScreen,
   teamName,
@@ -48,8 +49,10 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
         options: [
           { name: "canal", description: "Canal do anúncio (padrão: este)", type: ApplicationCommandOptionType.Channel, channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement] },
           { name: "inscricoes_min", description: `Minutos de inscrição (padrão ${EVENT_RULES.defaults.registrationMin})`, type: ApplicationCommandOptionType.Integer, min_value: 1, max_value: 20160 },
-          { name: "primeira_partida_min", description: `Minutos entre o fim das inscrições e a 1ª rodada (padrão ${EVENT_RULES.defaults.firstMatchMin})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 10080 },
-          { name: "intervalo_min", description: `Minutos entre rodadas (padrão ${EVENT_RULES.defaults.roundGapMin})`, type: ApplicationCommandOptionType.Integer, min_value: 5, max_value: 1440 },
+          { name: "primeira_partida_min", description: `Minutos até a 1ª rodada, em horário exato (sem janela)`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 10080 },
+          { name: "intervalo_min", description: `Minutos entre rodadas, em horário exato (padrão: uma por dia)`, type: ApplicationCommandOptionType.Integer, min_value: 5, max_value: 1440 },
+          { name: "hora_inicio", description: `Hora em que a sala abre a cada dia (padrão ${EVENT_RULES.defaults.startHour})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 22 },
+          { name: "hora_limite", description: `Hora limite para a partida começar (padrão ${EVENT_RULES.defaults.endHour})`, type: ApplicationCommandOptionType.Integer, min_value: 1, max_value: 23 },
           { name: "diferenca_max", description: "Trava de balanceamento: diferença máxima entre escolas (0 = desligada, bots completam)", type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 5 },
         ],
       },
@@ -76,6 +79,9 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
     ],
   },
 ];
+
+/** Minutos em texto curto: "30 min", "24h", "1h30". */
+const duracao = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
 
 type Comp = ButtonInteraction | StringSelectMenuInteraction;
 
@@ -186,14 +192,28 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         }
         if (ev.status === "grupos" || ev.status === "mata") {
           // chamada da rodada: quando a sala abre
+          const janela = repo.events.windowMs(ev);
           const pending = repo.events.matches(ev.id).filter((m) => m.status === "agendada");
-          const times = [...new Set(pending.map((m) => m.scheduledAt))].filter((t) => t - EVENT_RULES.roomOpensMs <= Date.now() && !(ev!.data.pinged ?? []).includes(t));
+          const times = [...new Set(pending.map((m) => m.scheduledAt))].filter((t) => t - (janela ? 0 : EVENT_RULES.roomOpensMs) <= Date.now() && !(ev!.data.pinged ?? []).includes(t));
           for (const t of times) {
             repo.events.patchData(ev.id, (d) => (d.pinged = [...(d.pinged ?? []), t]));
             const call = roundCallScreen(repo, ev, pending.filter((m) => m.scheduledAt === t));
             await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions, art: await render(call.art) });
           }
           for (const m of repo.events.dueForSim(ev.id)) simulate(m);
+          // janela perto do fim: chama de novo quem ainda não jogou (só partidas com gente)
+          if (janela > EVENT_RULES.lastCallMs) {
+            const faltam = repo.events.matches(ev.id).filter((m) => {
+              const falta = m.scheduledAt + janela - Date.now();
+              return m.status === "agendada" && falta > 0 && falta <= EVENT_RULES.lastCallMs && !(ev!.data.reminded ?? []).includes(m.scheduledAt) && repo.events.humansIn(ev!.id, m.home) + repo.events.humansIn(ev!.id, m.away) > 0;
+            });
+            if (faltam.length) {
+              const at = faltam[0].scheduledAt;
+              repo.events.patchData(ev.id, (d) => (d.reminded = [...(d.reminded ?? []), at]));
+              const s = lastCallScreen(repo, ev, faltam.filter((m) => m.scheduledAt === at));
+              await post(ev, s.parts, LIVE_COLOR, { mentions: s.mentions });
+            }
+          }
           await announceResults(ev);
           const adv = repo.events.advance(ev.id);
           if (adv.step) await onAdvance(ev, adv.step, adv.payout);
@@ -259,17 +279,26 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
       const ch = i.options.getChannel("canal")?.id ?? i.channelId;
       const D = EVENT_RULES.defaults;
       const reg = i.options.getInteger("inscricoes_min") ?? D.registrationMin;
-      const first = i.options.getInteger("primeira_partida_min") ?? D.firstMatchMin;
-      const gap = i.options.getInteger("intervalo_min") ?? D.roundGapMin;
+      const firstOpt = i.options.getInteger("primeira_partida_min");
+      const gapOpt = i.options.getInteger("intervalo_min");
+      const h1 = i.options.getInteger("hora_inicio");
+      const h2 = i.options.getInteger("hora_limite");
+      const first = firstOpt ?? D.firstMatchMin;
+      const gap = gapOpt ?? D.roundGapMin;
+      // janela diária é o padrão; espera ou intervalo próprios (sem hora) voltam ao horário exato
+      const exato = h1 == null && h2 == null && (firstOpt != null || gapOpt != null);
+      const [ini, fim] = exato ? [-1, -1] : [h1 ?? D.startHour, h2 ?? D.endHour];
+      if (!exato && gap !== 24 * 60) return i.reply(notice("A janela de horário só funciona com uma rodada por dia. Tire **intervalo_min** ou as horas."));
+      if (!exato && fim <= ini) return i.reply(notice("A **hora_limite** precisa ser depois da **hora_inicio**."));
       const diff = i.options.getInteger("diferenca_max") ?? D.maxDiff;
       const closes = Date.now() + reg * 60_000;
       const md =
         `## ${e("trofeu-regional")} Publicar os Jogos Regionais?\n-# Confira antes: o anúncio sai em <#${ch}> para todo mundo\n` +
         `${e("calendario-evento")} Inscrições até ${ts(closes, "f")} (${ts(closes, "R")})\n` +
-        `${e("apito")} 1ª rodada **${first} min** depois · rodadas a cada **${gap} min** · 5 rodadas no total (3 de grupos, semifinais, final), todas no cronograma desde o sorteio\n` +
+        `${e("apito")} ${exato ? `1ª rodada **${duracao(first)}** depois · rodadas a cada **${duracao(gap)}**` : `Uma rodada por dia, das **${ini}h** às **${fim}h** (começa quando a maioria de cada escola aceitar)`} · 5 rodadas no total (3 de grupos, semifinais, final), todas no cronograma desde o sorteio\n` +
         `${e("area-trancada")} Trava de balanceamento: **${diff ? `diferença máx. ${diff}` : "desligada (bots completam)"}**`;
       return i.reply(
-        view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${reg}|${first}|${gap}|${diff}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),
+        view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${reg}|${first}|${gap}|${diff}|${ini}|${fim}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),
       );
     }
 
@@ -296,7 +325,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         r.what === "fechou"
           ? "Inscrições encerradas agora. Grupos e agenda publicados."
           : r.what === "antecipou"
-            ? `Próxima rodada antecipada para ${ts(r.at!, "t")} (${ts(r.at!, "R")}); as seguintes andaram junto. A sala já abriu.`
+            ? `Próxima rodada antecipada para ${ts(r.at!, "t")} (${ts(r.at!, "R")}); ${repo.events.windowMs(ev) ? "as seguintes continuam nos horários delas" : "as seguintes andaram junto"}. A sala abre nesse horário.`
             : r.what === "avancou"
               ? r.step === "semis"
                 ? "Fase de grupos fechada: semifinais criadas."
@@ -445,10 +474,11 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     if (!isStaff(i)) return i.reply(notice("Só a staff."));
     if (action === "x") return i.update(edit(card(EVENT_COLOR, noticeCard("Nada feito", "Comando cancelado.", "calendario-evento"))));
     if (action === "criar") {
-      const [ch, reg, first, gap, diff] = args;
-      const r = repo.events.create({ channelId: ch, registrationMin: Number(reg), firstMatchMin: Number(first), roundGapMin: Number(gap), maxDiff: Number(diff) });
+      const [ch, reg, first, gap, diff, ini, fim] = args;
+      const janela = Number(ini) >= 0 ? { startHour: Number(ini), endHour: Number(fim) } : {};
+      const r = repo.events.create({ channelId: ch, registrationMin: Number(reg), firstMatchMin: Number(first), roundGapMin: Number(gap), maxDiff: Number(diff), ...janela });
       if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
-      repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff });
+      repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff, ...janela });
       await i.deferUpdate();
       const anuncio = await announceCena(repo, r.event);
       const msg = await post(r.event, anuncio.parts, EVENT_COLOR, { anexos: anuncio.files });

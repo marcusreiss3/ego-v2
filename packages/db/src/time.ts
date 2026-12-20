@@ -38,6 +38,14 @@ export function weekKey(now = Date.now(), tz = TZ): string {
   return new Date(Date.UTC(y, m - 1, d) - wd * 86_400_000).toISOString().slice(0, 10);
 }
 
+/** Próximo instante (a partir de `ms`, inclusive) em que o relógio do fuso marca `hour`:00. */
+export function nextHour(ms: number, hour: number, tz = TZ): number {
+  const s = Math.ceil(ms / 1000) * 1000;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(s)).map((x) => [x.type, Number(x.value)]));
+  const wait = (hour * 3600 - (p.hour * 3600 + p.minute * 60 + p.second) + 86_400) % 86_400;
+  return s + wait * 1000;
+}
+
 /** Diferença em dias entre duas chaves de dia. */
 export function daysBetween(a: string, b: string): number {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);

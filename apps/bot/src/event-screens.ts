@@ -29,6 +29,8 @@ export interface ArtSpec {
   subtitle: string;
   matches: ArtMatch[];
   accent?: string;
+  /** Rodada com janela: duração (a arte mostra "15h–20h"). */
+  janelaMs?: number;
 }
 
 export const EVENT_COLOR = 0xf5c542;
@@ -47,6 +49,11 @@ export const BANNER = {
 const sec = (ms: number) => Math.floor(ms / 1000);
 /** Horário que o Discord mostra no fuso de cada um. */
 export const ts = (ms: number, style: "F" | "f" | "t" | "R" | "d" = "f") => `<t:${sec(ms)}:${style}>`;
+/** Horário da rodada: "23 de dezembro 15:00 até 20:00" com janela, só o horário sem ela. */
+const quando = (repo: Repo, ev: EventRow, at: number) => {
+  const w = repo.events.windowMs(ev);
+  return `${ts(at, "f")}${w ? ` até ${ts(at + w, "t")}` : ""}`;
+};
 export const teamName = (id: string) => getRegionalTeam(id)?.name ?? id;
 const tag = (id: string) => getRegionalTeam(id)?.tag ?? id.slice(0, 3).toUpperCase();
 const mention = (id: string) => (/^\d+$/.test(id) ? `<@${id}>` : id);
@@ -102,7 +109,7 @@ function score(m: EventMatch): string {
 
 function matchLine(m: EventMatch, highlight?: string): string {
   const live = m.status === "jogando" ? ` · ${e("apito")} **ao vivo**` : "";
-  const when = m.status === "agendada" ? ` · ${ts(m.scheduledAt, "t")} (${ts(m.scheduledAt, "R")})` : "";
+  const when = m.status === "agendada" ? ` · ${ts(m.scheduledAt, "f")} (${ts(m.scheduledAt, "R")})` : "";
   const name = (id: string) => (id === highlight ? `__${teamName(id)}__` : teamName(id));
   const sim = m.status === "encerrada" && m.simulated ? " · *simulada*" : "";
   return `${name(m.home)} ${score(m)} ${name(m.away)}${live}${when}${sim}`;
@@ -140,6 +147,7 @@ export function announceScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
         `${e("chefe")} O primeiro a entrar vira **capitão** e monta a escalação\n` +
         `${e("bola")} Vaga sobrando? Um dos **6 bots da escola** (nome, posição e linhagem próprios) completa o time — o capitão escolhe onde cada um joga\n` +
         `${e("apito")} Partidas de **20 min** (2 × 10, intervalo de 2) pela Activity, aba **Eventos**\n` +
+        (repo.events.windowMs(ev) ? `${e("calendario-evento")} Uma rodada por dia, das **${ev.cfg.startHour}h** às **${ev.cfg.startHour! + ev.cfg.windowMin! / 60}h**: joguem quando a maioria aceitar\n` : "") +
         `-# Grupos de 4 → semifinais → final. Todo inscrito avança para a próxima etapa; a colocação muda as recompensas.`,
     ),
   ];
@@ -180,7 +188,7 @@ export function rulesScreen(): Part[] {
     text(`**${e("ranking")} Desempate nos grupos**\n${TIEBREAKERS.map((t, i) => `\`${i + 1}\` ${t}`).join(" · ")}`),
     sep(),
     text(
-      `**${e("apito")} Na partida**\nA sala abre **${EVENT_RULES.roomOpensMs / 60_000} min** antes do apito na Activity → **Eventos**. Faltou alguém? A IA joga com a ficha dele.\nPerdeu **${EVENT_RULES.afkTurns}** vezes seguidas o tempo do turno? A IA assume até você voltar (um clique).\nNinguém apareceu até **${EVENT_RULES.noShowGraceMs / 60_000} min** depois do horário: a partida é simulada com as fichas.`,
+      `**${e("apito")} Na partida**\nNo calendário padrão, cada rodada tem uma janela (das **${EVENT_RULES.defaults.startHour}h** às **${EVENT_RULES.defaults.endHour}h**, horário do servidor): entre pela Activity → **Eventos** e aceite. Começa quando a **maioria dos escalados de cada escola** aceitar, ou sozinha no limite. Faltou alguém? A IA joga com a ficha dele.\nPerdeu **${EVENT_RULES.afkTurns}** vezes seguidas o tempo do turno? A IA assume até você voltar (um clique).\nNinguém na sala até **${EVENT_RULES.noShowGraceMs / 60_000} min** depois do limite: a partida é simulada com as fichas.`,
     ),
     sep(),
     text(`**${e("trofeu-regional")} Recompensas por colocação**\n${place}\n-# Cada partida oficial jogada ainda rende ${e("moeda-jogo")} ${OFFICIAL_MATCH_COINS.win}/${OFFICIAL_MATCH_COINS.draw}/${OFFICIAL_MATCH_COINS.loss} (vitória/empate/derrota) e maestria.`),
@@ -244,7 +252,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   const next = repo.events.nextMatchOf(ev.id, entry.team);
   const mine = repo.events.matches(ev.id).filter((m) => m.home === entry.team || m.away === entry.team);
   const nextTxt = next
-    ? `${STAGE_LABEL[next.stage]}${next.stage === "A" || next.stage === "B" ? ` · rodada ${next.round}` : ""}\n${teamMd(next.home)} ${vsE()} ${teamMd(next.away)}\n${next.status === "jogando" ? `${e("apito")} **Rolando agora** — entre pela Activity → Eventos` : `${e("calendario-evento")} Apito ${ts(next.scheduledAt, "f")} · ${ts(next.scheduledAt, "R")}\n-# A sala abre ${ts(next.scheduledAt - EVENT_RULES.roomOpensMs, "R")}`}`
+    ? `${STAGE_LABEL[next.stage]}${next.stage === "A" || next.stage === "B" ? ` · rodada ${next.round}` : ""}\n${teamMd(next.home)} ${vsE()} ${teamMd(next.away)}\n${next.status === "jogando" ? `${e("apito")} **Rolando agora** — entre pela Activity → Eventos` : repo.events.windowMs(ev) ? `${e("calendario-evento")} Jogue ${quando(repo, ev, next.scheduledAt)}\n-# A sala abre ${ts(next.scheduledAt, "R")} · começa quando a maioria de cada escola aceitar, ou sozinha no limite` : `${e("calendario-evento")} Apito ${ts(next.scheduledAt, "f")} · ${ts(next.scheduledAt, "R")}\n-# A sala abre ${ts(next.scheduledAt - EVENT_RULES.roomOpensMs, "R")}`}`
     : ev.status === "encerrado"
       ? `Campanha encerrada · **${PLACEMENT_LABEL[repo.events.placementsOf(ev.id)[entry.team] ?? "grupos"]}**`
       : "Sem partida marcada agora. Aguarde a próxima fase.";
@@ -340,15 +348,15 @@ function roundsBlock(repo: Repo, ev: EventRow, compact = false): string {
   const times = [...new Set(ms.map((m) => m.scheduledAt))].sort((a, b) => a - b);
   const groups = times.map((at, i) => {
     const list = ms.filter((m) => m.scheduledAt === at);
-    return `**${ordinal(i + 1)} rodada** · ${ts(at, compact ? "t" : "f")}\n${list.map((m) => line({ home: m.home, away: m.away, at: m.scheduledAt, tag: compact ? m.stage : stageTag(m), m })).join("\n")}`;
+    return `**${ordinal(i + 1)} rodada** · ${quando(repo, ev, at)}\n${list.map((m) => line({ home: m.home, away: m.away, at: m.scheduledAt, tag: compact ? m.stage : stageTag(m), m })).join("\n")}`;
   });
   const ko = repo.events.plannedKnockout(ev.id);
   const semis = ko.filter((k) => k.stage === "semi");
   const final = ko.find((k) => k.stage === "final");
   const out = [...groups];
   if (semis.length)
-    out.push(`**${e("trofeu-regional")} Semifinais** · ${ts(semis[0].at, compact ? "t" : "f")}\n${semis.map((k, i) => line({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: `SF${i + 1}`, m: k.real })).join("\n")}`);
-  if (final) out.push(`**${e("trofeu-copa")} Final** · ${ts(final.at, compact ? "t" : "f")}\n${line({ home: final.home.team, away: final.away.team, homeLabel: final.home.label, awayLabel: final.away.label, at: final.at, tag: "FINAL", m: final.real })}`);
+    out.push(`**${e("trofeu-regional")} Semifinais** · ${quando(repo, ev, semis[0].at)}\n${semis.map((k, i) => line({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: `SF${i + 1}`, m: k.real })).join("\n")}`);
+  if (final) out.push(`**${e("trofeu-copa")} Final** · ${quando(repo, ev, final.at)}\n${line({ home: final.home.team, away: final.away.team, homeLabel: final.home.label, awayLabel: final.away.label, at: final.at, tag: "FINAL", m: final.real })}`);
   return out.join(compact ? "\n" : "\n\n");
 }
 
@@ -366,13 +374,14 @@ export function groupsScreen(repo: Repo, ev: EventRow, art?: Part): { parts: Par
       text(`**${e("trofeu-regional")} Grupo B**\n${groupBlock(repo, ev, "B")}`),
       sep(),
       text(`**${e("calendario-evento")} Cronograma completo** · horários no seu fuso\n${roundsBlock(repo, ev, true)}`),
-      text(`-# A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos. Capitães: montem a escalação (inscritos e bots da escola).`),
+      text(`-# ${repo.events.windowMs(ev) ? "A sala abre no começo da janela, na Activity → Eventos. A partida começa quando a maioria de cada escola aceitar, ou sozinha no limite" : `A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos`}. Capitães: montem a escalação (inscritos e bots da escola).`),
       gallery("attachment://cronograma.webp"),
       row(btn("ev|-|minha", "Minha partida", { style: ButtonStyle.Primary, icon: "apito" }), btn("ev|-|jogar", "Abrir Activity", { icon: "bola" }), btn("ev|-|tabela", "Tabela", { icon: "ranking" })),
     ],
     art: {
       file: "cronograma.webp",
       title: "Cronograma",
+      janelaMs: repo.events.windowMs(ev),
       subtitle: "Jogos Regionais · grupos, semifinais e final",
       matches: [...ms.map((m) => ({ ...artOf(m), tag: `R${m.round} · ${stageTag(m)}` })), ...ko.map(artOfPlanned)],
     },
@@ -475,6 +484,7 @@ export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { p
   const ids = new Set<string>();
   for (const m of ms) for (const t of [m.home, m.away]) for (const p of repo.events.entries(ev.id).filter((x) => x.team === t)) ids.add(p.discordId);
   const first = ms[0];
+  const janela = repo.events.windowMs(ev);
   const key = first.stage === "semi" ? "semi" : first.stage === "final" ? "final" : `r${Math.min(3, first.round)}`;
   const title = first.stage === "semi" ? "SEMIFINAIS" : first.stage === "final" ? "A GRANDE FINAL" : `${ordinal(first.round)} RODADA DE CONFRONTOS`;
   const f = FLAVOR[key] ?? FLAVOR.r1;
@@ -484,7 +494,7 @@ export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { p
     parts: [
       text(`## ${first.stage === "final" ? e("trofeu-copa") : e("trofeu-regional")} ${title} — JOGOS REGIONAIS`),
       text(`Atenção, escolas dos Jogos Regionais.\n\n${f.intro}`),
-      text(`**${e("calendario-evento")} Cronograma dos jogos:**\n${lines.join("\n")}\n-# Sala aberta agora · apito ${ts(first.scheduledAt, "R")} · horários no seu fuso`),
+      text(`**${e("calendario-evento")} Cronograma dos jogos:**\n${lines.join("\n")}\n-# ${janela ? `Sala aberta: combinem o horário e aceitem até ${ts(first.scheduledAt + janela, "t")}. Começa quando a maioria de cada escola aceitar; no limite, começa sozinha` : `Sala aberta agora · apito ${ts(first.scheduledAt, "R")}`} · horários no seu fuso`),
       text(`${f.outro}\n\n${who || "-# Só bots nesta rodada: o bot simula no horário."}`),
       gallery(`attachment://cronograma.webp`),
       text(`-# Entre pela Activity → aba **Eventos** → *Entrar na partida*. Ausentes são jogados pela IA com a própria ficha.`),
@@ -495,9 +505,26 @@ export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { p
       file: "cronograma.webp",
       title: first.stage === "semi" ? "Semifinais" : first.stage === "final" ? "A Grande Final" : `${ordinal(first.round)} Rodada`,
       subtitle: first.stage === "semi" || first.stage === "final" ? "Jogos Regionais · mata-mata" : "Jogos Regionais · fase de grupos",
+      janelaMs: janela,
       accent: first.stage === "final" ? "#F5C542" : first.stage === "semi" ? "#22D3EE" : undefined,
       matches: ms.map((m, i) => ({ ...artOf(m), tag: m.stage === "semi" ? `Semifinal ${i + 1}` : stageTag(m) })),
     },
+  };
+}
+
+/** Última chamada da rodada com janela: só para quem ainda tem partida por começar. */
+export function lastCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[] } {
+  const times = new Set(ms.flatMap((m) => [m.home, m.away]));
+  const ids = repo.events.entries(ev.id).filter((x) => times.has(x.team)).map((x) => x.discordId);
+  const limite = ms[0].scheduledAt + repo.events.windowMs(ev);
+  return {
+    parts: [
+      text(`## ${e("apito")} Última chamada\nEstas partidas começam sozinhas às ${ts(limite, "t")} (${ts(limite, "R")}). Quem não estiver na sala será jogado pela IA.`),
+      text(ms.map((m) => `${teamMd(m.home)} ${vsE()} ${teamMd(m.away)}`).join("\n")),
+      text(ids.map(mention).join(" ")),
+      row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })),
+    ],
+    mentions: ids.filter((x) => /^\d+$/.test(x)),
   };
 }
 
@@ -511,7 +538,7 @@ export function phaseScreen(repo: Repo, ev: EventRow, step: "semis" | "final"): 
   return {
     parts: [
       text(`## ${step === "final" ? e("trofeu-copa") : e("trofeu-regional")} ${title} — JOGOS REGIONAIS\n-# ${sub}`),
-      text(`**${e("calendario-evento")} Confrontos:**\n${list.map((k, i) => cronoLine({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: step === "semis" ? `SF${i + 1}` : "FINAL", m: k.real })).join("\n")}${step === "semis" && final ? `\n\n${e("trofeu-copa")} **Final** · ${ts(final.at, "f")} · vencedores das semifinais` : ""}`),
+      text(`**${e("calendario-evento")} Confrontos** · ${quando(repo, ev, list[0].at)}\n${list.map((k, i) => cronoLine({ home: k.home.team, away: k.away.team, homeLabel: k.home.label, awayLabel: k.away.label, at: k.at, tag: step === "semis" ? `SF${i + 1}` : "FINAL", m: k.real })).join("\n")}${step === "semis" && final ? `\n\n${e("trofeu-copa")} **Final** · ${quando(repo, ev, final.at)} · vencedores das semifinais` : ""}`),
       gallery("attachment://cronograma.webp"),
       row(btn("ev|-|tabela", "Tabela", { icon: "ranking" }), btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" }), btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })),
     ],
@@ -519,6 +546,7 @@ export function phaseScreen(repo: Repo, ev: EventRow, step: "semis" | "final"): 
       file: "cronograma.webp",
       title: step === "semis" ? "Semifinais" : "A Grande Final",
       subtitle: "Jogos Regionais · mata-mata",
+      janelaMs: repo.events.windowMs(ev),
       accent: step === "semis" ? "#22D3EE" : "#F5C542",
       matches: list.map((k) => artOfPlanned(k, list.indexOf(k))),
     },
@@ -590,7 +618,7 @@ export function adminStatusScreen(repo: Repo, ev: EventRow | null): Part[] {
     text(`## ${e("calendario-evento")} Jogos Regionais #${ev.id} · staff\n-# Status **${ev.status}** · canal ${ev.channelId ? `<#${ev.channelId}>` : "—"}`),
     sep(),
     text(
-      `**Inscritos:** ${repo.events.entries(ev.id).length} · **Partidas:** ${by("encerrada")}/${ms.length} encerradas · ${by("jogando")} ao vivo · ${by("agendada")} agendadas\n**Próximo passo:** ${next}\n**Config:** 1ª rodada +${ev.cfg.firstMatchMin} min · intervalo ${ev.cfg.roundGapMin} min · trava ${ev.cfg.maxDiff || "desligada"}`,
+      `**Inscritos:** ${repo.events.entries(ev.id).length} · **Partidas:** ${by("encerrada")}/${ms.length} encerradas · ${by("jogando")} ao vivo · ${by("agendada")} agendadas\n**Próximo passo:** ${next}\n**Config:** ${repo.events.windowMs(ev) ? `uma rodada por dia, das ${ev.cfg.startHour}h às ${ev.cfg.startHour! + ev.cfg.windowMin! / 60}h` : `1ª rodada +${ev.cfg.firstMatchMin} min · intervalo ${ev.cfg.roundGapMin} min`} · trava ${ev.cfg.maxDiff || "desligada"}`,
     ),
     text(`-# **/eventoadm avancar** força o próximo passo agora · **simular** joga as partidas pendentes com as fichas · **cancelar** encerra sem prêmios.`),
   ];
