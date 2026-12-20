@@ -25,7 +25,7 @@ import {
   type Zone,
 } from "@ego/rules";
 import { hideCoach, pulse, showCoach, type AulaStep, type AulaView } from "./aula";
-import { playCutin } from "./cutin";
+import { playCutin, preloadCutins } from "./cutin";
 import { playRoll } from "./dice";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
 import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
@@ -36,6 +36,20 @@ declare const __DISCORD_CLIENT_ID__: string;
 
 const $ = (id: string) => document.getElementById(id)!;
 const statusEl = $("status");
+
+/**
+ * Tamanho do HUD: proporcional à janela, com 1280x720 como referência. Em pixels fixos ele cobria o campo
+ * quando o Discord abria a Activity numa janela pequena e sumia em tela cheia.
+ */
+function fitHud() {
+  const w = innerWidth, h = innerHeight;
+  const toque = matchMedia("(pointer: coarse)").matches;
+  // celular já tem layout próprio (em pé e deitado): só o PC escala
+  const k = toque || w < h ? 1 : Math.min(1.6, Math.max(0.66, Math.min(w / 1280, h / 720)));
+  document.documentElement.style.setProperty("--hud", k.toFixed(3));
+}
+fitHud();
+addEventListener("resize", fitHud);
 const stage = new Stage($("stage"));
 stage.setMode(getMode("5v5"), "bluelock");
 // saguão: o campo escolhido aparece ao fundo
@@ -172,10 +186,12 @@ function drawCoach() {
 
 // ---------- desenho do painel ----------
 
-function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; icon?: string; click: () => void }): HTMLButtonElement {
+/** Botão do HUD. `icon` é um pictograma de /hud; `chance` é o único número que fica na tela nos botões de ação, e `sub` vira dica. */
+function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolean; cls?: string; icon?: string; chance?: string; click: () => void }): HTMLButtonElement {
   const b = document.createElement("button");
   b.dataset.k = label;
-  b.innerHTML = `${opts.icon ? icon(opts.icon, "ico btn-ico") : ""}<span>${label}</span><small>${sub}</small>`;
+  b.innerHTML = `${opts.icon ? `<img class="btn-ico" src="/hud/i-${opts.icon}.webp" alt="" draggable="false">` : ""}<span>${label}</span><small>${opts.chance ?? sub}</small>`;
+  if (sub) b.title = sub;
   if (opts.on) b.classList.add("on");
   if (opts.cls) b.classList.add(opts.cls);
   b.disabled = !!opts.disabled;
@@ -183,10 +199,11 @@ function btn(label: string, sub: string, opts: { on?: boolean; disabled?: boolea
   return b;
 }
 
-/** Técnicas usam a gema da raridade da linhagem principal. */
-function techIcon(p: PlayerState): string {
-  const l = p.lineages[0] ? getLineage(p.lineages[0]) : null;
-  return rarityIcon(l?.rarity ?? "comum");
+/** Pictograma da técnica: o da ação que ela usa de base; sem base, o do tipo. */
+function techIcon(id: string): string {
+  const def = getTechnique(id);
+  if (def?.base && def.base !== "nenhuma") return def.base;
+  return def?.kind === "apoio" ? "apoio" : def?.kind === "reacao" ? "reacao" : "tecnica";
 }
 
 const ACTION_LABEL: Record<string, string> = {
@@ -212,17 +229,14 @@ function renderPlan() {
   const p = me()!;
   bar.classList.add("show");
 
-  // trilha do plano
-  const steps = $("steps");
-  const chip = (t: string, set: boolean) => `<span class="chip${set ? " set" : ""}">${t}</span>`;
-  const act = plan.action ? (plan.action.kind === "tecnica" ? getTechnique(plan.action.tech)?.name ?? "Técnica" : ACTION_LABEL[plan.action.kind]) : "ação?";
-  steps.innerHTML = [
-    chip(plan.move ? `Mover → ${plan.move.x},${plan.move.y}${plan.sprint ? " (corrida)" : ""}` : "Sem mover", !!plan.move),
-    plan.support ? chip(`Apoio: ${getTechnique(plan.support.tech)?.name}`, true) : "",
-    chip(act, !!plan.action),
-    plan.arm ? chip(`Reação: ${getTechnique(plan.arm)?.name}`, true) : "",
-    plan.flow ? chip(plan.flow.use === "estado" ? "Estado de Fluxo" : `Despertar: ${getTechnique(plan.flow.tech)?.name}`, true) : "",
-  ].join("");
+  // resumo do que já foi escolhido, para a frase de confirmação
+  const resumo = [
+    plan.move ? (plan.sprint ? "correr" : "andar") : "",
+    plan.support ? getTechnique(plan.support.tech)?.name : "",
+    plan.action && !(plan.action.kind === "nada" && plan.move) ? (plan.action.kind === "tecnica" ? getTechnique(plan.action.tech)?.name ?? "técnica" : ACTION_LABEL[plan.action.kind].toLowerCase()) : "",
+    plan.arm ? `reação ${getTechnique(plan.arm)?.name}` : "",
+    plan.flow ? (plan.flow.use === "estado" ? "Fluxo" : getTechnique(plan.flow.tech)?.name) : "",
+  ].filter(Boolean).join(" + ");
 
   // movimento
   if (plan.step === "move" || plan.step === "action" || plan.step === "ready") {
@@ -237,50 +251,51 @@ function renderPlan() {
   const kindOn = (k: string) => plan.action?.kind === k;
 
   if (p.keeper && o.carrier) {
-    list.push(btn("Repor", "passe +1", { icon: ACTION_ICON.repor, on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
+    list.push(btn("Repor", "passe +1", { chance: "", icon: "repor", on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
   } else if (o.carrier) {
     const bestPass = Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, "rasteiro", getPlayer(s!, id)))));
-    list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { icon: ACTION_ICON.passe, on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
-    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { icon: ACTION_ICON.chute, on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
-    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { icon: ACTION_ICON.drible, on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
-    if (o.cross) list.push(btn("Cruzar", "na área", { icon: ACTION_ICON.cruzamento, on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
-    list.push(btn("Proteger", "+3 vs desarme", { icon: ACTION_ICON.proteger, on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
+    list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { icon: "passe", chance: o.pass.length ? pct(bestPass) : "", on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
+    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { chance: "", icon: "chute", on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
+    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { chance: "", icon: "drible", on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
+    if (o.cross) list.push(btn("Cruzar", "na área", { chance: "", icon: "cruzamento", on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
+    list.push(btn("Proteger", "+3 vs desarme", { chance: "", icon: "proteger", on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
   } else if (p.keeper) {
-    list.push(btn("Ler o chute", "escolhe a zona", { icon: ACTION_ICON.ler, on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
-    list.push(btn("Comandar", "+1 a um defensor", { icon: ACTION_ICON.comandar, on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
+    list.push(btn("Ler o chute", "escolhe a zona", { chance: "", icon: "ler", on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
+    list.push(btn("Comandar", "+1 a um defensor", { chance: "", icon: "comandar", on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
   } else {
     const tk = o.tackle[0];
-    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { icon: ACTION_ICON.desarme, on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
-    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { icon: ACTION_ICON.marcar, on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
-    list.push(btn("Pedir bola", "+1 no passe", { icon: ACTION_ICON.pedir, on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
+    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
+    list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
   // técnicas de ação
   const acts = p.loadout.concat(p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === "acao");
-  if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { on: kindOn("tecnica"), cls: "tech", icon: techIcon(p), click: () => openTechMenu("acao") }));
-  list.push(btn("Ficar", "sem ação", { on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
-  const go = btn("Confirmar", !plan.action ? "escolha a ação" : plan.action.kind === "nada" && plan.move ? "só andar" : "enviar jogada", { cls: "go", icon: ACTION_ICON.confirmar, disabled: !plan.action, click: sendTurn });
-  actions.replaceChildren(...list, go);
+  if (acts.length) list.push(btn("Técnicas", `${acts.length}`, { chance: "", on: kindOn("tecnica"), cls: "tech", icon: "tecnica", click: () => openTechMenu("acao") }));
+  const go = btn("Confirmar", !plan.action ? "escolha a ação" : plan.action.kind === "nada" && plan.move ? "só andar" : "enviar jogada", { cls: "go", icon: "confirmar", disabled: !plan.action, click: sendTurn });
+  actions.replaceChildren(...list);
+  $("go").replaceChildren(go);
 
   // extras: corrida, apoio, reação, Fluxo
   const extras = $("extras");
   const ex: HTMLButtonElement[] = [];
-  ex.push(btn("Corrida", p.folego >= sprintCost(p) ? `+2 casas · ${sprintCost(p)} fôlego` : "sem fôlego", { icon: ACTION_ICON.corrida, on: plan.sprint, disabled: p.folego < sprintCost(p), click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
+  ex.push(btn("Corrida", p.folego >= sprintCost(p) ? `+2 casas · ${sprintCost(p)} fôlego` : "sem fôlego", { icon: "corrida", on: plan.sprint, disabled: p.folego < sprintCost(p), click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
+  ex.push(btn("Ficar", "termina a vez sem ação", { icon: "ficar", on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
   const supports = p.loadout.filter((id) => getTechnique(id)?.kind === "apoio");
-  if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", icon: techIcon(p), click: () => openTechMenu("apoio") }));
+  if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", icon: "apoio", click: () => openTechMenu("apoio") }));
   const reacts = p.loadout.filter((id) => getTechnique(id)?.kind === "reacao");
-  if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", icon: techIcon(p), click: () => openReactMenu(reacts) }));
+  if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", icon: "reacao", click: () => openReactMenu(reacts) }));
   if (p.fluxo >= FLOW.max) {
-    ex.push(btn("Fluxo", "vantagem 2 ações", { icon: ACTION_ICON.fluxo, on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
+    ex.push(btn("Fluxo", "vantagem 2 ações", { icon: "fluxo", on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
     const aw = p.loadout.find((id) => getTechnique(id)?.kind === "despertar");
     if (aw) {
       const prob = techProblem(s, p, aw, "despertar");
-      ex.push(btn("Despertar", prob ?? getTechnique(aw)!.name, { on: plan.flow?.use === "despertar", disabled: !!prob, cls: "tech", icon: ACTION_ICON.despertar, click: () => { plan.flow = plan.flow?.use === "despertar" ? null : { use: "despertar", tech: aw }; render(); } }));
+      ex.push(btn("Despertar", prob ?? getTechnique(aw)!.name, { on: plan.flow?.use === "despertar", disabled: !!prob, cls: "tech", icon: "despertar", click: () => { plan.flow = plan.flow?.use === "despertar" ? null : { use: "despertar", tech: aw }; render(); } }));
     }
   }
   extras.replaceChildren(...ex);
 
   // alvos no campo conforme o passo
-  let text = "Clique numa casa verde para mover (ou escolha a ação direto)";
+  let text = "Mova para uma casa verde ou escolha a ação";
   if (plan.step === "pass" || plan.step === "repor") {
     text = "Clique no companheiro";
     const style = plan.step === "repor" ? "rasteiro" : plan.passStyle ?? "rasteiro";
@@ -325,7 +340,7 @@ function renderPlan() {
     if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, def.name, "#7c5cff"); }
     if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, def.name, "#7c5cff"); }
   }
-  if (plan.step === "ready") text = "Pronto: confirme ou mude algo";
+  if (plan.step === "ready") text = `Sua jogada: ${resumo}`;
   hint.textContent = text;
   hint.classList.add("show");
 }
@@ -334,7 +349,7 @@ function renderPlan() {
 
 function showMenu(items: HTMLButtonElement[]) {
   const m = $("menu");
-  m.replaceChildren(...items, btn("Fechar", "", { click: () => { closeMenus(); render(); } }));
+  m.replaceChildren(...items, btn("Fechar", "", { cls: "fechar", icon: "fechar", click: () => { closeMenus(); render(); } }));
   m.className = "menu panel show";
   drawCoach();
 }
@@ -344,9 +359,9 @@ function openPassMenu() {
   const o = atPlan(() => actionOptions(s!, p.id));
   const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, style, getPlayer(s!, id)))));
   showMenu([
-    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: ACTION_ICON.passe, click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: ACTION_ICON.alto, click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("No espaço", "casa vazia", { icon: ACTION_ICON.espaco, click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
+    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: "passe", click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: "alto", click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
+    btn("No espaço", "casa vazia", { icon: "espaco", click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
   ]);
 }
 
@@ -356,7 +371,7 @@ function openDribbleTypes(target: string) {
   const d = o.dribble.find((x) => x.target === target);
   if (!d) return;
   showMenu(d.types.map((t: DribbleType) =>
-    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { icon: ACTION_ICON.drible, click: () => setAction({ kind: "drible", type: t, target }) }),
+    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { icon: t, click: () => setAction({ kind: "drible", type: t, target }) }),
   ));
 }
 
@@ -370,7 +385,7 @@ function openTechMenu(slot: "acao" | "apoio") {
     const baseNeedsParam = def.base && def.base !== "nenhuma";
     const prob = noTarget && !baseNeedsParam ? atPlan(() => techProblem(s!, p, id, slot)) : cd > 0 ? `recarga ${cd}` : p.folego < def.cost ? "sem fôlego" : null;
     return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, {
-      icon: techIcon(p),
+      icon: techIcon(id),
       disabled: !!prob,
       on: (slot === "apoio" && plan.support?.tech === id) || (plan.action?.kind === "tecnica" && plan.action.tech === id),
       click: () => {
@@ -392,7 +407,7 @@ function openReactMenu(ids: string[]) {
   showMenu(ids.map((id) => {
     const def = getTechnique(id)!;
     const prob = techProblem(s!, p, id, "reacao");
-    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { icon: techIcon(p), disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
+    return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { icon: techIcon(id), disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
   }));
 }
 
@@ -584,6 +599,11 @@ function renderHud(msg: StateMsg) {
     const lin = p.lineages[0] ? getLineage(p.lineages[0]) : null;
     $("meName").textContent = p.name;
     $("meLin").innerHTML = lin ? `${icon(rarityIcon(lin.rarity), "ico xs")}${lin.name} · ${RARITY_LABEL[lin.rarity]}` : "";
+    const foto = $("meFoto");
+    if (foto.dataset.lin !== (lin?.id ?? "")) {
+      foto.dataset.lin = lin?.id ?? "";
+      foto.style.backgroundImage = lin ? `url(/cutins/rosto/${lin.id}.webp)` : "";
+    }
     const fmax = p.folegoMax || 100;
     const tier = staminaTier(p.folego, fmax);
     $("folegoN").textContent = `${Math.round(p.folego)}/${fmax}${tier === "cansado" || tier === "exausto" ? ` · ${STAMINA_TIER_LABEL[tier]}` : ""}`;
@@ -653,6 +673,7 @@ setInterval(() => {
   if (!s || !deadline || s.finished) { bar.style.width = "0"; return; }
   const left = deadline - (Date.now() + clockSkew);
   bar.style.width = `${Math.max(0, Math.min(1, left / 30000)) * 100}%`;
+  $("timer").classList.toggle("pouco", left < 8000);
 }, 200);
 
 $("endAgain").addEventListener("click", () => { if (lastCfg) sendMsg({ type: "start", cfg: lastCfg }); });
@@ -727,6 +748,7 @@ async function applyState(msg: StateMsg) {
   stage.setMode(getMode(s.setup.mode), msg.cfg?.campo);
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
+  void preloadCutins(s.players.flatMap((p) => p.lineages));
   if (kickoff) stage.playEntrances();
   renderHud(msg);
   await stage.settle(s, msg.events ? 450 : 0);
@@ -800,7 +822,7 @@ addEventListener("keydown", (e) => {
 
 async function demo(kind: string) {
   if (!s) return;
-  const p = s.players.find((x) => x.lineages.length) ?? s.players[0];
+  const p = s.players.find((x) => x.id === you && x.lineages.length) ?? s.players.find((x) => x.lineages.length) ?? s.players[0];
   if (kind === "dice") {
     for (;;) {
       await playRoll({ who: p.id, label: "Chute", attr: 9, die: { natural: 17, face: 17, crit: false, fumble: false, adv: 1 }, mods: [{ source: "situacao", value: 1, label: "Apoio" }, { source: "habilidade", value: 2, label: "Passiva" }], total: 29, vs: { who: "BG", label: "Goleiro", die: { natural: 8, face: 8, crit: false, fumble: false, adv: 0 }, total: 22 }, success: true, chance: 0.62 }, names());

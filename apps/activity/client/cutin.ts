@@ -1,5 +1,5 @@
-// Cut-in de técnica: faixa diagonal com linhas de velocidade, imagem do personagem e nome da técnica.
-// Imagens (fornecidas pelo dono do projeto) em client/public/cutins/ listadas em cutins.json: { "isagi": "isagi.png" }.
+// Cut-in de técnica: faixa diagonal azul-noite com o olhar do personagem da linhagem e o nome da técnica.
+// Imagens em client/public/cutins/, listadas em cutins.json: { "isagi": "isagi.webp" } (scripts/cutins.ts gera os dois).
 // Sem imagem cadastrada: silhueta genérica de atleta desenhada aqui (original), na cor do time.
 
 import { AWAKEN_MS, CUTIN_MS } from "./timing";
@@ -9,6 +9,18 @@ const loadManifest = (): Promise<Record<string, string>> =>
   (manifest ??= fetch("/cutins/cutins.json")
     .then((r) => (r.ok ? (r.json() as Promise<Record<string, string>>) : {}))
     .catch(() => ({})));
+
+const prontas = new Map<string, HTMLImageElement>();
+/** Baixa antes as artes de quem está em campo: o cut-in dura pouco mais de 1 s e não pode esperar a rede. */
+export async function preloadCutins(lineages: string[]): Promise<void> {
+  const m = await loadManifest();
+  for (const id of lineages) {
+    if (!m[id] || prontas.has(id)) continue;
+    const img = new Image();
+    img.src = `/cutins/${m[id]}`;
+    prontas.set(id, img);
+  }
+}
 
 /** Silhueta genérica em pose de chute (SVG original, só formas simples). */
 function silhouette(color: string): string {
@@ -30,10 +42,15 @@ export async function playCutin(opts: { lineage: string | null; tech: string; pl
   const root = document.getElementById("cutin")!;
   const m = await loadManifest();
   const file = opts.lineage ? m[opts.lineage] : undefined;
+  if (file) {
+    // arte ainda baixando: espera um pouco, para a faixa não entrar vazia
+    await preloadCutins([opts.lineage!]);
+    await Promise.race([prontas.get(opts.lineage!)?.decode().catch(() => {}), new Promise((r) => setTimeout(r, 400))]);
+  }
   const art = file
     ? `<img class="cutin-img" src="/cutins/${file}" alt="" onerror="this.replaceWith(document.createRange().createContextualFragment(this.dataset.fallback))" data-fallback='${silhouette(opts.color).replace(/'/g, "&#39;")}'>`
     : silhouette(opts.color);
-  root.className = `cutin show${opts.awakening ? " awaken" : ""}${opts.static ? " static" : ""}`;
+  root.className = `cutin show${file ? " olhar" : ""}${opts.awakening ? " awaken" : ""}${opts.static ? " static" : ""}`;
   root.style.setProperty("--team", opts.color);
   root.innerHTML = `
     <div class="cutin-band">

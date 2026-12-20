@@ -8,6 +8,8 @@
     "tunnel": "cloudflared tunnel --url http://localhost:5173",
     "typecheck": "tsc --noEmit",
     "icons": "node --import tsx scripts/icons.ts",
+    "hud": "node --import tsx scripts/hud.ts",
+    "cutins": "node --import tsx scripts/cutins.ts",
     "retratos": "node --import tsx scripts/bot-portraits.ts"
   },
   "dependencies": {

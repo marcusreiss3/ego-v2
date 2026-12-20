@@ -1,0 +1,175 @@
+/* HUD da partida (estilo Instalação): placas e pictogramas próprios em /hud, cortados por scripts/hud.ts.
+   Carregado depois do <style> do index.html; tudo aqui é só aparência, a lógica fica em main.ts. */
+@font-face { font-family: "Barlow SC"; src: url(/fonts/BarlowSemiCondensed-SemiBold.ttf); font-weight: 600; font-display: swap; }
+
+:root { --navy: #0a1330; --linha: #3d5c9e; --azul: #2a5bff; --claro: #a9bbe6; --corte: 9px; }
+
+/* painel padrão: canto cortado no lugar do arredondado */
+#banner, #dice, #zones, #menu, #coach, #feed, #help, #afk, #hint {
+  border: 0; border-radius: 0; backdrop-filter: none; color: var(--text);
+  background: linear-gradient(var(--navy), var(--navy)) padding-box, var(--linha);
+  --p: polygon(var(--corte) 0, 100% 0, 100% calc(100% - var(--corte)), calc(100% - var(--corte)) 100%, 0 100%, 0 var(--corte));
+  clip-path: var(--p);
+}
+/* a linha da borda acompanha o corte: fundo claro por fora, navy 1 px para dentro */
+#banner::before, #dice::before, #zones::before, #menu::before, #coach::before, #feed::before, #afk::before, #hint::before {
+  content: ""; position: absolute; inset: 1px; z-index: -1; background: linear-gradient(#0f1c42, var(--navy)); clip-path: var(--p);
+}
+#banner, #dice, #zones, #menu, #coach, #feed, #afk, #hint { background: var(--borda, var(--linha)); isolation: isolate; }
+
+/* ---------- placar ---------- */
+#top { top: 0; gap: 0; }
+#score { width: 430px; aspect-ratio: var(--placar-ar, 7.09); height: auto; padding: 0 0 22px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 0; border: 0; border-radius: 0; backdrop-filter: none; background: url(/hud/placar.webp) center / 100% 100% no-repeat; font-family: Anton, sans-serif; font-weight: 400; }
+#score .team { justify-content: center; font-size: 15px; letter-spacing: .5px; color: #fff; gap: 7px; min-width: 0; white-space: nowrap; }
+#score .dot { width: 5px; height: 15px; border-radius: 0; transform: skewX(-18deg); flex: none; }
+#score .nums { display: flex; gap: 9px; align-items: center; font-size: 25px; line-height: 1; min-width: 96px; justify-content: center; }
+#score .nums i { font-style: normal; font-size: 16px; color: var(--claro); }
+#score .num { min-width: 14px; }
+#clock { position: absolute; top: var(--relogio-y, 41px); left: 50%; transform: translateX(-50%); padding: 0; background: none; border-radius: 0; font: 600 11px "Barlow SC", sans-serif; letter-spacing: .3px; white-space: nowrap; }
+#turn, #turn.mine { margin-top: 4px; min-width: 150px; padding: 5px 16px 6px; gap: 4px; background: var(--navy); clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 10px 100%); border: 0; border-radius: 0; backdrop-filter: none; font: 400 14px Anton, sans-serif; text-transform: uppercase; letter-spacing: .5px; }
+#turn.mine { color: #fff; }
+#turn:not(.mine) { color: #d4def7; }
+#timer { height: 3px; border-radius: 0; background: #24376f; }
+#timer > div { background: #5f8bff; transition: width .2s linear; }
+#timer.pouco > div { background: var(--b); }
+#recenter { border: 0; border-radius: 0; width: 34px; height: 34px; background: var(--navy); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); }
+#recenter img { width: 20px; height: 20px; }
+#recenter:hover { background: var(--azul); }
+
+/* ---------- você: canto de baixo, à esquerda ---------- */
+#me { top: auto; left: 10px; bottom: 10px; width: 236px; height: 76px; padding: 4px 20px 5px 96px; gap: 2px; align-content: center; border: 0; border-radius: 0; backdrop-filter: none; background: url(/hud/jogador.webp) center / 100% 100% no-repeat; font-family: "Barlow SC", sans-serif; }
+#me .foto { position: absolute; inset: 1.5px auto 1.5px 1.5px; width: 37.4%; background: center / cover no-repeat; clip-path: polygon(17% 0, 100% 0, 71% 100%, 17% 100%, 0 77%, 0 23%); }
+#me #meName { font: 400 14px/1.2 Anton, sans-serif; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#me #meLin { display: none; }
+#me .row { font-size: 10.5px; color: var(--claro); line-height: 1.2; }
+#me .row .ico { display: none; }
+#me .bar { height: 5px; border-radius: 0; background: #050a1c; transform: skewX(-18deg); }
+
+/* ---------- a jogada ---------- */
+#plan { left: 256px; right: 10px; bottom: 10px; width: auto; transform: none; padding: 0; background: none; border: 0; border-radius: 0; backdrop-filter: none; pointer-events: none; gap: 10px; }
+#plan.show { display: flex; align-items: flex-end; justify-content: center; }
+#plan button { pointer-events: auto; font-family: "Barlow SC", sans-serif; }
+#plan .row { gap: 5px; flex-wrap: nowrap; align-items: flex-end; flex: 0 1 auto; }
+#plan .steps { display: none; }
+
+/* botão de ação: placa própria + pictograma + nome na faixa */
+#plan #actions button { position: relative; width: 76px; min-width: 0; height: 98px; padding: 0 2px 5px; gap: 0; border: 0; border-radius: 0; background: url(/hud/botao.webp) center / 100% 100% no-repeat; align-content: end; grid-template-rows: 1fr 24px; transition: transform .12s, filter .12s; }
+#plan #actions button .btn-ico { width: 54px; height: 54px; margin: 5px 0 0; align-self: center; filter: none; }
+#plan #actions button span { font: 400 12.5px/24px Anton, sans-serif; text-transform: uppercase; letter-spacing: .2px; white-space: nowrap; align-self: center; }
+#plan #actions button small { position: absolute; top: 6px; right: 9px; font: 400 11px/1 Anton, sans-serif; color: #8fb0ff; }
+#plan #actions button.on { background-image: url(/hud/botao-on.webp); color: #fff; transform: translateY(-6px); }
+#plan #actions button.on small { color: #fff; }
+#plan #actions button.on .btn-ico, #plan #extras button.on .btn-ico, .menu button.on .btn-ico { filter: brightness(0) invert(1); }
+#plan #actions button:hover:not(:disabled):not(.on) { transform: translateY(-3px); filter: brightness(1.35); }
+#plan button:focus-visible, .menu button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+#plan button:disabled, .menu button:disabled { opacity: 1; }
+#plan button:disabled > *, .menu button:disabled > * { opacity: .32; }
+
+/* extras: pequenos, em duas linhas, ao lado de você */
+#plan .extras { display: grid; grid-auto-flow: column; grid-template-rows: repeat(2, auto); gap: 5px; border: 0; padding: 0; flex: none; }
+#plan #extras button { width: 106px; min-width: 0; height: 34px; padding: 0 8px 0 10px; border: 0; border-radius: 0; background: url(/hud/mini.webp) center / 100% 100% no-repeat; display: flex; align-items: center; justify-content: flex-start; gap: 6px; }
+#plan #extras button .btn-ico { width: 22px; height: 22px; margin: 0; filter: none; }
+#plan #extras button span { font: 400 12px/1 Anton, sans-serif; text-transform: uppercase; }
+#plan #extras button small { display: none; }
+#plan #extras button.on { background-image: url(/hud/mini-on.webp); color: #fff; }
+#plan #extras button:hover:not(:disabled):not(.on) { filter: brightness(1.35); }
+
+#plan #go { flex: none; }
+#plan button.go { width: 160px; min-width: 0; height: 44px; padding: 0 22px 0 10px; border: 0; border-radius: 0; color: #fff; background: url(/hud/confirmar.webp) center / 100% 100% no-repeat; display: flex; align-items: center; justify-content: center; gap: 6px; transition: transform .12s, filter .12s; }
+#plan button.go span { font: 400 16px/1 Anton, sans-serif; text-transform: uppercase; letter-spacing: .4px; }
+#plan button.go small, #plan button.go .btn-ico { display: none; }
+#plan button.go:disabled { filter: grayscale(.75) brightness(.5); }
+#plan button.go:disabled > * { opacity: .75; }
+#plan button.go:not(:disabled):hover { transform: translateX(3px); filter: brightness(1.15); }
+
+/* instrução: uma frase, logo acima das ações */
+/* centro da área da jogada, que começa depois da placa do jogador */
+#hint, .menu { left: calc(50% + 123px); }
+#hint { top: auto; bottom: 122px; padding: 5px 16px; color: #fff; font: 600 13px "Barlow SC", sans-serif; --corte: 7px; }
+
+/* ---------- submenus ---------- */
+.menu { bottom: 122px; gap: 6px; padding: 10px; z-index: 6; }
+.menu button, #plan button.tech { border: 0; }
+.menu button { border-radius: 0; padding: 8px 14px 8px 10px; min-width: 116px; max-width: 250px; text-align: left; grid-template-columns: auto 1fr; justify-items: start; align-items: center; column-gap: 8px; row-gap: 1px; background: #16244f; clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); font-family: "Barlow SC", sans-serif; }
+.menu button .btn-ico { width: 34px; height: 34px; grid-row: 1 / span 2; margin: 0; filter: none; }
+.menu button span { font: 400 13.5px/1.15 Anton, sans-serif; text-transform: uppercase; align-self: end; }
+.menu button small { font-size: 12px; line-height: 1.2; color: var(--claro); align-self: start; }
+.menu button small:empty { display: none; }
+.menu button.on, .menu button:hover:not(:disabled) { background: var(--azul); color: #fff; }
+.menu button.on small, .menu button:hover:not(:disabled) small { color: #fff; }
+.menu button.fechar { min-width: 0; background: none; }
+.menu button.fechar .btn-ico { width: 20px; height: 20px; }
+/* com o submenu aberto a instrução repetiria o que ele já diz */
+#menu.show ~ #hint, body:has(#menu.show) #hint, body:has(#zones.show) #hint { display: none; }
+
+/* gol: cantos retos, só a rede */
+#zones .cap { font: 600 13px "Barlow SC", sans-serif; color: #fff; }
+#zones .goal { border-radius: 0; border-color: #fff; }
+#zones .goal button { border-radius: 0; border-color: #3d5c9e88; background: #16244fd9; font: 400 17px Anton, sans-serif; }
+#zones .goal button:hover { background: var(--azul); color: #fff; }
+
+/* ---------- avisos, dado e tutorial ---------- */
+#banner { font: 400 24px Anton, sans-serif; text-transform: uppercase; letter-spacing: .4px; }
+#banner.good { --borda: var(--ok); }
+#banner.bad { --borda: var(--b); }
+#banner.goal { --borda: var(--you); font-size: 46px; }
+#dice { font-family: "Barlow SC", sans-serif; }
+#dice .dice-total, #dice .die, #dice .dice-dc, #dice .dice-result { font-family: Anton, sans-serif; font-weight: 400; }
+#dice .dice-dc { border-radius: 0; border: 1px solid var(--linha); }
+#feed { left: 10px; bottom: 94px; font: 600 12px "Barlow SC", sans-serif; }
+#help { display: none; }
+#coach { --corte: 12px; --borda: #5f8bff; }
+#coach.cleared { --borda: var(--ok); }
+#coach h3 { font: 400 20px Anton, sans-serif; letter-spacing: .2px; }
+#coach p, #coach .coach-step { font-family: "Barlow SC", sans-serif; font-size: 15px; }
+#coach .coach-step { border-radius: 0; background: #2a5bff33; }
+.coach-dots i { border-radius: 0; }
+.coach-btns button { border-radius: 0; font: 400 15px Anton, sans-serif; color: #fff; background: var(--azul); }
+.coach-btns button.ghost { border: 0; background: #16244f; }
+#afk button { border-radius: 0; color: #fff; background: var(--azul); }
+body.in-aula #clock { display: none !important; }
+body.in-aula #top { top: 12px; }
+.pulse { animation: hud-pulse 1s ease-in-out infinite !important; }
+@keyframes hud-pulse { 0%, 100% { filter: brightness(1) drop-shadow(0 0 0 #f5c542); } 50% { filter: brightness(1.35) drop-shadow(0 0 7px #f5c542); } }
+@media (prefers-reduced-motion: reduce) { .pulse { animation: none !important; filter: drop-shadow(0 0 6px #f5c542); } }
+
+/* ---------- celular em pé ---------- */
+@media (max-width: 640px) and (orientation: portrait) {
+  #top { top: max(0px, env(safe-area-inset-top)); }
+  #score { width: 290px; padding-bottom: 14px; }
+  #score .team { font-size: 12px; gap: 5px; }
+  #score .nums { font-size: 18px; min-width: 66px; gap: 6px; }
+  #clock { top: var(--relogio-y-cel, 27px); font-size: 9px; }
+  #turn, #turn.mine { font-size: 13px; padding: 0; }
+  #me { left: 8px; bottom: calc(max(8px, env(safe-area-inset-bottom)) + 212px); width: 210px; height: 68px; padding: 4px 18px 4px 82px; }
+  #me #meName { font-size: 12px; }
+  #me .row { font-size: 9.5px; }
+  #plan { left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); gap: 6px; }
+  #plan.show { display: grid; grid-template-columns: minmax(0, 1fr); }
+  #plan #actions { display: flex; justify-content: center; }
+  #hint, .menu { left: 50%; }
+  #plan #actions button { flex: 1 1 0; min-width: 0; max-width: 78px; padding: 0 1px 5px; height: 92px; }
+  #plan #actions button .btn-ico { width: 42px; height: 42px; }
+  #plan #actions button span { font-size: 11px; }
+  #plan .extras { order: -1; display: flex; flex-wrap: wrap; justify-content: center; }
+  #plan #extras button { flex: 0 1 auto; width: 92px; height: 36px; padding: 0 6px 0 8px; }
+  #plan #go { display: grid; }
+  #plan button.go { width: 100%; height: 48px; }
+  #hint { top: 78px; bottom: auto; font-size: 12px; padding: 5px 12px; }
+  .menu { bottom: 204px; left: 8px; }
+  .menu button { flex: 1 1 44%; }
+  #dice { width: calc(100% - 32px); }
+}
+/* celular deitado */
+@media (max-height: 500px) and (pointer: coarse) {
+  #score { width: 300px; padding-bottom: 14px; }
+  #score .team { font-size: 12px; } #score .nums { font-size: 18px; min-width: 66px; }
+  #clock { top: var(--relogio-y-cel, 27px); font-size: 9px; }
+  #me { width: 184px; height: 62px; padding: 3px 14px 3px 74px; } #me .row { font-size: 9px; } #me #meName { font-size: 11px; }
+  #plan { left: 192px; } #plan #actions button { width: 60px; height: 78px; } #plan #actions button .btn-ico { width: 34px; height: 34px; }
+  #plan #actions button span { font-size: 10px; } #plan #extras button { width: 88px; height: 34px; } #plan button.go { width: 112px; height: 44px; }
+  #hint, .menu { bottom: 96px; left: calc(50% + 91px); }
+  body.in-aula #plan.show { display: flex; flex-wrap: nowrap; justify-content: space-between; left: 266px; }
+  body.in-aula #plan button, body.in-aula .menu button { padding: 0 4px 4px; }
+  body.in-aula #plan .btn-ico, body.in-aula .menu .btn-ico { display: block; }
+}
