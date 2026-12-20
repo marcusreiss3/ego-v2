@@ -115,6 +115,17 @@ async function dm(client: Client, p: BoostPayment) {
 
 // ---------- detecção ----------
 
+/** Todos os membros pela API REST: a lista completa pelo gateway só pode ser pedida uma vez a cada 30 s, e os cargos já pedem no início. */
+async function listar(g: Guild): Promise<Map<string, GuildMember>> {
+  const todos = new Map<string, GuildMember>();
+  for (let after: string | undefined; ; ) {
+    const pagina = await g.members.list({ limit: 1000, after, cache: false });
+    for (const [id, m] of pagina) todos.set(id, m);
+    if (pagina.size < 1000) return todos;
+    after = [...pagina.keys()].reduce((a, b) => (BigInt(a) > BigInt(b) ? a : b));
+  }
+}
+
 export function setupBoost(repo: Repo, client: Client) {
   let guildId: string | null = null;
   let sinal: NodeJS.Timeout | null = null;
@@ -194,7 +205,7 @@ export function setupBoost(repo: Repo, client: Client) {
     repo.boost.flushPending();
     if (!guildId) return;
     const g = await client.guilds.fetch({ guild: guildId, force: true });
-    const members = await g.members.fetch();
+    const members = await listar(g);
     const desde = new Map([...members.values()].flatMap((m) => (m.premiumSinceTimestamp ? [[m.id, m.premiumSinceTimestamp] as const] : [])));
 
     for (const id of repo.boost.active()) {

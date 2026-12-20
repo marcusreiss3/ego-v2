@@ -16,7 +16,7 @@ function mundo() {
   const g = {
     id: "g",
     premiumSubscriptionCount: 0,
-    members: { fetch: async () => new Collection(membros) },
+    members: { list: async () => new Collection(membros) },
     systemChannelFlags: { has: () => false },
     systemChannel: {
       messages: {
