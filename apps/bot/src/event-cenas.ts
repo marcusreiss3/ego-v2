@@ -2,7 +2,7 @@
 // Sem o desenho, cada uma devolve a versão em texto.
 
 import { EVENT_RULES, PLACEMENT_LABEL, STAGE_LABEL, getRegionalTeam } from "@ego/content";
-import type { EntryRow, EventMatch, EventRow, Repo, TeamView } from "@ego/db";
+import type { EntryRow, EventMatch, EventRow, PlayerLine, Repo, TeamView } from "@ego/db";
 import { AttachmentBuilder } from "discord.js";
 import { fileURLToPath } from "node:url";
 import { hex } from "./art/kit";
@@ -39,7 +39,7 @@ export async function announceCena(repo: Repo, ev: EventRow): Promise<Cena> {
 export const tableCena = (repo: Repo, ev: EventRow): Promise<Cena> | Cena =>
   ev.data.groups ? comArte("tabela", `Classificação: ${(["A", "B"] as const).map((g) => `grupo ${g}: ${repo.events.standings(ev.id, g).map((r, i) => `${i + 1}º ${teamName(r.team)} ${r.pts} pts`).join(", ")}`).join("; ")}`, () => tabelaArt(repo, ev), (art) => tableScreen(repo, ev, art)) : { parts: tableScreen(repo, ev), files: [] };
 
-export const resultCena = (m: EventMatch): Promise<Cena> => comArte("resultado", `${teamName(m.home)} ${m.scoreHome} × ${m.scoreAway} ${teamName(m.away)}`, () => resultadoArt(m), (art) => resultScreen(m, art));
+export const resultCena = (m: EventMatch, best: PlayerLine | null): Promise<Cena> => comArte("resultado", `${teamName(m.home)} ${m.scoreHome} × ${m.scoreAway} ${teamName(m.away)}`, () => resultadoArt(m, best), (art) => resultScreen(m, best, art));
 
 /** Grupos sorteados: a imagem dos grupos no topo; o cronograma continua no fim (quem publica anexa). */
 export async function groupsCena(repo: Repo, ev: EventRow) {

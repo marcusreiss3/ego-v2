@@ -1,4 +1,4 @@
-// Eventos competitivos (progressão linear): Jogos Regionais → Blue Lock → Sub-20 → Neo Egoist League.
+// Eventos competitivos (progressão linear): Jogos Regionais → Blue Lock (o Sub-20 é a final) → Neo Egoist League.
 // Aqui ficam só dados e regras puras; inscrições, tabela e partidas estão no banco (packages/db/src/events.ts).
 
 import type { ItemRarity } from './items';
@@ -12,7 +12,6 @@ export type EventStage = 'A' | 'B' | 'semi' | 'final';
 export const EVENT_PATH = [
   { id: 'regionais', name: 'Jogos Regionais', icon: 'trofeu-regional' },
   { id: 'bluelock', name: 'Blue Lock', icon: 'trofeu-bluelock' },
-  { id: 'sub20', name: 'Seleção Sub-20', icon: 'trofeu-copa' },
   { id: 'nel', name: 'Neo Egoist League', icon: 'trofeu-liga-neo' },
 ] as const;
 export type PathStage = (typeof EVENT_PATH)[number]['id'];
@@ -80,6 +79,8 @@ export const EVENT_RULES = {
     startHour: 15,
     endHour: 20,
   },
+  /** Dias sem jogo (fuso do servidor): a rodada que cairia neles vai para o próximo dia livre. */
+  pauses: ['2026-12-30', '2026-12-31', '2027-01-01'] as readonly string[],
   /** Com janela: aviso de última chamada antes do limite. */
   lastCallMs: 60 * 60_000,
 } as const;
@@ -145,7 +146,7 @@ export const AWARDS: Record<AwardId, { name: string; icon: string; desc: string;
   campeao: { name: 'Campeão Regional', icon: 'trofeu-regional', desc: 'Levantou a taça dos Regionais', reward: { coins: 0, xp: 0 } },
   artilheiro: { name: 'Artilheiro', icon: 'acao-chute', desc: 'Mais gols no campeonato', reward: { coins: 800, xp: 300, item: 'epica' } },
   garcom: { name: 'Garçom', icon: 'acao-passe', desc: 'Mais assistências', reward: { coins: 600, xp: 250 } },
-  mvp: { name: 'MVP', icon: 'despertar', desc: 'Melhor jogador do campeonato', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
+  mvp: { name: 'MVP', icon: 'despertar', desc: 'Melhor nota do campeonato, comparada com quem joga na mesma posição', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
   muralha: { name: 'Muralha', icon: 'acao-defesa', desc: 'Melhor desempenho defensivo', reward: { coins: 600, xp: 250 } },
   destaque_final: { name: 'Destaque da Final', icon: 'trofeu-copa', desc: 'Melhor em campo na final', reward: { coins: 500, xp: 200 } },
 };
@@ -161,10 +162,49 @@ export interface EventStatLine {
   saves: number;
 }
 
-/** Nota do jogador (MVP, destaque): gol vale mais, defesa conta. */
+/** Desempenho bruto: gol vale mais, defesa conta. Só compara quem joga na mesma posição (entre posições, `matchNote`). */
 export function performanceScore(s: EventStatLine): number {
   return s.goals * 10 + s.assists * 6 + s.shots + s.passesOk * 0.6 + s.dribblesOk * 1.5 + s.tacklesOk * 2 + s.interceptions * 2 + s.saves * 2.5;
 }
+
+/**
+ * Desempenho bruto esperado por lugar do 6v6: valores de 5%, 15%… 95% em ~7.900 partidas simuladas com os bots das
+ * escolas (níveis 5 a 20). Sem isto o atacante era o MVP em ~75% dos jogos e zagueiro e meia quase nunca.
+ */
+const NOTE_BASE: Record<string, number[]> = {
+  G: [0, 2.5, 3.1, 5.6, 6.2, 6.2, 8.7, 9.3, 12.4, 15.5],
+  '1': [1.8, 3.2, 4.6, 6.4, 11.6, 14, 16, 19, 26, 36.5],
+  '2': [0, 0, 0, 0.6, 0.6, 1.5, 2.5, 3.2, 5.2, 9.6],
+  '3': [0, 0, 0.6, 1.5, 2.1, 3.1, 4.1, 5.8, 8.7, 15],
+  '4': [0, 0, 0, 0.6, 0.6, 1, 1.2, 2.6, 3.2, 7.2],
+  '5': [0, 0, 0.6, 0.6, 1.2, 1.2, 1.8, 2.6, 3.8, 7.8],
+};
+
+/** Fração (0 a 1) dos jogos simulados daquela posição que ficam abaixo deste desempenho. */
+function baseRank(slot: string, score: number): number {
+  const q = NOTE_BASE[slot] ?? NOTE_BASE['4'];
+  const below = q.filter((v) => v < score).length;
+  const same = q.filter((v) => v === score).length;
+  if (same) return (below + same / 2) / 10;
+  if (!below) return 0;
+  // passou do maior valor da tabela: aproxima de 1 sem empatar
+  if (below === 10) return 1 - 0.05 / (1 + (score - q[9]) / q[9]);
+  return (below - 0.5 + (score - q[below - 1]) / (q[below] - q[below - 1])) / 10;
+}
+
+/**
+ * Nota da partida, 0 a 100: o desempenho comparado só com quem joga na mesma posição, mais o resultado (vitória 8,
+ * empate 3). `peers` = desempenho de todos daquela posição no campeonato; com poucos jogos, a tabela simulada pesa mais.
+ */
+export function matchNote(slot: string, stats: EventStatLine, result: 'win' | 'draw' | 'loss', peers: number[] = []): number {
+  const score = performanceScore(stats);
+  const below = peers.filter((v) => v < score).length + peers.filter((v) => v === score).length / 2;
+  const rank = (baseRank(slot, score) * 10 + below) / (10 + peers.length);
+  return rank * 92 + (result === 'win' ? 8 : result === 'draw' ? 3 : 0);
+}
+
+/** Nota do campeonato: média das partidas, puxada para 50 em quem jogou pouco (um jogo bom não vence cinco bons). */
+export const eventNote = (notes: number[]): number => (notes.reduce((n, v) => n + v, 0) + 100) / (notes.length + 2);
 
 /** Nota defensiva (Muralha). */
 export function defenseScore(s: EventStatLine): number {

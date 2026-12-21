@@ -6,7 +6,7 @@ as seções 10.2 e 10.3 do `PLANO.md`.
 ## Em resumo
 
 - Uma semana, de segunda a domingo, na mesma janela dos Regionais (15h às 20h).
-- Entra todo mundo com ficha aprovada, como o convite já promete. Vaga sem jogador é de bot, e bot nunca tira vaga de classificação.
+- Entra quem terminou um Regionais; quem nunca jogou um, ainda a decidir. Vaga sem jogador é de bot, e bot nunca tira vaga de classificação.
 - Cada um se inscreve com uma **função**: atacante, ponta esquerda, ponta direita, meia, zagueiro ou goleiro.
 - O que decide é a **Nota**, comparada só com quem joga na mesma função.
 - Quem é eliminado continua jogando até sábado, pelo Wild Card.
@@ -45,7 +45,7 @@ com 12 ou com 60 pessoas. Abaixo de 12 inscritos, sugiro adiar.
 
 ## Não é só para atacante
 
-A nota de MVP dos Regionais (`performanceScore`) não serve aqui. Medi em cerca de 2.900 partidas 6v6 só de bots, nos níveis 10, 20 e 35:
+O desempenho bruto (`performanceScore`), que dava o MVP dos Regionais até 21/12, não serve aqui. Medi em cerca de 2.900 partidas 6v6 só de bots, nos níveis 10, 20 e 35:
 
 | Função | Foi o melhor em campo |
 | --- | --- |
@@ -57,9 +57,8 @@ A nota de MVP dos Regionais (`performanceScore`) não serve aqui. Medi em cerca 
 
 Por isso:
 
-1. **Nota por função**: `50 + 15 × (desempenho − média da função) ÷ desvio da função`, de 0 a 100, com médias tiradas do simulador por
-   faixa de nível. Vitória soma 8 e empate soma 3. Um zagueiro acima da média dos zagueiros vale tanto quanto um atacante acima da
-   média dos atacantes.
+1. **Nota por função**: `matchNote`, já em uso nos Regionais. De 0 a 100: a posição do jogador entre todos os que jogaram na mesma função,
+   mais 8 pela vitória ou 3 pelo empate. Um zagueiro melhor que 90% dos zagueiros vale tanto quanto um atacante melhor que 90% dos atacantes.
 2. **Ranking pela média** das partidas, não pela soma: quem teve folga na rodada não perde. Quem faltou é jogado pela IA e a Nota daquela
    partida para em 40.
 3. **Convocação por função**: 2 atacantes, 2 pontas esquerdas, 2 pontas direitas, 2 meias, 2 zagueiros e 2 goleiros. Função sem gente
@@ -127,7 +126,7 @@ Cada um recebe a linha da fase mais longe a que chegou.
 
 - Vencer o Sub-20: mais 1.500 moedas, 500 XP e 2 cristais de ascensão. Perder: mais 500 moedas.
 - Títulos no `/perfil`: Nº 1 do Blue Lock, melhor de cada função, Rei da Prova dos 100, Wild Card.
-- Convocado chega à área **Liga Neo**, que hoje não tem caminho. Quem não passou tenta na edição seguinte.
+- Todos que terminam chegam à área **Liga Neo**, que hoje não tem caminho.
 
 ## Clima para o RP
 
@@ -140,6 +139,7 @@ Cada um recebe a linha da fase mais longe a que chegou.
 | Já existe | Falta |
 | --- | --- |
 | Convite, pré-inscrição e pôster | Inscrição com função |
+| Nota por função, pausas no calendário | Dois eventos ao mesmo tempo |
 | Campos 3v3 a 6v6, simulação, pênaltis | Regra "primeiro a 2 gols" e gol de ouro |
 | Sala oficial, aceite, janela, ausência jogada pela IA | Várias rodadas no mesmo dia, cada uma com seu limite |
 | Tabela com desempate, prêmios, títulos | Grupo de 5 com folga, times que mudam de elenco |
@@ -155,7 +155,7 @@ partida. `repo.events.active()` só aceita um evento por vez e as equipes são f
 
 Cada passo se testa sozinho, e a semana inteira roda simulada antes do anúncio.
 
-1. Nota por função e calibragem no simulador.
+1. Dois eventos ao mesmo tempo, cada pessoa em um só. A Nota por função já está pronta.
 2. Evento `bluelock` no banco: inscrição, blocos, 1ª Seleção, cortes. Tudo simulável, sem tela.
 3. Batalha de Rivais, 3ª Seleção, convocação e Sub-20, também simuláveis.
 4. Pega-pega: motor, bots e tela na Activity.
@@ -163,15 +163,47 @@ Cada passo se testa sozinho, e a semana inteira roda simulada antes do anúncio.
 
 Se o prazo apertar, o passo 4 pode sair da primeira edição: o Teste de Entrada vira uma Prova dos 100 curta e o Wild Card, uma chave de 1 contra 1.
 
-## Para o Marcus decidir
+## Decidido pelo Marcus (21/12/2026)
 
-1. **Regionais e Blue Lock em semanas alternadas?** Recomendo que sim: juntos, dividem os mesmos jogadores. Hoje os Regionais abrem sozinhos
-   toda segunda às 10h, então isso muda.
-2. **O Sub-20 é a final do Blue Lock?** Recomendo que sim. Hoje ele aparece como etapa separada no convite, mas as áreas do jogo vão
-   direto de Blue Lock para Liga Neo.
-3. **Só os 12 convocados chegam à Liga Neo?** Recomendo que sim, para a vaga valer algo.
-4. **Ninguém eliminado na segunda?** Recomendo que sim: na obra o último sai, mas perder a semana em 136 segundos afasta jogador.
-5. **Data**: a primeira semana possível é 28/12 a 3/1, com o Ano-Novo no meio. Recomendo 4 a 10/1 ou depois.
+- **Rotação**: acabou um Regionais, começa o Blue Lock; na mesma semana abre outro Regionais. Os dois rodam juntos.
+- **Sub-20 é a final do Blue Lock**, não uma etapa separada.
+- **Todos que terminam o Blue Lock vão para a NEL**, até quem foi eliminado e ficou no Wild Card. Os 12 convocados (Wild Card incluído)
+  escolhem o clube primeiro, na ordem do ranking; os outros ficam com as vagas que sobrarem, também na ordem.
+- **Ninguém é eliminado na segunda**: o último da sala vai para o fim do ranking.
+- **Começo em 28/12, com pausa de fim de ano**, se ficar pronto; senão, 4/1.
+
+### Rotação
+
+| Semana | Turma 1 | Turma 2 | Turma 3 |
+| --- | --- | --- | --- |
+| 21/12 | Regionais 1 | | |
+| 28/12 (com pausa, até 6/1) | Blue Lock 1 | Regionais 2 | |
+| 11/1 | NEL 1 | Blue Lock 2 | Regionais 3 |
+
+Cada pessoa fica em uma competição por vez. A pausa empurra a rotação uma semana: em 4/1 não abre evento novo, porque os de 28/12 ainda estão
+em andamento. A NEL precisa estar pronta em 11/1.
+
+### Primeira edição, com a pausa
+
+| Dia | Blue Lock 1 | Regionais 2 |
+| --- | --- | --- |
+| Seg 28/12 | Teste de Entrada | Inscrições |
+| Ter 29/12 | 1ª Seleção, rodadas 1 a 3 | Grupos, rodada 1 |
+| Qua 30/12 a sex 1/1 | **Sem jogo** | **Sem jogo** |
+| Sáb 2/1 | 1ª Seleção, rodadas 4 e 5 | Grupos, rodada 2 |
+| Dom 3/1 | Prova dos 100 e trios | Grupos, rodada 3 |
+| Seg 4/1 | Batalha de Rivais | Semifinais |
+| Ter 5/1 | Cinco do Mundo, 3ª Seleção, Wild Card | Final |
+| Qua 6/1 | Sub-20 | |
+
+A pausa já funciona nos Regionais: `EVENT_RULES.pauses` em `packages/content/src/events.ts`.
+
+**Trava para 28/12**: a semana inteira simulada sem erro e um ensaio da staff até domingo, 27/12. Sem isso, começa em 4/1.
+
+### Falta decidir
+
+**Quem nunca jogou um Regionais pode entrar no Blue Lock?** Com a rotação, recomendo que não: o novato entra no Regionais da mesma semana, senão
+ele esvazia. O convite de sábado, 26/12, ainda diz que vale para quem chegou agora.
 
 ## Fontes das regras da obra
 

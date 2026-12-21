@@ -14,11 +14,10 @@ import {
   STAGE_LABEL,
   TIEBREAKERS,
   getRegionalTeam,
-  performanceScore,
   type EventReward,
 } from "@ego/content";
 import { botRefId, getLineage, getSchoolBot, isBotRef, schoolBots, SLOT_TAG } from "@ego/content";
-import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, PlannedMatch, Repo, TeamView } from "@ego/db";
+import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, PlannedMatch, PlayerLine, Repo, TeamView } from "@ego/db";
 import type { ArtMatch } from "./event-art";
 import { CARGO_ESCOLA } from "./cargos";
 import { ButtonStyle, bar, btn, e, gallery, num, row, section, select, sep, emojiUrl, text, type Part } from "./ui";
@@ -438,7 +437,7 @@ export function tableScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
 // ---------- partida ----------
 
 /** Resultado publicado no canal do evento. */
-export function resultScreen(m: EventMatch, art?: Part): Part[] {
+export function resultScreen(m: EventMatch, best: PlayerLine | null, art?: Part): Part[] {
   if (art) return [art, text(`${m.winner ? `${crestE(m.winner)} Vitória da **${teamName(m.winner)}**` : "Empate"}\n-# ${m.simulated ? "Simulada com as fichas (ninguém em campo)" : "Jogada ao vivo"}`)];
   const stage = `${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`;
   const scorers = (team: string) =>
@@ -446,14 +445,13 @@ export function resultScreen(m: EventMatch, art?: Part): Part[] {
       .filter((l) => l.team === team && l.stats.goals > 0)
       .map((l) => `${l.name}${l.stats.goals > 1 ? ` ×${l.stats.goals}` : ""}`)
       .join(", ") || "—";
-  const best = [...m.lines].sort((a, b) => performanceScore(b.stats) - performanceScore(a.stats))[0];
   const winner = m.winner ? teamName(m.winner) : null;
   const pens = m.pensHome != null ? `\n-# Pênaltis: ${teamName(m.home)} ${m.pensHome} × ${m.pensAway} ${teamName(m.away)}` : "";
   return [
     section(`## ${e("apito")} ${tag(m.home)} ${m.scoreHome} × ${m.scoreAway} ${tag(m.away)}\n-# ${stage} · ${m.simulated ? "simulada com as fichas (ninguém em campo)" : "jogada ao vivo"}`, m.winner ? emojiUrl(`escola-${m.winner}`) : emojiUrl("apito")),
     text(`${teamMd(m.home)} ${score(m)} ${teamMd(m.away)}${pens}\n${winner ? `${crestE(m.winner)} Vitória da **${winner}**` : "Empate"}`),
     sep(),
-    text(`**${e("bola")} Gols**\n${teamName(m.home)}: ${scorers(m.home)}\n${teamName(m.away)}: ${scorers(m.away)}${best && performanceScore(best.stats) > 0 ? `\n${e("despertar")} Melhor em campo: **${best.name}** (${teamName(best.team)})` : ""}`),
+    text(`**${e("bola")} Gols**\n${teamName(m.home)}: ${scorers(m.home)}\n${teamName(m.away)}: ${scorers(m.away)}${best ? `\n${e("despertar")} Melhor em campo: **${best.name}** (${teamName(best.team)})` : ""}`),
   ];
 }
 
@@ -594,7 +592,7 @@ export function inviteScreen(repo: Repo, art?: Part): Part[] {
   return [
     art ?? gallery(`attachment://${BANNER.bluelock}`),
     text(
-      `## ${e("trofeu-bluelock")} Convite: Blue Lock\n-# Etapa 2 da progressão · Jogos Regionais → **Blue Lock** → Sub-20 → Neo Egoist League\n` +
+      `## ${e("trofeu-bluelock")} Convite: Blue Lock\n-# Etapa 2 da progressão · Jogos Regionais → **Blue Lock** → Neo Egoist League\n` +
         `Os olheiros viram os Regionais. Agora vem o projeto que vai fabricar o maior egoísta do país, **em qualquer posição**: do gol ao ataque, com seleção, desafios, eliminações e minigames além das partidas.\n` +
         `${e("check-in")} Vale para **todo mundo** — campeão, eliminado ou quem chegou agora.`,
     ),

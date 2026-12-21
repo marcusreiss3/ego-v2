@@ -401,6 +401,45 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.reschedule(id, atHourOn('2026-12-23', 22)).ok).toBe(false); // janela passaria da meia-noite
   });
 
+  it('pausa de fim de ano: nenhuma rodada de 30/12 a 1/1; o resto volta no dia seguinte', () => {
+    const { repo, clock } = setup();
+    clock.advance(Date.parse('2026-12-28T10:00:00-03:00') - clock.now()); // segunda 10h
+    const ev = repo.events.create({ channelId: null });
+    const id = ev.ok ? ev.event.id : 0;
+    clock.advance(repo.events.get(id)!.closesAt - clock.now() + 8_000);
+    repo.events.close(id);
+    const days = [...new Set([...repo.events.matches(id).map((m) => m.scheduledAt), ...repo.events.plannedKnockout(id).map((k) => k.at)])];
+    expect(days).toEqual(['2026-12-29', '2027-01-02', '2027-01-03', '2027-01-04', '2027-01-05'].map((d) => atHourOn(d, 15)));
+    // anúncio na véspera da pausa: a 1ª rodada e o fim das inscrições também pulam
+    const r2 = setup();
+    r2.clock.advance(Date.parse('2026-12-29T12:00:00-03:00') - r2.clock.now());
+    const e2 = r2.repo.events.create({ channelId: null });
+    expect(e2.ok && [e2.event.closesAt, r2.repo.events.firstRoundAt(e2.event)]).toEqual([atHourOn('2027-01-02', 12), atHourOn('2027-01-02', 15)]);
+  });
+
+  it('MVP: compara com quem joga na mesma posição, não só gols', () => {
+    const { repo, char } = setup();
+    ['ata', 'zag'].forEach((x) => char(x));
+    const ev = repo.events.create({ channelId: null, registrationMin: 5 });
+    const id = ev.ok ? ev.event.id : 0;
+    repo.events.close(id);
+    const st = (o: object) => ({ ...emptyLine(), ...o });
+    const [first, ...rest] = repo.events.matches(id);
+    const bots = (m: EventMatch): PlayerLine[] => [m.home, m.away].flatMap((team) => [
+      { discordId: null, name: 'ATA', team, slot: '1', stats: st({ goals: 2, shots: 4 }) },
+      { discordId: null, name: 'ZAG', team, slot: '5', stats: st({ tacklesOk: 1 }) },
+    ]);
+    rest.forEach((m) => { repo.events.claim(m.id); repo.events.finish(m.id, { scoreHome: 2, scoreAway: 2, lines: bots(m), simulated: true }); });
+    repo.events.claim(first.id);
+    repo.events.finish(first.id, { scoreHome: 1, scoreAway: 1, simulated: true, lines: [
+      { discordId: 'ata', name: 'ATA', team: first.home, slot: '1', stats: st({ goals: 1, shots: 3 }) }, // gol, mas abaixo dos outros atacantes
+      { discordId: 'zag', name: 'ZAG', team: first.home, slot: '5', stats: st({ tacklesOk: 4, interceptions: 2 }) }, // muito acima dos zagueiros
+    ] });
+    expect(repo.events.computeAwards(id).find((a) => a.award === 'mvp')?.discordId).toBe('zag');
+    expect(repo.events.computeAwards(id).find((a) => a.award === 'artilheiro')?.discordId).toBe('ata');
+    expect(repo.events.bestOf(repo.events.matches(id).find((m) => m.id === first.id)!)?.discordId).toBe('zag');
+  });
+
   it('relógio local: dia da semana e hora no fuso', () => {
     expect(localClock(Date.parse('2026-12-21T10:00:00-03:00'))).toEqual({ wd: 1, hour: 10 });
     expect(localClock(Date.parse('2026-12-21T01:30:00Z'))).toEqual({ wd: 0, hour: 22 });

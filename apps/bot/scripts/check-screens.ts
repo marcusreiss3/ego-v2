@@ -187,9 +187,9 @@ await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 
   const line = (m: ReturnType<typeof repo.events.matches>[number]) => repo.events.linesFrom(m, ["A1", "A2", "B1", "B2"].map((pid) => ({ id: pid, team: pid[0] as "A", name: pid, human: null, stats: { ...emptyLine(), goals: 2, assists: 1, tacklesOk: 2 } })));
   const finishAll = () => { for (const m of repo.events.matches(id).filter((m) => m.status !== "encerrada")) { repo.events.claim(m.id); repo.events.finish(m.id, { scoreHome: 2, scoreAway: 2, pens: { home: 5, away: 4 }, lines: line(m), simulated: true }); } };
   finishAll();
-  await cena("ev:resultado", EC.resultCena(repo.events.matches(id)[0]));
+  await cena("ev:resultado", EC.resultCena(repo.events.matches(id)[0], repo.events.bestOf(repo.events.matches(id)[0])));
   await cena("ev:tabela", EC.tableCena(repo, ev()));
-  screens["ev:resultado"] = EV.resultScreen(repo.events.matches(id)[0]);
+  screens["ev:resultado"] = EV.resultScreen(repo.events.matches(id)[0], repo.events.bestOf(repo.events.matches(id)[0]));
   screens["ev:tabela"] = EV.tableScreen(repo, ev());
   repo.events.advance(id);
   screens["ev:semis"] = EV.phaseScreen(repo, ev(), "semis").parts;

@@ -299,7 +299,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
   async function announceResults(ev: EventRow) {
     for (const m of repo.events.unannounced(ev.id)) {
       repo.events.markAnnounced(m.id);
-      const c = await resultCena(m);
+      const c = await resultCena(m, repo.events.bestOf(m));
       await post(ev, c.parts, getRegionalTeam(m.winner ?? "")?.color ?? LIVE_COLOR, { anexos: c.files });
     }
     // tabela depois de cada rodada de grupos completa

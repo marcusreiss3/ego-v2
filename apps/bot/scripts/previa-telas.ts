@@ -100,7 +100,7 @@ for (let k = 6; k < 9; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
   const line = (m: ReturnType<typeof repo.events.matches>[number]) => repo.events.linesFrom(m, ["A1", "A2", "B1", "B2"].map((pid) => ({ id: pid, team: pid[0] as "A", name: pid, human: null, stats: { ...emptyLine(), goals: 2, assists: 1, tacklesOk: 2 } })));
   let s = 0;
   for (const m of repo.events.matches(id)) { repo.events.claim(m.id); s++; repo.events.finish(m.id, { scoreHome: s % 4, scoreAway: (s * 2) % 3, pens: null, lines: line(m), simulated: true }); }
-  await guarda("ev-resultado", () => EAx.resultadoArt(repo.events.matches(id)[0]));
+  await guarda("ev-resultado", () => EAx.resultadoArt(repo.events.matches(id)[0], repo.events.bestOf(repo.events.matches(id)[0])));
   await guarda("ev-tabela", () => EAx.tabelaArt(repo, ev()));
   const ms = repo.events.matches(id).slice(0, 4);
   await guarda("ev-rodada", () => EA.scheduleArt({ title: "1ª Rodada", subtitle: "Jogos Regionais · fase de grupos", matches: ms.map((m, i) => ({ home: m.home, away: m.away, at: m.scheduledAt, tag: `Grupo ${m.stage}`, score: i ? null : [2, 1] })) }));

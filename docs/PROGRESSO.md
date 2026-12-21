@@ -209,7 +209,7 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 - **Fora**: "Títulos" só aparecem no nome da spec, sem regras — não implementado.
 
 ## Eventos competitivos — Jogos Regionais (etapa 1 da progressão)
-Progressão linear: **Regionais → Blue Lock → Sub-20 → NEL**. Só os Regionais têm mecânica; o fim deles solta o convite do Blue Lock (pré-inscrição) até 24h depois (padrão 10 min).
+Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**. Só os Regionais têm mecânica; o fim deles solta o convite do Blue Lock (pré-inscrição) até 24h depois (padrão 10 min).
 
 - **Campo oficial `6v6`** (5 na linha + goleiro, 17×13, ATA/PE/PD/MEI/ZAG): até 10 humanos de linha. Também aparece no saguão como "5+G". Simulador: ~2 gols/jogo no nível 20, zero erros de regra.
 - **Banco** (`packages/db/src/events.ts`, `repo.events`): evento, inscrições (capitão = primeiro inscrito; trocar de escola perde a capitania; sair passa a vez), teto de 5 por escola, trava de balanceamento opcional (`diferenca_max`, padrão 0 = desligada, bots completam), sorteio de 2 grupos, 3 rodadas de grupos + semis (1ºA×2ºB, 1ºB×2ºA) + final, escalação do capitão (goleiro só no gol), tabela com desempate (pontos › vitórias › saldo › gols pró › confronto direto › menos sofridos › sorteio estável), pênaltis no mata-mata, prêmios (colocação + Artilheiro, Garçom, MVP, Muralha, Destaque da Final), títulos permanentes no /perfil, pré-inscrição da próxima etapa. Partida "reivindicada" por UPDATE condicional (Activity e bot nunca jogam a mesma).
@@ -296,3 +296,8 @@ Progressão linear: **Regionais → Blue Lock → Sub-20 → NEL**. Só os Regio
 - **Área**: quem disputa um Regionais até o fim chega ao Blue Lock (`reachArea`, nunca desce). Liga Neo e Copa continuam só por `/admin area` até essas etapas existirem.
 - **Missões semanais** Competitiva e de treino nível 2: na área Regional valem o Normal e o nível 1 (antes eram impossíveis lá).
 - **Lançamento** `materiais-e-areas`: paga os marcos já liberados e abre a área de quem já disputou Regionais, uma vez, quando o bot sobe.
+
+## Nota por posição e pausa no calendário (21/12/2026)
+
+- **MVP, Destaque da Final e melhor em campo** usam `matchNote` (`packages/content/src/events.ts`): cada um é comparado com quem jogou na mesma posição no campeonato, com uma tabela simulada como base para os primeiros jogos. O MVP é a média das partidas, puxada para 50 em quem jogou pouco. Em 210 campeonatos simulados, o atacante caiu de 98–100% dos MVPs para cerca de 30%.
+- **Pausas** (`EVENT_RULES.pauses`): sem rodada de 30/12 a 1/1; a que cairia ali vai para o próximo dia livre. Só vale para evento com janela.

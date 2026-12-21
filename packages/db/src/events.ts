@@ -16,6 +16,8 @@ import {
   REGIONAL_TEAMS,
   botRefId,
   defenseScore,
+  eventNote,
+  matchNote,
   getRegionalTeam,
   getSchoolBot,
   isBotRef,
@@ -36,14 +38,21 @@ import {
 import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
 import type { RosterData } from './index';
-import { nextHour, nextReset, timeZone } from './time';
+import { dayKey, nextHour, nextReset, timeZone } from './time';
+
+/** Próxima abertura da janela em dia com jogo (pula as pausas do calendário). */
+function nextPlay(ms: number, hour: number): number {
+  let at = nextHour(ms, hour);
+  while (EVENT_RULES.pauses.includes(dayKey(at))) at = nextHour(at + 1000, hour);
+  return at;
+}
 
 /**
  * Calendário padrão com janela: a 1ª rodada abre no dia seguinte ao anúncio, na hora da janela, e as inscrições
  * fecham `drawBeforeMin` antes dela (sorteio dos grupos e escalações automáticas).
  */
 export function defaultSchedule(t: number, startHour: number): { firstAt: number; closesAt: number } {
-  const firstAt = nextHour(nextReset('daily', t), startHour);
+  const firstAt = nextPlay(nextReset('daily', t), startHour);
   return { firstAt, closesAt: Math.max(t + 60_000, firstAt - EVENT_RULES.defaults.drawBeforeMin * 60_000) };
 }
 
@@ -550,19 +559,46 @@ export function createEventStore(d: EventDeps) {
     return [...by.values()];
   }
 
+  /** Notas das partidas encerradas: cada um contra todos (bots também) que jogaram na mesma posição neste evento. */
+  function matchNotes(eventId: number): { match: EventMatch; line: PlayerLine; note: number }[] {
+    const done = matches(eventId).filter((m) => m.status === 'encerrada');
+    const peers: Record<string, number[]> = {};
+    for (const m of done) for (const l of m.lines) (peers[l.slot] ??= []).push(performanceScore(l.stats));
+    return done.flatMap((match) =>
+      match.lines.map((line) => ({ match, line, note: matchNote(line.slot, line.stats, !match.winner ? 'draw' : match.winner === line.team ? 'win' : 'loss', peers[line.slot]) })),
+    );
+  }
+
+  /** Melhor em campo de uma partida encerrada (jogador ou bot); null se ninguém fez nada. */
+  function bestOf(m: EventMatch): PlayerLine | null {
+    const top = matchNotes(m.eventId)
+      .filter((x) => x.match.id === m.id && performanceScore(x.line.stats) > 0)
+      .sort((a, b) => b.note - a.note || performanceScore(b.line.stats) - performanceScore(a.line.stats))[0];
+    return top?.line ?? null;
+  }
+
   /** Prêmios individuais: o melhor em cada critério (só com valor acima de zero). */
   function computeAwards(eventId: number): { award: AwardId; discordId: string; team: string; value: number }[] {
     const tot = playerTotals(eventId);
     const out: { award: AwardId; discordId: string; team: string; value: number }[] = [];
-    const best = (award: AwardId, list: typeof tot, score: (s: EventStatLine) => number, tie: (s: EventStatLine) => number = performanceScore) => {
-      const top = [...list].sort((a, b) => score(b.stats) - score(a.stats) || tie(b.stats) - tie(a.stats) || a.discordId.localeCompare(b.discordId))[0];
+    const best = (award: AwardId, list: typeof tot, score: (s: EventStatLine) => number) => {
+      const top = [...list].sort((a, b) => score(b.stats) - score(a.stats) || performanceScore(b.stats) - performanceScore(a.stats) || a.discordId.localeCompare(b.discordId))[0];
       if (top && score(top.stats) > 0) out.push({ award, discordId: top.discordId, team: top.team, value: Math.round(score(top.stats) * 10) / 10 });
+    };
+    // MVP e Destaque da Final: nota comparada por posição, senão só atacante ganharia
+    const notes = matchNotes(eventId).filter((x) => x.line.discordId);
+    const byNote = (award: AwardId, list: typeof tot, noteOf: (id: string) => number) => {
+      const top = list
+        .filter((p) => performanceScore(p.stats) > 0)
+        .map((p) => ({ p, note: noteOf(p.discordId) }))
+        .sort((a, b) => b.note - a.note || performanceScore(b.p.stats) - performanceScore(a.p.stats) || a.p.discordId.localeCompare(b.p.discordId))[0];
+      if (top) out.push({ award, discordId: top.p.discordId, team: top.p.team, value: Math.round(top.note * 10) / 10 });
     };
     best('artilheiro', tot, (s) => s.goals);
     best('garcom', tot, (s) => s.assists);
-    best('mvp', tot, performanceScore, (s) => s.goals);
+    byNote('mvp', tot, (id) => eventNote(notes.filter((x) => x.line.discordId === id).map((x) => x.note)));
     best('muralha', tot, defenseScore);
-    best('destaque_final', playerTotals(eventId, 'final'), performanceScore);
+    byNote('destaque_final', playerTotals(eventId, 'final'), (id) => notes.find((x) => x.line.discordId === id && x.match.stage === 'final')?.note ?? 0);
     return out;
   }
 
@@ -616,18 +652,18 @@ export function createEventStore(d: EventDeps) {
   const firstRound = (ev: EventRow, from: number) => {
     if (ev.cfg.firstAt != null && ev.cfg.firstAt >= from) return ev.cfg.firstAt;
     const at = from + ev.cfg.firstMatchMin * 60_000;
-    return windowMs(ev) ? nextHour(at, ev.cfg.startHour!) : at;
+    return windowMs(ev) ? nextPlay(at, ev.cfg.startHour!) : at;
   };
   /** Rodada seguinte; com janela (uma por dia), volta sempre para a hora de abertura, mesmo se a anterior foi antecipada. */
   const roundAfter = (ev: EventRow, at: number) => {
     const gap = ev.cfg.roundGapMin * 60_000;
-    return windowMs(ev) ? nextHour(at + gap / 2, ev.cfg.startHour!) : at + gap;
+    return windowMs(ev) ? nextPlay(at + gap / 2, ev.cfg.startHour!) : at + gap;
   };
   /** Próxima fase: no mínimo 10 minutos (a sala abre na hora) e nunca antes do horário normal da rodada seguinte. */
   const nextSlot = (ev: EventRow, prev: EventMatch[]) => {
     const soon = now() + EVENT_RULES.roomOpensMs;
     const at = roundAfter(ev, lastAt(prev));
-    return at >= soon ? at : windowMs(ev) ? nextHour(soon, ev.cfg.startHour!) : soon;
+    return at >= soon ? at : windowMs(ev) ? nextPlay(soon, ev.cfg.startHour!) : soon;
   };
 
   const store = {
@@ -979,6 +1015,7 @@ export function createEventStore(d: EventDeps) {
 
     placementsOf,
     playerTotals,
+    bestOf,
     computeAwards,
 
     awardsOf(discordId: string): { eventId: number; award: AwardId; team: string; createdAt: number }[] {

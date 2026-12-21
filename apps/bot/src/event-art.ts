@@ -5,8 +5,8 @@
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { naFila } from "./fila";
-import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getRegionalTeam, getSchoolBot, isBotRef, performanceScore } from "@ego/content";
-import type { EventMatch, EventRow, Repo, TeamView } from "@ego/db";
+import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getRegionalTeam, getSchoolBot, isBotRef } from "@ego/content";
+import type { EventMatch, EventRow, PlayerLine, Repo, TeamView } from "@ego/db";
 import { ALTURA_MAX, COR, Tela, chanfro, hexagono } from "./art/kit";
 
 const asset = (p: string) => fileURLToPath(new URL(`../assets/${p}`, import.meta.url));
@@ -284,11 +284,10 @@ export async function tabelaArt(repo: Repo, ev: EventRow): Promise<Buffer[]> {
 }
 
 /** Placar final de uma partida, com quem fez os gols e o melhor em campo. */
-export async function resultadoArt(m: EventMatch): Promise<Buffer[]> {
+export async function resultadoArt(m: EventMatch, melhor: PlayerLine | null): Promise<Buffer[]> {
   const gols = (id: string) => m.lines.filter((l) => l.team === id && l.stats.goals > 0).sort((a, b) => b.stats.goals - a.stats.goals);
   const gh = gols(m.home), ga = gols(m.away), n = Math.min(4, Math.max(gh.length, ga.length, 1));
-  const melhor = [...m.lines].sort((a, b) => performanceScore(b.stats) - performanceScore(a.stats))[0];
-  const temMvp = !!melhor && performanceScore(melhor.stats) > 0;
+  const temMvp = !!melhor;
   const cheia = 440 + n * 40 + (temMvp ? 96 : 0) > ALTURA_MAX;
   const yg = cheia ? 400 : 364;
   const H = yg + 76 + n * 40 + (temMvp ? 96 : 0);
