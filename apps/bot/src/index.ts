@@ -416,7 +416,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "giro": {
       const c = needChar(i);
       if (!c) return;
-      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c), { publico: true });
+      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c));
     }
     case "linhagens": {
       const c = needChar(i);
