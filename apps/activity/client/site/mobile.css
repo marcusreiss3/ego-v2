@@ -38,7 +38,7 @@
 }
 
 @media (hover: none) {
-  .mc:hover, .ac:hover, .vt:hover, .pz:hover, .match:hover, .jg-sel li:hover, .g-ficha:hover, .g-cats button:hover, .mrp-bl i:hover, .pend:hover, .an > button:hover { transform: none; } .sl:not([aria-pressed="true"]):hover { transform: none; } .mats span:hover, .mrp-bl i:hover { transform: skewX(-6deg); }
+  .mc:hover, .ac:hover, .vt:hover, .pz:hover, .match:hover, .jg-sel li:hover, .g-ficha:hover, .g-cats button:hover, .mrp-bl i:hover, .pend:hover, .an > button:hover { transform: none; } .sl:not([aria-pressed="true"]):hover { transform: none; } .mrp-bl i:hover { transform: skewX(-6deg); }
   .btn:active:not(:disabled), .vt:active, .pz:active, .g-ficha:active, .g-cats button:active, .g-passos a:active, button.pend:active, .an > button:active, .m-barra button:active .ico, .m-folha button:active { transform: scale(.96); }
 }
 

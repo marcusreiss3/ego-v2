@@ -595,7 +595,7 @@ export function inviteScreen(repo: Repo, art?: Part): Part[] {
     art ?? gallery(`attachment://${BANNER.bluelock}`),
     text(
       `## ${e("trofeu-bluelock")} Convite: Blue Lock\n-# Etapa 2 da progressão · Jogos Regionais → **Blue Lock** → Sub-20 → Neo Egoist League\n` +
-        `Os olheiros viram os Regionais. Agora vem o projeto que vai fabricar o maior atacante do país: seleção, desafios, eliminações e minigames além das partidas.\n` +
+        `Os olheiros viram os Regionais. Agora vem o projeto que vai fabricar o maior egoísta do país, **em qualquer posição**: do gol ao ataque, com seleção, desafios, eliminações e minigames além das partidas.\n` +
         `${e("check-in")} Vale para **todo mundo** — campeão, eliminado ou quem chegou agora.`,
     ),
     sep(),
@@ -630,5 +630,3 @@ export function adminStatusScreen(repo: Repo, ev: EventRow | null): Part[] {
     text(`-# **/eventoadm avancar** força o próximo passo agora · **simular** joga as partidas pendentes com as fichas · **cancelar** encerra sem prêmios.`),
   ];
 }
-
-export const allTeamsForCheck = REGIONAL_TEAMS;

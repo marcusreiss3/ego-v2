@@ -1,6 +1,7 @@
 // Números da progressão (XP de RP, maestria de linhagem, treinamento especializado e builds).
 // Tudo puro e configurável aqui; quem aplica as regras é o serviço de progressão do banco (@ego/db).
 
+import type { MaterialId } from './items';
 import type { AttrKey } from './types';
 
 // ---------- RP automático ----------
@@ -95,30 +96,35 @@ export function masteryGain(raw: number, day: MasteryDay, kind: 'match' | 'drill
   return { gain, mult, activity, capped: base - gain };
 }
 
+/** Ressonância (linhagem repetida no giro): cada nível dá esta fração a mais de XP de maestria para a linhagem. */
+export const RESONANCE_MASTERY_STEP = 0.05;
+
 /**
- * Recompensas por marco de maestria. Estrutura pronta para expandir: `effect: null` = ainda sem efeito de jogo
- * definido (não inventamos bônus competitivo). Nada de +1 de teto de atributo no nível 5.
+ * Recompensas por marco de maestria, uma vez por linhagem: moldura da linhagem no perfil (`frame`) e materiais.
+ * Nada de bônus competitivo (nem +1 de teto). Os ids ficam gravados no banco: não mudar.
  */
-export type MasteryRewardKind = 'visual' | 'variante' | 'passiva' | 'despertar';
+export type MasteryFrame = 'bronze' | 'prata' | 'ouro';
 export interface MasteryReward {
   id: string;
   level: number;
-  kind: MasteryRewardKind;
   name: string;
-  desc: string;
-  /** Efeito aplicado no jogo (null = só registro/visual por enquanto). */
-  effect: null | { type: string; [k: string]: unknown };
+  frame?: MasteryFrame;
+  materials: Partial<Record<MaterialId, number>>;
 }
 
 export const MASTERY_REWARDS: MasteryReward[] = [
-  { id: 'm5_moldura', level: 5, kind: 'visual', name: 'Moldura de bronze', desc: 'Moldura da linhagem no perfil.', effect: null },
-  { id: 'm10_variantes', level: 10, kind: 'variante', name: 'Variantes de técnica', desc: 'Libera as variantes A/B das técnicas da linhagem (quando o sistema de variantes entrar no jogo).', effect: null },
-  { id: 'm15_moldura', level: 15, kind: 'visual', name: 'Moldura de prata', desc: 'Moldura da linhagem no perfil.', effect: null },
-  { id: 'm20_passiva', level: 20, kind: 'passiva', name: 'Evolução de passiva', desc: 'Reservado para a evolução das passivas da linhagem (efeito a definir).', effect: null },
-  { id: 'm25_despertar', level: 25, kind: 'despertar', name: 'Evolução do Despertar', desc: 'Reservado para a evolução do Despertar da linhagem (efeito a definir).', effect: null },
-  { id: 'm30_moldura', level: 30, kind: 'visual', name: 'Moldura de ouro', desc: 'Moldura e título de mestre da linhagem.', effect: null },
+  { id: 'm5_moldura', level: 5, name: 'Moldura de bronze', frame: 'bronze', materials: { essencia_rara: 3 } },
+  { id: 'm10_variantes', level: 10, name: 'Baú de maestria I', materials: { essencia_epica: 2, fragmento: 10 } },
+  { id: 'm15_moldura', level: 15, name: 'Moldura de prata', frame: 'prata', materials: { essencia_epica: 3 } },
+  { id: 'm20_passiva', level: 20, name: 'Baú de maestria II', materials: { ascensao: 1, essencia_lendaria: 1 } },
+  { id: 'm25_despertar', level: 25, name: 'Baú de maestria III', materials: { ascensao: 1, essencia_lendaria: 2 } },
+  { id: 'm30_moldura', level: 30, name: 'Moldura de ouro', frame: 'ouro', materials: { ascensao: 2, essencia_lendaria: 3 } },
 ];
 
+export const getMasteryReward = (id: string): MasteryReward | undefined => MASTERY_REWARDS.find((r) => r.id === id);
+/** Moldura mais alta que o nível de maestria já dá. */
+export const masteryFrame = (level: number): MasteryFrame | null => MASTERY_REWARDS.filter((r) => r.frame && r.level <= level).at(-1)?.frame ?? null;
+export const nextMasteryReward = (level: number): MasteryReward | null => MASTERY_REWARDS.find((r) => r.level > level) ?? null;
 export const masteryRewardsUpTo = (level: number) => MASTERY_REWARDS.filter((r) => r.level <= level);
 
 // ---------- treinamento especializado ----------

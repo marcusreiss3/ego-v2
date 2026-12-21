@@ -35,6 +35,20 @@ export const MATERIAL_LABEL: Record<MaterialId, string> = {
   essencia_mitica: 'Essência mítica',
 };
 
+/** De onde cada material vem e para que serve (mochila do bot e do site, guia). Material novo precisa de uso aqui. */
+export const MATERIAL_INFO: Record<MaterialId, { from: string; use: string }> = {
+  travas: { from: 'Partidas contra bots, treino de Finalização e desmontar chuteiras', use: 'Aprimorar chuteiras' },
+  couro: { from: 'Partidas contra bots, treinos Muralha, Duelo e Reflexo, desmontar caneleiras e luvas', use: 'Aprimorar caneleiras e luvas' },
+  tecido: { from: 'Partidas contra bots, treinos Rondo, Circuito e Arrancada, desmontar meiões, munhequeiras e faixas', use: 'Aprimorar meiões, munhequeiras e faixas' },
+  fragmento: { from: 'Check-in, missões, partidas contra bots e desmontar qualquer peça', use: 'Reforjar (trocar um efeito secundário)' },
+  ascensao: { from: 'Passe de Batalha e marcos de maestria', use: 'Aprimorar com sucesso garantido, do +6 ao +10' },
+  essencia_comum: { from: 'Partidas contra bots, treino nível 1 bem feito e linhagem comum repetida', use: 'Fundir em essência rara' },
+  essencia_rara: { from: 'Partidas, missões semanais, passe, treino nível 2 bem feito, linhagem rara repetida e desmontar peça rara', use: 'Lapidar peças raras ou fundir em essência épica' },
+  essencia_epica: { from: 'Partidas, bônus semanal, passe, treino nível 3 bem feito, linhagem épica repetida e desmontar peça épica', use: 'Lapidar peças épicas ou fundir em essência lendária' },
+  essencia_lendaria: { from: 'Partidas, passe, maestria, linhagem lendária repetida e desmontar peça lendária', use: 'Lapidar peças lendárias ou fundir em essência mítica' },
+  essencia_mitica: { from: 'Fundir essências lendárias e linhagem mítica repetida', use: 'Lapidar qualquer peça direto para 100% de qualidade' },
+};
+
 /** Efeito de um item. `attr` vira bônus de rolagem (fonte "equipamento", teto +2 na seção 3.4). */
 export type ItemStat =
   | { k: 'attr'; attr: AttrKey; v: number }
@@ -208,6 +222,30 @@ export function reforge(item: Item, index: number, rng: () => number): Item {
   return { ...item, secondaries };
 }
 
+// ---------- essências: lapidar e fundir ----------
+
+/** Pontos de qualidade por lapidação. */
+export const POLISH_STEP = 10;
+/** Essências de uma raridade que viram 1 da seguinte. */
+export const FUSE_COST = 5;
+export const ESSENCES: MaterialId[] = ['essencia_comum', 'essencia_rara', 'essencia_epica', 'essencia_lendaria', 'essencia_mitica'];
+
+/** Essência que sai da fusão (null = não funde: mítica ou não é essência). */
+export const fuseInto = (m: MaterialId): MaterialId | null => ESSENCES[ESSENCES.indexOf(m) + 1 || ESSENCES.length] ?? null;
+
+/** Só fôlego, Fluxo e corrida secundários crescem com a qualidade; sem um deles, lapidar seria gasto à toa. */
+export const canPolish = (item: Pick<Item, 'secondaries'>): boolean => item.secondaries.some((s) => s.k !== 'attr');
+
+/** Custo de lapidar com a essência da raridade da peça, ou com a mítica (direto a 100%). */
+export function polishCost(item: Pick<Item, 'rarity'>, mythic = false): { coins: number; material: MaterialId; qty: number } {
+  return { coins: Math.round(40 * RARITY_COST[item.rarity]), material: mythic ? 'essencia_mitica' : `essencia_${item.rarity}`, qty: 1 };
+}
+
+export const applyPolish = (item: Item, mythic = false): Item => ({ ...item, quality: mythic ? 100 : Math.min(100, item.quality + POLISH_STEP) });
+
+/** O cristal de ascensão só serve quando o próximo nível pode falhar. */
+export const canUseCrystal = (item: Pick<Item, 'plus' | 'fails'>): boolean => item.plus < MAX_PLUS && upgradeChance(item) < 1;
+
 // ---------- efeito final ----------
 
 /** Multiplicador dos secundários: qualidade dá até +50% e cada aprimoramento +5%. */
@@ -248,6 +286,63 @@ export function gearSummary(items: Item[]): GearSummary {
     if (it.unique && !out.uniques.includes(it.unique)) out.uniques.push(it.unique);
   }
   return out;
+}
+
+/** O que muda de uma versão da peça para outra, em texto curto ("fôlego/turno +2 → +3"). Vazio = nenhum número muda. */
+export function itemChanges(from: Item, to: Item): string[] {
+  const sum = (it: Item) => {
+    const out = { folegoRegen: 0, fluxoGanho: 0, sprintCusto: 0 };
+    for (const s of itemStats(it)) if (s.k !== 'attr') out[s.k] += s.v;
+    return out;
+  };
+  const a = sum(from), b = sum(to);
+  const sign = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+  const out: string[] = [];
+  if (a.folegoRegen !== b.folegoRegen) out.push(`fôlego/turno ${sign(a.folegoRegen)} → ${sign(b.folegoRegen)}`);
+  if (a.fluxoGanho !== b.fluxoGanho) out.push(`Fluxo ${sign(a.fluxoGanho)}% → ${sign(b.fluxoGanho)}%`);
+  if (a.sprintCusto !== b.sprintCusto) out.push(`custo da corrida ${sign(a.sprintCusto)} → ${sign(b.sprintCusto)}`);
+  return out;
+}
+
+/** Próximo ponto em que um número muda: subindo o nível (`plus`) ou a qualidade. `now` = já no próximo passo. */
+export interface NextGain {
+  at: number;
+  now: boolean;
+  changes: string[];
+}
+
+export function nextUpgradeGain(item: Item): NextGain | null {
+  for (let plus = item.plus + 1; plus <= MAX_PLUS; plus++) {
+    const changes = itemChanges(item, { ...item, plus });
+    if (changes.length) return { at: plus, now: plus === item.plus + 1, changes };
+  }
+  return null;
+}
+
+export function nextPolishGain(item: Item): NextGain | null {
+  if (!canPolish(item)) return null;
+  for (let it = item; it.quality < 100; ) {
+    it = applyPolish(it);
+    const changes = itemChanges(item, it);
+    if (changes.length) return { at: it.quality, now: it.quality === applyPolish(item).quality, changes };
+  }
+  return null;
+}
+
+/** Frase do próximo ganho ao aprimorar (bot e site). */
+export function upgradeHint(item: Item): string {
+  if (item.plus >= MAX_PLUS) return 'Peça no nível máximo.';
+  const g = nextUpgradeGain(item)!; // o +10 sempre dá fôlego
+  return g.now ? `No +${g.at}: ${g.changes.join(', ')}.` : `O +${item.plus + 1} não muda nenhum número ainda. Próximo ganho no +${g.at}: ${g.changes.join(', ')}.`;
+}
+
+/** Frase do próximo ganho ao lapidar (bot e site). */
+export function polishHint(item: Item): string {
+  if (!canPolish(item)) return 'A qualidade só melhora fôlego, Fluxo ou corrida secundários, e esta peça não tem nenhum.';
+  if (item.quality >= 100) return 'Qualidade no máximo.';
+  const g = nextPolishGain(item);
+  if (!g) return 'Neste nível, lapidar não muda nenhum número: a qualidade soma com o aprimoramento.';
+  return g.now ? `Com ${g.at}%: ${g.changes.join(', ')}.` : `O próximo passo não muda nenhum número ainda. Próximo ganho com ${g.at}%: ${g.changes.join(', ')}.`;
 }
 
 /** Nota simples para escolher automaticamente o melhor item de cada espaço. */

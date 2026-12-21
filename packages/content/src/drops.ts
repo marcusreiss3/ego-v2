@@ -53,7 +53,23 @@ export const CAMPO_INFO: Record<Area, { nome: string; desc: string; lema: string
   copa: { nome: 'Copa do Mundo', desc: 'Três anéis lotados à noite', lema: 'O mundo inteiro parou' },
 };
 
+/** O que faz o jogador chegar a cada área (mostrado onde algo está trancado). */
+export const AREA_HOW: Record<Area, string> = {
+  regional: 'Área inicial',
+  bluelock: 'Dispute um Jogos Regionais até o fim',
+  liganeo: 'Abre com a etapa Blue Lock, ainda em preparação',
+  copa: 'Abre com a Liga Neo, ainda em preparação',
+};
+
 export const areaReached = (reached: Area, need: Area) => AREAS.indexOf(reached) >= AREAS.indexOf(need);
+
+/** Vitória que vale para a missão Competitiva: no Difícil, ou na maior dificuldade que a área já liberou. */
+export function countsAsHard(difficulty: BotDifficulty, area: Area): boolean {
+  const top = DIFFICULTIES.filter((d) => areaReached(area, DIFFICULTY_AREA[d])).length - 1;
+  return DIFFICULTIES.indexOf(difficulty) >= Math.min(DIFFICULTIES.indexOf('dificil'), top);
+}
+/** Treino que vale para a missão "nível 2 ou superior": nível 2, ou 1 enquanto a área não libera o 2. */
+export const countsAsHighDrill = (level: 1 | 2 | 3, area: Area): boolean => level >= 2 || !areaReached(area, DRILL_LEVEL_AREA[2]);
 
 // ---------- drops ----------
 

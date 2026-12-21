@@ -32,6 +32,8 @@ import {
   getTrait,
   itemName,
   itemStats,
+  masteryFrame,
+  type MasteryFrame,
   levelFromXp,
   packIcon, packTotal,
   statLabel,
@@ -50,6 +52,8 @@ const W = 1000;
 const M = 36;
 const CW = W - M * 2;
 
+/** Molduras dos marcos de maestria. */
+const COR_MOLDURA: Record<MasteryFrame, string> = { bronze: "#CD7F32", prata: "#D5DCE8", ouro: "#F5C542" };
 export const ICONE_MATERIAL: Record<MaterialId, string> = { travas: "material-travas", couro: "material-couro", tecido: "material-tecido", fragmento: "fragmento", ascensao: "material-ascensao", essencia_comum: "essencia-comum", essencia_rara: "essencia-rara", essencia_epica: "essencia-epica", essencia_lendaria: "essencia-lendaria", essencia_mitica: "essencia-mitica" };
 const iconeSlot = (s: GearSlot) => (s === "luvas" ? "luvas-goleiro" : s);
 const attrsDe = (c: CharacterRow): AttrKey[] => (c.position === "goleiro" ? ["reflexo", "passe", "drible", "velocidade", "defesa", "fisico"] : ["finalizacao", "passe", "drible", "velocidade", "defesa", "fisico"]);
@@ -113,7 +117,9 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
     const ry = y + 28 + i * 102;
     const g = c.lineages[i] ? getLineage(c.lineages[i]) : null;
     const m = g ? repo.progress.mastery.list(c.discordId, c.lineages).find((q) => q.lineage === g.id) : null;
-    t.painel(rx, ry, rw, 90, { cor: g ? RAR[g.rarity] : COR.fio, corte: 14, op: g ? 0.9 : 0.5 });
+    // moldura da linhagem: marcos 5, 15 e 30 de maestria
+    const mold = masteryFrame(m?.level ?? 1);
+    t.painel(rx, ry, rw, 90, { cor: g ? (mold ? COR_MOLDURA[mold] : RAR[g.rarity]) : COR.fio, corte: 14, op: g ? 0.9 : 0.5, ...(mold ? { fio: 6 } : {}) });
     if (g) t.icone(`raridade-${g.rarity}`, rx + 42, ry + 45, 58).txt(g.name, rx + 82, ry + 32, 30, { max: rw - 100 }).txt(`${i ? "secundária" : "principal"} · maestria ${m?.level ?? 1}`, rx + 82, ry + 64, 23, { cor: COR.suave, max: rw - 96, min: 18 });
     else t.icone(i >= lineageSlotsAt(c.level) ? "area-trancada" : "carta-virada", rx + 42, ry + 45, 50, 0.7).txt(i >= lineageSlotsAt(c.level) ? `Nível ${i === 1 ? 10 : 30}` : "Espaço livre", rx + 82, ry + 45, 26, { cor: COR.apagado });
   }
@@ -122,7 +128,7 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   y = 874;
   const tr = c.traits[0] ? getTrait(c.traits[0]) : undefined;
   const fl = getFlow(c.flows.equipped);
-  const st = staminaOf(c);
+  const st = staminaOf(c, repo.rosterOf(c.discordId)?.gearFx);
   const cw3 = (CW - 24) / 3;
   ([
     ["despertar", "TRAÇO", tr ? `${tr.name}${c.traits.length > 1 ? ` +${c.traits.length - 1}` : ""}` : c.traitPending ? "Escolha pendente" : "Sem traço", tr ? RAR[tr.rarity] : COR.fio],
@@ -783,6 +789,3 @@ export function faixaFixa(chave: string, f: Faixa): Promise<Buffer[]> {
   }
   return b;
 }
-
-export const nomeItem = itemName;
-export const nomeMaterial = (k: MaterialId) => MATERIAL_LABEL[k];

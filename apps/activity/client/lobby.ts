@@ -2,6 +2,7 @@
 // (docs/PLANO.md seções 2, 9 e 12.3). O servidor decide tudo; aqui só mostra e manda o pedido.
 
 import {
+  AREA_HOW,
   AREA_LABEL,
   AREAS,
   CAMPO_INFO,
@@ -329,12 +330,12 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
     const open = p.unlocked.difficulties[d];
     const r = DIFFICULTY_REWARDS[d];
     const sub = open ? `${icon("moeda-jogo", "ico sm")}${r.coins} · até ${r.rolls + 1} drops` : `${AREA_LABEL[DIFFICULTY_AREA[d]]}`;
-    return `<button class="diff d-${d}${pick.difficulty === d ? " on" : ""}" data-diff="${d}" ${open ? "" : "disabled"}>${open ? "" : icon("area-trancada", "ico lock")}${DIFFICULTY_LABEL[d]}<small>${sub}</small></button>`;
+    return `<button class="diff d-${d}${pick.difficulty === d ? " on" : ""}" data-diff="${d}" ${open ? "" : `disabled title="${AREA_HOW[DIFFICULTY_AREA[d]]}"`}>${open ? "" : icon("area-trancada", "ico lock")}${DIFFICULTY_LABEL[d]}<small>${sub}</small></button>`;
   };
   const drills = DRILLS.filter((id) => !DRILL_DEFS[id].keeperOnly || p.position === "goleiro");
   const lvlBtn = (l: 1 | 2 | 3) => {
     const open = p.unlocked.drillLevels[l - 1];
-    return `<button class="seg${pick.drillLevel === l ? " on" : ""}" data-lvl="${l}" ${open ? "" : `disabled title="Libera em ${AREA_LABEL[DRILL_LEVEL_AREA[l]]}"`}>${open ? "" : icon("area-trancada", "ico sm")}Nível ${l}</button>`;
+    return `<button class="seg${pick.drillLevel === l ? " on" : ""}" data-lvl="${l}" ${open ? "" : `disabled title="Área ${AREA_LABEL[DRILL_LEVEL_AREA[l]]}: ${AREA_HOW[DRILL_LEVEL_AREA[l]]}"`}>${open ? "" : icon("area-trancada", "ico sm")}Nível ${l}</button>`;
   };
   root.innerHTML = `
     <div class="lobby-card panel">
@@ -387,8 +388,6 @@ export function hideLobby() {
   $("lobby").classList.remove("show");
   document.body.classList.remove("in-lobby");
 }
-
-export const currentPick = () => ({ mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo });
 
 // ---------- treino focado ----------
 
@@ -554,5 +553,3 @@ function flipCards(root: HTMLElement) {
   });
   requestAnimationFrame(() => root.querySelectorAll<HTMLElement>(".bar.xp .fill").forEach((b) => (b.style.width = b.style.getPropertyValue("--to"))));
 }
-
-export const lobbyState = () => lastLobby;

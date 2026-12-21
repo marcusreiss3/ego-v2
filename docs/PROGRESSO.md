@@ -283,3 +283,16 @@ Progressão linear: **Regionais → Blue Lock → Sub-20 → NEL**. Só os Regio
 - **Passe**: recompensa nova `giro` (linhagem, Flow ou traço → `freeRolls`). Visuais com `exclusive: 'passe'` nunca entram na Vitrine Secreta; `icon` aponta a arte própria (sem o arquivo, bot e portal desenham a prévia de cores). Exclusivos da T1: Moldura Desafiante (Premium nível 1) e Aura do Desafiante (Premium nível 50).
 - **Temporada 1** em `packages/content/src/temporadas/temporada-1.json` (21/12/2026 → 15/02/2027, Premium 550). Entra no ar sozinha pelo **lançamento** `temporada-1` (`packages/db/src/lancamentos.ts`, chamado no início do bot): importa, publica e liga a Vitrine Secreta, uma vez por banco (`settings.lancamento:temporada-1`). Falhou? O log mostra `[lançamento] … FALHOU` e tenta de novo no próximo início.
 - Anúncio do upd log e pedido de arte em `docs/anuncios/temporada-1.md`.
+
+## Materiais, maestria e áreas ligados (21/12/2026)
+
+- **Regra**: todo material tem uso e origem em `MATERIAL_INFO` (`packages/content/src/items.ts`); bot, portal e guia leem dali.
+- **Essências**: *lapidar* gasta 1 da raridade da peça + moedas e dá +10% de qualidade (mítica: direto a 100%); *fundir* troca 5 iguais por 1 da raridade seguinte. Peça sem secundário de fôlego, Fluxo ou corrida não lapida.
+- **Cristal de ascensão**: aprimoramento garantido, só quando o nível pode falhar.
+- **Prévia do ganho** (`upgradeHint`, `polishHint`, `itemChanges`): as telas dizem o que muda no próximo nível, ou em qual nível muda. O portal soma as peças em uso e mostra os tetos.
+- **Fôlego no /perfil e no portal** agora conta equipamento e talentos, como o motor.
+- **Marcos de maestria** pagam materiais uma vez por linhagem; 5, 15 e 30 dão moldura na linhagem do `/perfil`. Ids antigos mantidos.
+- **Ressonância**: +5% de XP de maestria por nível, dentro dos tetos do dia. Toda repetida do giro rende 1 essência da raridade.
+- **Área**: quem disputa um Regionais até o fim chega ao Blue Lock (`reachArea`, nunca desce). Liga Neo e Copa continuam só por `/admin area` até essas etapas existirem.
+- **Missões semanais** Competitiva e de treino nível 2: na área Regional valem o Normal e o nível 1 (antes eram impossíveis lá).
+- **Lançamento** `materiais-e-areas`: paga os marcos já liberados e abre a área de quem já disputou Regionais, uma vez, quando o bot sobe.

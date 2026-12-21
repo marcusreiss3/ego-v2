@@ -143,5 +143,3 @@ export function playLesson(id: LessonId, start: MatchState, input: TurnInput): L
   }
   return fallback;
 }
-
-export const lessonMode = () => getMode(MODE);

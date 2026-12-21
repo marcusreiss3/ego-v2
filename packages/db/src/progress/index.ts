@@ -2,7 +2,7 @@
 // É a única porta para recompensas — o bot, a Activity e o site chamam daqui (nunca calculam XP sozinhos).
 
 import { randomUUID } from 'node:crypto';
-import { DRILL_DEFS, levelFromXp, LEVEL_UNLOCKS, MASTERY_REWARDS, type AttrKey, type BotDifficulty, type DrillId } from '@ego/content';
+import { countsAsHard, countsAsHighDrill, DRILL_DEFS, levelFromXp, LEVEL_UNLOCKS, MASTERY_REWARDS, type AttrKey, type BotDifficulty, type DrillId } from '@ego/content';
 import { attrBreakdown, sumAttrs, type CharacterRow } from '../character';
 import { createBuilds } from './builds';
 import type { Ctx } from './ctx';
@@ -74,7 +74,8 @@ export function createProgress(ctx: Ctx) {
         const ref = `partida:${m.matchRef}:${m.discordId}`;
         const ms = mastery.award(m.discordId, m.lineage, m.raw, 'match', ref, `partida ${m.vsBots ? `bots ${m.difficulty}` : 'entre jogadores'}`);
         const win = m.result === 'win' ? 1 : 0;
-        const hard = m.vsBots && win && (m.difficulty === 'dificil' || m.difficulty === 'infernal') ? 1 : 0;
+        const area = ctx.getChar(m.discordId)?.area ?? 'regional';
+        const hard = m.vsBots && win && countsAsHard(m.difficulty, area) ? 1 : 0;
         const s = m.stats;
         const stats = m.official
           ? { competitive: 1 }
@@ -101,7 +102,8 @@ export function createProgress(ctx: Ctx) {
       return ctx.tx(() => {
         const ref = `treino:${d.drillRef}:${d.discordId}`;
         const ms = mastery.award(d.discordId, d.lineage, d.raw, 'drill', ref, `treino ${d.drill} ${d.level}`);
-        const done = missions.applyEvent(d.discordId, ref, 'treino', { trainings: 1, trainingsL2: d.level >= 2 ? 1 : 0 });
+        const area = ctx.getChar(d.discordId)?.area ?? 'regional';
+        const done = missions.applyEvent(d.discordId, ref, 'treino', { trainings: 1, trainingsL2: countsAsHighDrill(d.level, area) ? 1 : 0 });
         const t = training.recordSession(d.discordId, { source: 'activity', ref, attr: DRILL_DEFS[d.drill].attr });
         return { mastery: ms, missions: done, trainingCounted: t.counted };
       });

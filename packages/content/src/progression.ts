@@ -50,7 +50,7 @@ export const LEVEL_UNLOCKS: { level: number; label: string }[] = [
   { level: 1, label: 'Primeira linhagem' },
   { level: 5, label: '2º espaço de técnica' },
   { level: 10, label: 'Segunda linhagem' },
-  { level: 15, label: 'Fluxo · 3º espaço de técnica' },
+  { level: 15, label: 'Flow · 3º espaço de técnica' },
   { level: 20, label: 'Despertar' },
   { level: 25, label: '4º espaço de técnica' },
   { level: 30, label: 'Terceira linhagem' },
@@ -100,7 +100,6 @@ export function activeSlotsAt(level: number): number {
   return level >= 25 ? 4 : level >= 15 ? 3 : level >= 5 ? 2 : 1;
 }
 export const AWAKENING_LEVEL = 20;
-export const LINEAGE_SLOT_LEVELS = [1, 10, 30];
 
 // ---------- giro ----------
 

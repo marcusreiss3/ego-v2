@@ -50,11 +50,11 @@ export function flowBlock(id: string | null | undefined): string {
   return `${flowLine(id)}\n-# Ativa: ${FLOW_TRIGGER_LABEL[f.trigger]} · ${flowBuffText(f, ATTR_LABEL[f.attr])}`;
 }
 
-/** Fôlego da ficha (o mesmo cálculo do motor). */
-export function staminaOf(c: { attrs: { fisico: number }; traits?: string[] }, gearRegen = 0) {
+/** Fôlego da ficha (o mesmo cálculo do motor). `fx` = equipamento + talentos (rosterOf().gearFx). */
+export function staminaOf(c: { attrs: { fisico: number }; traits?: string[] }, fx: { folegoRegen: number; sprintCusto: number } = { folegoRegen: 0, sprintCusto: 0 }) {
   const t = traitStamina(c.traits);
   const max = staminaMax(c.attrs.fisico, t.max);
-  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen + gearRegen);
-  const sprint = Math.max(5, STAMINA.sprintCost + t.sprint);
+  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen + fx.folegoRegen);
+  const sprint = Math.max(5, STAMINA.sprintCost + t.sprint + fx.sprintCusto);
   return { max, regen, rest: regen + STAMINA.restBonus, sprint, tired: Math.ceil(max * STAMINA.tiredRatio), exhausted: Math.ceil(max * STAMINA.exhaustedRatio), tierLabel: STAMINA_TIER_LABEL };
 }

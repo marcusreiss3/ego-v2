@@ -9,10 +9,17 @@ import { randomBytes } from 'node:crypto';
 import {
   getLineage,
   rollLineage,
+  applyPolish,
   applyUpgrade,
+  areaReached,
+  canPolish,
+  canUseCrystal,
   dismantleYield,
+  FUSE_COST,
+  fuseInto,
   gearSummary,
   itemScore,
+  polishCost,
   reforge,
   reforgeCost,
   upgradeChance,
@@ -91,6 +98,7 @@ import {
 import { abrirBanco } from './banco';
 import { createFichaStore, FICHA_MIGRATIONS, type FichaStore } from './ficha';
 import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './progress/index';
+import { MASTERY_COLUMNS } from './progress/mastery';
 import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
@@ -226,11 +234,11 @@ const MIGRATIONS = [
 ];
 
 /** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
-const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS];
+const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS, ...MASTERY_COLUMNS];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols';
 
-export type SpinResult = { lineage: LineageDef; rarity: Rarity; isNew: boolean; copies: number };
+export type SpinResult = { lineage: LineageDef; rarity: Rarity; isNew: boolean; copies: number; essence: MaterialId | null };
 
 export interface Grant {
   coins?: number;
@@ -264,7 +272,12 @@ export interface Repo {
   countMatch(discordId: string, result: 'win' | 'draw' | 'loss', vsBots: boolean): { matchesToday: number; streak: number } | null;
   equip(discordId: string, itemId: string): ForgeResult;
   unequip(discordId: string, slot: GearSlot): ForgeResult;
-  upgrade(discordId: string, itemId: string, rng?: () => number): ForgeResult;
+  /** Aprimora a peça. `crystal` gasta 1 Cristal de ascensão e garante o sucesso (só quando o nível pode falhar). */
+  upgrade(discordId: string, itemId: string, rng?: () => number, crystal?: boolean): ForgeResult;
+  /** Lapida: gasta essência da raridade da peça (+qualidade) ou a mítica (direto a 100%). */
+  polish(discordId: string, itemId: string, mythic?: boolean): ForgeResult;
+  /** Funde essências de uma raridade em 1 da seguinte. */
+  fuseEssence(discordId: string, from: MaterialId): ForgeResult;
   reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
   dismantle(discordId: string, itemId: string): ForgeResult;
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
@@ -315,6 +328,8 @@ export interface Repo {
   /** [Testes] Põe qualquer traço num espaço (só no modo teste; null tira). */
   testSetTrait(discordId: string, slot: number, traitId: string | null): ForgeResult;
   setArea(discordId: string, area: Area): ForgeResult;
+  /** Sobe a área (nunca desce). Devolve true se mudou. */
+  reachArea(discordId: string, area: Area): boolean;
   /** Compra um nó da árvore (desliga a compra automática). */
   buyNode(discordId: string, nodeId: string): ForgeResult;
   /** Devolve todos os pontos de técnica (grátis até o nível 10). */
@@ -652,7 +667,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
-    upgrade(discordId, itemId, rng = Math.random) {
+    upgrade(discordId, itemId, rng = Math.random, crystal = false) {
       return mutate(discordId, (c) => {
         const it = getItem(discordId, itemId);
         if (!it) return { ok: false, error: 'Item não encontrado' };
@@ -660,7 +675,12 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         const cost = upgradeCost(it);
         if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
         if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: 'Material insuficiente' };
-        const chance = upgradeChance(it);
+        if (crystal) {
+          if (!canUseCrystal(it)) return { ok: false, error: 'Este nível já é garantido: guarde o cristal' };
+          if ((c.materials.ascensao ?? 0) < 1) return { ok: false, error: 'Você não tem Cristal de ascensão' };
+          c.materials.ascensao = c.materials.ascensao! - 1;
+        }
+        const chance = crystal ? 1 : upgradeChance(it);
         const success = rng() < chance;
         // falha gasta só o material; as moedas são cobradas apenas no sucesso
         c.materials[cost.material] = (c.materials[cost.material] ?? 0) - cost.qty;
@@ -669,6 +689,36 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         saveItem(discordId, next);
         repo.saveCharacter(c);
         return { ok: true, item: next, success, chance, character: c };
+      });
+    },
+
+    polish(discordId, itemId, mythic = false) {
+      return mutate(discordId, (c) => {
+        const it = getItem(discordId, itemId);
+        if (!it) return { ok: false, error: 'Item não encontrado' };
+        if (it.quality >= 100) return { ok: false, error: 'A qualidade já está em 100%' };
+        if (!canPolish(it)) return { ok: false, error: 'Esta peça não tem efeito que melhora com a qualidade' };
+        const cost = polishCost(it, mythic);
+        if (c.coins < cost.coins) return { ok: false, error: 'Moedas insuficientes' };
+        if ((c.materials[cost.material] ?? 0) < cost.qty) return { ok: false, error: `Falta ${MATERIAL_LABEL[cost.material].toLowerCase()}` };
+        c.materials[cost.material] = c.materials[cost.material]! - cost.qty;
+        addCoins(c, -cost.coins, `lapidar ${it.id}`);
+        const next = applyPolish(it, mythic);
+        saveItem(discordId, next);
+        repo.saveCharacter(c);
+        return { ok: true, item: next, character: c };
+      });
+    },
+
+    fuseEssence(discordId, from) {
+      return mutate(discordId, (c) => {
+        const to = fuseInto(from);
+        if (!to) return { ok: false, error: 'Esse material não funde' };
+        if ((c.materials[from] ?? 0) < FUSE_COST) return { ok: false, error: `A fusão pede ${FUSE_COST} iguais` };
+        c.materials[from] = c.materials[from]! - FUSE_COST;
+        c.materials[to] = (c.materials[to] ?? 0) + 1;
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c, gained: { [to]: 1 } };
       });
     },
 
@@ -913,7 +963,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           c.pity = r.pity;
           const had = c.owned[r.lineage.id] ?? 0;
           c.owned[r.lineage.id] = Math.min(1 + MAX_RESONANCE, had + 1);
-          results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id] });
+          // repetida: Ressonância (maestria mais rápida) e 1 essência da raridade, mesmo com a Ressonância cheia
+          const essence: MaterialId | null = had ? `essencia_${r.rarity}` : null;
+          if (essence) c.materials[essence] = (c.materials[essence] ?? 0) + 1;
+          results.push({ lineage: r.lineage, rarity: r.rarity, isNew: had === 0, copies: c.owned[r.lineage.id], essence });
         }
         repo.saveCharacter(c);
         dropStmt.run(discordId, free ? 'giro grátis' : `giro x${count}`, JSON.stringify({ lineages: results.map((x) => ({ id: x.lineage.id, rarity: x.rarity })) }), Date.now());
@@ -1131,6 +1184,12 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
+    reachArea(discordId, area) {
+      const c = repo.getCharacter(discordId);
+      if (!c || areaReached(c.area, area)) return false;
+      return repo.setArea(discordId, area).ok;
+    },
+
     buyNode(discordId, nodeId) {
       return mutate(discordId, (c) => {
         const prob = buyProblem(c, nodeId);
@@ -1269,6 +1328,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     grantXp: (id, xp, ref, reason) => void repo.grantXp(id, xp, { ref, reason, source: 'evento' }),
     grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),
     countOfficial: (id, ev) => void repo.progress.recordOfficialEvent(id, ev, 'sistema'),
+    reachArea: (id, area) => repo.reachArea(id, area),
     roster: (id) => repo.rosterOf(id),
   });
 

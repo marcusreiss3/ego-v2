@@ -24,8 +24,25 @@ import {
   traitStamina,
   type FlowDef,
   type Rarity,
+  MATERIAL_INFO,
   MATERIAL_LABEL,
   MAX_PLUS,
+  AREA_HOW,
+  AREAS,
+  FUSE_COST,
+  MAX_RESONANCE,
+  POLISH_STEP,
+  RESONANCE_MASTERY_STEP,
+  canPolish,
+  canUseCrystal,
+  fuseInto,
+  gearSummary,
+  itemChanges,
+  masteryFrame,
+  nextMasteryReward,
+  polishCost,
+  polishHint,
+  upgradeHint,
   SLOTS,
   UNIQUE_INFO,
   allLineages,
@@ -103,6 +120,8 @@ type State = {
   treeResetCost: number;
   slots: { lineages: number; actives: number; awakening: boolean };
   items: Item[];
+  /** Equipamento + talentos somados, como entram em campo (falta = servidor antigo). */
+  fx?: { folegoRegen: number; sprintCusto: number };
   matches: { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   shards: { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
   ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean } | null;
@@ -127,6 +146,7 @@ type Premium = StorePremium & {
 type Progression = {
   attrs: { spent: number; byAttr: Record<AttrKey, { spent: number; trained: number; stored: number; effective: number; cap: number }> };
   missions: { daily: MissionPeriodView; weekly: MissionPeriodView };
+  mastery: { lineage: string; level: number; into: number; need: number }[];
   rpGoal: { day: string; xp: number; messages: number; goal: number; completed: boolean };
 };
 
@@ -220,6 +240,7 @@ async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> 
   const r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify(body) });
   if (r.status === 401) return loginScreen();
   const j = await r.json();
+  const antes = body.item ? S?.items.find((i) => i.id === body.item) : undefined;
   if (j.ok) {
     showReveal(body.type as string, j);
     const fx = FESTA[body.type as string];
@@ -227,7 +248,11 @@ async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> 
   }
   if (j.state) S = normalize(j.state);
   if (!j.ok) toast(j.error ?? "Não deu", "bad");
-  else if (body.type === "upgrade") toast(j.success ? "Aprimorado!" : `Não deu desta vez (${Math.round((j.chance ?? 0) * 100)}%). A próxima chance é maior.`, j.success ? "good" : "bad");
+  else if ((body.type === "upgrade" && j.success) || body.type === "polish") {
+    const depois = S?.items.find((i) => i.id === body.item);
+    const mudou = antes && depois ? itemChanges(antes, depois) : [];
+    toast(`${body.type === "polish" ? `Qualidade em ${depois?.quality}%` : `Aprimorado para +${depois?.plus}`}: ${mudou.join(", ") || "nenhum número mudou ainda"}`, "good");
+  } else if (body.type === "upgrade") toast(`Não deu desta vez (${Math.round((j.chance ?? 0) * 100)}%). A próxima chance é maior.`, "bad");
   else if (okMsg) toast(okMsg, "good");
   render();
   return j;
@@ -235,7 +260,7 @@ async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> 
 
 /** O que comemora, e com quanta força (estilhaços e ícones que voam). */
 const FESTA: Record<string, [number, string[]?]> = {
-  spend: [8], buy: [22, ["despertar"]], equip: [12], upgrade: [26, ["xp"]], lineage: [18], loadout: [14], flowStarter: [26, ["fluxo"]], flowRoll: [30, ["fluxo"]], traitReroll: [26, ["despertar"]], traitBuySlot: [26, ["moeda-premium"]],
+  spend: [8], buy: [22, ["despertar"]], equip: [12], upgrade: [26, ["xp"]], polish: [22, ["despertar"]], fuse: [18, ["despertar"]], lineage: [18], loadout: [14], flowStarter: [26, ["fluxo"]], flowRoll: [30, ["fluxo"]], traitReroll: [26, ["despertar"]], traitBuySlot: [26, ["moeda-premium"]],
   passClaim: [26, ["presente"]], passClaimAll: [44, ["moeda-jogo", "moeda-premium", "xp"]], passBuy: [54, ["premium"]], weeklyBuy: [34, ["moeda-premium"]],
 };
 
@@ -628,7 +653,7 @@ function profile(c: Char) {
       <ul class="jg-sel">
         <li class="nv"><img src="${arte("emblema")}" alt=""><b>${c.level}</b><span>Nível</span></li>
         <li><img class="mi" src="${arte(`mini-${l.id}`)}" alt=""><b>${l.name}</b><span>Linhagem</span></li>
-        <li>${icon("trofeu-regional")}<b>${AREA_LABEL[c.area]}</b><span>Área</span></li>
+        <li title="${proxArea(c)}">${icon("trofeu-regional")}<b>${AREA_LABEL[c.area]}</b><span>Área</span></li>
         <li class="${c.streak > 1 ? "quente" : ""}">${icon("estado-embalado")}<b>${c.streak}</b><span>${c.streak === 1 ? "Vitória seguida" : "Vitórias seguidas"}</span></li>
       </ul>
     </div>
@@ -709,12 +734,15 @@ function missionsView(_c: Char) {
   return missoesTela(p, S!.resets, mulher());
 }
 
-/** Fôlego da ficha (mesmo cálculo do motor). */
+/** O que falta para a próxima área. */
+const proxArea = (c: Char) => { const a = AREAS[AREAS.indexOf(c.area) + 1]; return a ? `Próxima área, ${AREA_LABEL[a]}: ${AREA_HOW[a]}` : "Todas as áreas liberadas"; };
+
+/** Fôlego da ficha com equipamento, talentos e traços (mesmo cálculo do motor). */
 function staminaOf(c: Char) {
   const t = traitStamina(c.traits);
   const max = staminaMax(c.attrs.fisico, t.max);
-  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen);
-  return { max, regen, rest: regen + STAMINA.restBonus, sprint: Math.max(5, STAMINA.sprintCost + t.sprint), tired: Math.ceil(max * STAMINA.tiredRatio) };
+  const regen = staminaRegen(c.attrs.fisico) + Math.min(STAMINA.regenExtraCap, t.regen + (S!.fx?.folegoRegen ?? 0));
+  return { max, regen, rest: regen + STAMINA.restBonus, sprint: Math.max(5, STAMINA.sprintCost + t.sprint + (S!.fx?.sprintCusto ?? 0)), tired: Math.ceil(max * STAMINA.tiredRatio) };
 }
 
 // ---------- traços e flow ----------
@@ -1083,10 +1111,18 @@ function lineagesTab(c: Char) {
   return `${topo("Linhagens", `${Object.keys(c.owned).length} de ${ls.length} na coleção`, `<div class="esps">${espacos}</div>`)}
   <div class="cor">${ls[k - 1] ? `<button class="seta" data-sellin="${ls[k - 1].id}" data-seta="a" aria-label="Anterior">${icon("anterior")}</button>` : ""}${ls[k + 1] ? `<button class="seta d" data-sellin="${ls[k + 1].id}" data-seta="p" aria-label="Próxima">${icon("proxima")}</button>` : ""}
     ${ls.map((x, i) => (Math.abs(i - k) > 6 && Math.abs(i - k0) > 5 ? "" : `<button class="cd ${c.owned[x.id] ? "" : "nao"}" data-sellin="${x.id}" data-o="${i - k}" style="${posCarta(i - k0)}" tabindex="${Math.abs(i - k) > 5 ? -1 : 0}" aria-label="${x.name}, ${RARITY_LABEL[x.rarity]}"><img class="fo" src="${arte(`carta-${x.id}`)}" alt=""><img class="mo" src="${arte(`moldura-${x.rarity}`)}" alt=""><b>${x.name}</b></button>`)).join("")}</div>
-  <div class="ld" style="${RVAR(l.rarity)}"><div><h2 class="rar">${RARITY_LABEL[l.rarity]}</h2><p>${l.position === "goleiro" ? "Goleiro" : "Linha"}, ${esc(l.style)}</p>${res ? `<p class="muted">Ressonância ${res}</p>` : ""}</div>
+  <div class="ld" style="${RVAR(l.rarity)}"><div><h2 class="rar">${RARITY_LABEL[l.rarity]}</h2><p>${l.position === "goleiro" ? "Goleiro" : "Linha"}, ${esc(l.style)}</p>${tem ? maestriaLin(l.id, Math.min(MAX_RESONANCE, res)) : ""}</div>
     <dl class="pas">${l.passives.map((p) => `<div><dt>${esc(p.name)}</dt><dd>${esc(p.desc)}</dd></div>`).join("")}<div><dt>Técnicas</dt><dd>${l.techniques.map((t) => esc(t.name)).join(", ")}</dd></div></dl>
     <div class="row">${usar}</div></div>
   <p class="muted">A principal define os tetos dos atributos; as outras dão +1 no teto da especialidade. Trocar devolve os pontos de atributo, de graça.</p>`;
+}
+
+/** Maestria da linhagem, próximo marco e Ressonância. */
+function maestriaLin(id: string, res: number) {
+  const m = S!.progression?.mastery?.find((x) => x.lineage === id);
+  const nv = m?.level ?? 1, px = nextMasteryReward(nv), mold = masteryFrame(nv);
+  const premioTx = px ? `${px.name}${Object.entries(px.materials).map(([k, q]) => `, ${q}× ${MATERIAL_LABEL[k as MaterialId].toLowerCase()}`).join("")}` : "";
+  return `<p class="muted">Maestria <b>${nv}</b>${m?.need ? ` (${num(m.into)} de ${num(m.need)} XP)` : ""}${mold ? `, moldura de ${mold}` : ""}${px ? `<br>Marco no ${px.level}: ${premioTx}` : ""}${res ? `<br>Ressonância ${res}: +${Math.round(res * RESONANCE_MASTERY_STEP * 100)}% de XP de maestria` : ""}</p>`;
 }
 
 // ---------- mochila ----------
@@ -1151,9 +1187,35 @@ function bag(c: Char) {
     <div class="mo-lado">${saldo()}
       <div class="mo-tira" role="group" aria-label="Trocar de peça">${slots.map((sl) => { const it = c.equipped[sl] ? byId.get(c.equipped[sl]!) : undefined; return `<button data-slotgear="${sl}" class="${it ? "" : "vz"}" style="${it ? RVAR(it.rarity) : ""}" aria-pressed="${alvo === sl}" aria-label="${SLOTS[sl].name}">${icon(slotIcon(sl))}</button>`; }).join("")}</div>
       ${peca ? cartaPeca(c, peca) : `<section class="pc vazia"><div class="pc-ic">${icon(slotIcon(alvo))}</div><div class="pc-tx"><h2>${SLOTS[alvo].name}</h2><p>Nenhuma peça deste tipo. Elas caem nas partidas contra bots e nas cartas do fim de partida.</p></div></section>`}
+      ${somaPecas(c, emUso.map((sl) => byId.get(c.equipped[sl]!)!))}
       ${itens.length ? `<section class="prat"><h2>${SLOTS[alvo].name} <small>${plural(itens.length, "peça", "peças")}</small></h2><div>${itens.map((it, i) => `<button class="pz" data-item="${it.id}" aria-pressed="${it.id === selItem}" style="${RVAR(it.rarity)};--i:${i}">${icon(slotIcon(it.slot))}<span><b>${RARITY_LABEL[it.rarity]}${it.plus ? ` +${it.plus}` : ""}</b>${itemStats(it).map(statLabel).join(", ")}</span>${it.id === usando ? `<em>Em uso</em>` : ""}</button>`).join("")}</div></section>` : ""}
-      <section class="mats"><h2>Materiais</h2>${mats.length ? `<div>${mats.map(([m, q]) => `<span>${icon(MATERIAL_ICON[m])}<b data-conta="${q}">${num(q)}</b><small>${MATERIAL_LABEL[m]}</small></span>`).join("")}</div>` : `<p class="muted">Nenhum ainda. Partidas, missões e desmontar peças rendem materiais.</p>`}</section>
+      ${materiaisBloco(mats)}
     </div></div>`;
+}
+
+/** Tudo que as peças em uso dão, com o que já bateu no teto. */
+function somaPecas(c: Char, usadas: Item[]) {
+  const g = gearSummary(usadas);
+  const folego = (S!.fx?.folegoRegen ?? g.folegoRegen) + traitStamina(c.traits).regen;
+  const li = (v: string, nome: string, obs = "") => `<li><b>${v}</b>${nome}${obs ? `<small>${obs}</small>` : ""}</li>`;
+  const linhas = [
+    ...(Object.entries(g.gear) as [AttrKey, number][]).map(([k, v]) => li(`+${v}`, `${ATTR_LABEL[k]} nas rolagens`, v >= 2 ? "no teto" : "")),
+    folego ? li(`+${Math.min(STAMINA.regenExtraCap, folego)}`, "fôlego por turno", folego >= STAMINA.regenExtraCap ? `no teto, contando talentos e traços${folego > STAMINA.regenExtraCap ? ` (sobram ${folego - STAMINA.regenExtraCap})` : ""}` : `teto +${STAMINA.regenExtraCap}, contando talentos e traços`) : "",
+    g.fluxoGanho ? li(`+${g.fluxoGanho}%`, "de Fluxo ganho") : "",
+    g.sprintCusto ? li(`${g.sprintCusto > 0 ? "+" : ""}${g.sprintCusto}`, "no custo da corrida") : "",
+  ].filter(Boolean);
+  return linhas.length ? `<section class="soma"><h2>Peças em uso, somadas</h2><ul>${linhas.join("")}</ul></section>` : "";
+}
+
+/** Materiais com o uso de cada um; essência com 5 ou mais ganha o botão de fundir. */
+function materiaisBloco(mats: [MaterialId, number][]) {
+  if (!mats.length) return `<section class="mats"><h2>Materiais</h2><p class="muted">Nenhum ainda. Partidas, missões e desmontar peças rendem materiais.</p></section>`;
+  return `<section class="mats"><h2>Materiais</h2><div>${mats
+    .map(([m, q]) => {
+      const vira = fuseInto(m);
+      return `<div class="mat" title="Vem de: ${MATERIAL_INFO[m].from}">${icon(MATERIAL_ICON[m])}<div><b data-conta="${q}">${num(q)}</b><strong>${MATERIAL_LABEL[m]}</strong><small>${MATERIAL_INFO[m].use}</small>${vira ? `<button class="btn sm" data-fuse="${m}" ${q >= FUSE_COST ? "" : "disabled"}>Fundir ${FUSE_COST} em 1 ${MATERIAL_LABEL[vira].toLowerCase()}</button>` : ""}</div></div>`;
+    })
+    .join("")}</div></section>`;
 }
 
 /** Carta da peça escolhida: efeitos, aprimoramento e o que dá para fazer com ela. */
@@ -1165,6 +1227,11 @@ function cartaPeca(c: Char, it: Item) {
   const canUp = !max && c.coins >= up.coins && temMat >= up.qty;
   const canRf = c.coins >= rf.coins && (c.materials.fragmento ?? 0) >= rf.qty;
   const keeperOnly = SLOTS[it.slot].keeperOnly && c.position !== "goleiro";
+  const cristais = c.materials.ascensao ?? 0;
+  const comCristal = canUp && cristais > 0 && canUseCrystal(it);
+  const lp = polishCost(it), lm = polishCost(it, true);
+  const lapida = canPolish(it) && it.quality < 100;
+  const pode = (x: typeof lp) => lapida && c.coins >= x.coins && (c.materials[x.material] ?? 0) >= x.qty;
   const subiuPeca = pecaUp?.id === it.id && it.plus > pecaUp.plus;
   const preco = (moedas: number, ic: string, q: number) => `<span class="preco">${icon("moeda-jogo")}${num(moedas)} ${icon(ic)}${q}</span>`;
   return `<section class="pc r-${it.rarity} ${subiuPeca ? "subiu" : ""}" style="${RVAR(it.rarity)}">${faiscas(8)}
@@ -1177,9 +1244,12 @@ function cartaPeca(c: Char, it: Item) {
     </div>
     <div class="pc-up">
       <div><div class="gomos" title="+${it.plus} de +${MAX_PLUS}">${Array.from({ length: MAX_PLUS }, (_, g) => `<i class="${g < it.plus ? (subiuPeca && g === it.plus - 1 ? "on novo" : "on") : g === it.plus && canUp ? "prox" : ""}"></i>`).join("")}</div>
-        <p>${max ? "Aprimoramento completo" : `Chance de aprimorar: <b>${Math.round(upgradeChance(it) * 100)}%</b>${it.fails ? `, já com +${it.fails * 15}% pelas falhas` : ""}.${temMat >= up.qty ? "" : ` Você tem ${num(temMat)} de ${up.qty} em ${MATERIAL_LABEL[up.material].toLowerCase()}.`}${c.coins >= up.coins ? "" : ` Faltam ${num(up.coins - c.coins)} moedas.`}`}</p></div>
+        <p>${max ? "Aprimoramento completo" : `Chance de aprimorar: <b>${Math.round(upgradeChance(it) * 100)}%</b>${it.fails ? `, já com +${it.fails * 15}% pelas falhas` : ""}.${temMat >= up.qty ? "" : ` Você tem ${num(temMat)} de ${up.qty} em ${MATERIAL_LABEL[up.material].toLowerCase()}.`}${c.coins >= up.coins ? "" : ` Faltam ${num(up.coins - c.coins)} moedas.`}`}</p>${max ? "" : `<p class="pc-gan">${upgradeHint(it)}</p>`}</div>
       <button class="pc-bt ${canUp ? "brilha" : ""}" data-up="${it.id}" ${canUp ? "" : "disabled"}>${max ? "No nível máximo" : `<b>Aprimorar para +${it.plus + 1}</b>${preco(up.coins, MATERIAL_ICON[up.material], up.qty)}`}</button>
+      ${comCristal ? `<button class="btn pc-cri" data-up="${it.id}" data-crystal="1">${icon("material-ascensao")}Usar 1 cristal: sucesso garantido (você tem ${num(cristais)})</button>` : ""}
     </div>
+    ${it.secondaries.length ? `<div class="pc-up pc-lap"><div><p><b>Lapidar</b> sobe a qualidade em ${POLISH_STEP} pontos. ${polishHint(it)}</p></div>
+      ${lapida ? `<div class="row"><button class="btn" data-polish="${it.id}" ${pode(lp) ? "" : "disabled"} title="Você tem ${num(c.materials[lp.material] ?? 0)} ${MATERIAL_LABEL[lp.material].toLowerCase()}">Lapidar +${POLISH_STEP}% ${preco(lp.coins, MATERIAL_ICON[lp.material], lp.qty)}</button>${(c.materials.essencia_mitica ?? 0) > 0 ? `<button class="btn ouro" data-polish="${it.id}" data-mythic="1" ${pode(lm) ? "" : "disabled"}>Direto a 100% ${preco(lm.coins, MATERIAL_ICON[lm.material], lm.qty)}</button>` : ""}</div>` : ""}</div>` : ""}
     <div class="pc-ac">${on ? `<button class="btn" data-unequip="${it.slot}">Guardar</button>` : `<button class="btn branco" data-equip="${it.id}" ${keeperOnly ? "disabled" : ""}>Equipar</button>`}
       <button class="btn danger" data-dismantle="${it.id}">${confirmDismantle ? "Confirmar: desmontar" : "Desmontar"}</button>
       ${confirmDismantle ? `<p>A peça some e rende ${Object.entries(dm).map(([m, q]) => `${q} ${MATERIAL_LABEL[m as MaterialId].toLowerCase()}`).join(" e ")}.</p>` : ""}
@@ -1190,7 +1260,7 @@ function cartaPeca(c: Char, it: Item) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-polish],[data-fuse],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
@@ -1333,8 +1403,10 @@ document.addEventListener("click", (ev) => {
   if (d.unequip) return void act({ type: "unequip", slot: d.unequip }, "Desequipado");
   if (d.up) {
     pecaUp = { id: d.up, plus: S.items.find((i) => i.id === d.up)?.plus ?? 0 };
-    return void act({ type: "upgrade", item: d.up }).finally(() => (pecaUp = null));
+    return void act({ type: "upgrade", item: d.up, crystal: d.crystal === "1" }).finally(() => (pecaUp = null));
   }
+  if (d.polish) return void act({ type: "polish", item: d.polish, mythic: d.mythic === "1" });
+  if (d.fuse) return void act({ type: "fuse", from: d.fuse }, "Essência fundida");
   if (d.reforge) reforjaAberta = true;
   if (d.reforge) return void act({ type: "reforge", item: d.reforge, index: Number(d.index) }, "Efeito reforjado");
   if (d.dismantle) {

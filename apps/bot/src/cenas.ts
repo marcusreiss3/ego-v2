@@ -29,11 +29,11 @@ export async function gachaResultScene(c: CharacterRow, rs: SpinResult[], animad
 const resultadoScene = (c: CharacterRow, rs: SpinResult[]): Promise<Cena> =>
   comArte("resultado", `Resultado do giro: ${rs.map((r) => `${r.lineage.name}${r.isNew ? " (nova)" : ""}`).join(", ")}`, () => resultadoGiroArt(c, rs), (art) => gachaResult(c, rs, art));
 
-export function lineagesScene(c: CharacterRow, picked: string | null, msg = ""): Promise<Cena> {
+export function lineagesScene(repo: Repo, c: CharacterRow, picked: string | null, msg = ""): Promise<Cena> {
   const l = picked ? getLineage(picked) : null;
   const slot = l ? c.lineages.indexOf(l.id) : -1;
   const draw = () => (l ? linhagemArt(l.id, { rotulo: "Sua coleção", estado: slot === 0 ? "Principal" : slot > 0 ? `No espaço ${slot + 1}` : undefined, cenario: "bg-linhagens" }) : linhagensArt(c));
-  return comArte("linhagens", l ? `Linhagem ${l.name}` : `Linhagens equipadas e coleção (${Object.keys(c.owned).length})`, draw, (art) => lineages(c, picked, msg, art));
+  return comArte("linhagens", l ? `Linhagem ${l.name}` : `Linhagens equipadas e coleção (${Object.keys(c.owned).length})`, draw, (art) => lineages(repo, c, picked, msg, art));
 }
 
 export const backpackScene = (repo: Repo, c: CharacterRow, msg = ""): Promise<Cena> => {

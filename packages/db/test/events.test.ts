@@ -215,6 +215,8 @@ describe('eventos: Jogos Regionais', () => {
     const end = repo.events.advance(id);
     expect(end.step).toBe('encerrado');
     expect(end.payout).toHaveLength(8);
+    // quem disputou o Regional até o fim chega à área do Blue Lock, campeão ou não
+    expect(players.map((t) => repo.getCharacter(`j-${t}`)!.area)).toEqual(players.map(() => 'bluelock'));
     const champ = end.payout!.find((l) => l.team === final.home)!;
     expect(champ.placement).toBe('campeao');
     expect(champ.awards).toContain('campeao');

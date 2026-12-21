@@ -401,6 +401,8 @@ Caminho de mão única: **Regional → Blue Lock → (Wild Card) → Liga Neo �
 - Vencer 1 regional na semana = vaga no Blue Lock do fim de semana.
 
 ### 10.2 Blue Lock (sex, sáb, dom — prédios de 25 vagas, bots completam)
+> Plano novo, de uma semana, em [`blue-lock.md`](blue-lock.md). Ele substitui esta seção e a 10.3.
+
 - **Sexta — Teste de Entrada ("Alvo")**: 10 chutes contra goleiro bot, escolhendo zona (canto vale mais e é mais difícil). Goleiro endurece a cada chute. 20% piores eliminados. Ranking forma os times V (melhores) a Z.
 - **Sábado — Campeonato de Equipes**: todos contra todos no prédio (4 jogos por time, 2 por rodada, 1 de folga). Vitória 3, empate 1; desempate: saldo, gols, valor individual. 2 primeiros passam.
 - **Domingo — Batalha de Rivais**: 12 jogadores (10 classificados + 2 melhores individuais dos eliminados) em 4 trios equilibrados por valor. Vencedor rouba 1 jogador do perdedor (voto do time; empate decide o maior valor). Rodada 1: 3v3 A×B, C×D. Rodada 2: 4v4 entre vencedores (vencedor chega a 5 = classificado) e 2v2 entre perdedores (perdedor fica com 1 = eliminado). Rodada 3: os times de 3 até completar 6 eliminados. Passam o time de 5 + MVP dos restantes. Partidas: primeiro gol ou 12 turnos.

@@ -2,7 +2,7 @@
 // atributos, árvore, montagem, linhagens e mochila. A página fica em client/site/ (servida pelo Vite).
 
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot, type PaymentMethod } from "@ego/content";
+import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot, type MaterialId, type PaymentMethod } from "@ego/content";
 import { capsOf, lineageSlotsAt, nextReset, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
 import { createCheckout, handleWebhook, mpReady, publicBase, PROVIDER } from "./payments";
 
@@ -81,6 +81,8 @@ function state(repo: Repo, uid: string) {
     treeResetCost: treeResetCost(c.level),
     slots: { lineages: lineageSlotsAt(c.level), actives: activeSlotsAt(c.level), awakening: c.level >= AWAKENING_LEVEL },
     items: repo.items(uid),
+    // equipamento + talentos somados, como entram em campo
+    fx: (({ folegoRegen, sprintCusto }) => ({ folegoRegen, sprintCusto }))(repo.rosterOf(uid)!.gearFx),
     matches: repo.matchesOf(uid, 12),
     shards: repo.shards(uid),
     // loja de Ego Shards: saldo, histórico, coleção e equipados, fontes, pacotes, pedidos
@@ -124,7 +126,11 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
     case "unequip":
       return repo.unequip(uid, s(a.slot) as GearSlot);
     case "upgrade":
-      return repo.upgrade(uid, s(a.item));
+      return repo.upgrade(uid, s(a.item), undefined, a.crystal === true);
+    case "polish":
+      return repo.polish(uid, s(a.item), a.mythic === true);
+    case "fuse":
+      return repo.fuseEssence(uid, s(a.from) as MaterialId);
     case "reforge":
       return repo.reforge(uid, s(a.item), Number(a.index));
     case "trainingFocus":

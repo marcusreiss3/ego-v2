@@ -7,7 +7,6 @@
 //   são simplesmente "+ número", têm condições mais difíceis ou efeitos diferentes.
 // - Flows do passe de batalha (`source: 'passe'`) são exclusivos e nunca saem no giro.
 
-import { ATTR_TAGS } from './traits';
 import type { AttrKey, Rarity } from './types';
 
 export const FLOW_UNLOCK_LEVEL = 15;
@@ -145,5 +144,3 @@ export function flowBuffText(f: FlowDef, attrLabel: string): string {
   const uses = f.attr === 'velocidade' ? '' : ` · ${f.buff.uses} rolagem${f.buff.uses > 1 ? 's' : ''}`;
   return `${parts.join(' · ')} por ${f.buff.turns} turno${f.buff.turns > 1 ? 's' : ''}${uses}`;
 }
-
-export const flowTags = (f: FlowDef) => ATTR_TAGS[f.attr];
