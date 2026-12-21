@@ -19,6 +19,7 @@ import * as LP from "../src/premium";
 import { passScreen, premiumConfirm } from "../src/passe";
 import { PASS_LEVELS, type PassReward } from "@ego/content";
 import { fichaPinMessage, welcomeDm } from "../src/welcome";
+import { staffDm } from "../src/staff-boas-vindas";
 import { TUTORIAL_STEPS } from "@ego/content";
 import * as CE from "../src/cenas";
 import * as EC from "../src/event-cenas";
@@ -259,6 +260,8 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   screens["lp:fontes"] = LP.sources(repo, uid);
   containers["boas-vindas:dm"] = (await welcomeDm(repo)).components[0];
   containers["boas-vindas:fixa"] = (await fichaPinMessage(repo)).components[0];
+  containers["staff:ajudante"] = (await staffDm("ajudante", "Ajudante", "1")).components[0];
+  containers["staff:divulgador"] = (await staffDm("divulgador", "Divulgador", "1")).components[0];
 }
 
 const all: [string, { components: unknown[] }][] = [

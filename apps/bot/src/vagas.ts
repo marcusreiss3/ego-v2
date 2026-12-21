@@ -1,7 +1,7 @@
 // Vagas da staff: o anúncio no canal de avisos tem o botão "Candidatar-se" (vaga|abrir), que abre um formulário com o
 // cargo de interesse e as informações do candidato. A candidatura vai para a DM de quem cuida do cargo (Divulgador →
 // hiroki, Ajudante → abe). Se a DM falhar, cai no chat dos administradores. Uma candidatura por pessoa a cada 12 h.
-// Na candidatura, "Aceitar" (vaga|ok|<cargo>|<id>) entrega os cargos Staff e o da vaga e avisa o candidato na DM;
+// Na candidatura, "Aceitar" (vaga|ok|<cargo>|<id>) entrega os cargos Staff e o da vaga e manda na DM o tutorial da staff;
 // "Recusar" (vaga|nao|<cargo>|<id>) só avisa. Só quem cuida do cargo e os administradores decidem.
 
 import {
@@ -19,6 +19,7 @@ import {
 } from "discord.js";
 import { BAD, BRAND, OK, card, e, emo, notice, sep, text, view } from "./ui";
 import { STAFF_ROLE, isStaff } from "./staff";
+import { staffDm } from "./staff-boas-vindas";
 
 const GUILD = process.env.VAGA_GUILD ?? "1510360408484089987";
 
@@ -142,15 +143,15 @@ export function setupVagas(client: Client) {
     const avisada = pessoa
       ? await pessoa
           .send(
-            view(
-              card(aceita ? OK : BAD, [
-                text(
-                  aceita
-                    ? `## ${e("concluido")} Você entrou na Staff!\nSua candidatura para **${v.nome}** foi aceita. Você já recebeu os cargos e os canais da staff.\n-# Leia o canal de recompensas da staff e se apresente no chat da staff.`
-                    : `## ${e("recusado")} Candidatura não aceita\nSua candidatura para **${v.nome}** não foi aceita desta vez. Obrigado pelo interesse!\n-# Você pode tentar de novo nas próximas vagas.`,
-                ),
-              ]),
-            ) as never,
+            (aceita
+              ? await staffDm(vaga, v.nome, GUILD)
+              : view(
+                  card(BAD, [
+                    text(
+                      `## ${e("recusado")} Candidatura não aceita\nSua candidatura para **${v.nome}** não foi aceita desta vez. Obrigado pelo interesse!\n-# Você pode tentar de novo nas próximas vagas.`,
+                    ),
+                  ]),
+                )) as never,
           )
           .then(() => true)
           .catch(() => false)
