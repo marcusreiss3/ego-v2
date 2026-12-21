@@ -33,6 +33,11 @@ export async function loadEmojis(client: Client<true>) {
   return ids.size;
 }
 
+/** Para scripts que falam com a API REST sem gateway: registra os emojis do app já listados. */
+export function setEmojis(list: { id: string; name: string | null }[]) {
+  for (const x of list) if (x.name) ids.set(x.name, x.id);
+}
+
 /** Só para scripts de teste: finge que os emojis existem (ids de 19 dígitos), para medir o texto real das telas. */
 export function fakeEmojis(names: string[]) {
   for (const n of names) ids.set(n.replace(/-/g, "_"), "1234567890123456789");

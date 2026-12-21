@@ -33,8 +33,12 @@ Visual dos containers: skill `container-discord`; cores: `.claude/tema-visual.md
    e o texto final. Não precisa de token.
 5. **Poste**: `node --env-file-if-exists=../../.env --import tsx scripts/patch-note.ts`. Guarde os ids das mensagens:
    corrigir é `MSG_IDS=<id1>,<id2> ...` (edita no lugar e não chama o cargo de novo). Repostar sem notificar:
-   `SEM_PING=1`. Este container (nuvem) normalmente não tem o `.env`: se não tiver, entregue o script pronto e o comando
-   para o usuário rodar.
+   `SEM_PING=1`.
+   **Na nuvem (sem `.env`)**: o ambiente já libera `discord.com` e o proxy injeta o token do bot. Poste pela REST, sem gateway:
+   `NODE_USE_ENV_PROXY=1 REST=1 DISCORD_TOKEN=proxy-injected PATCH_CHANNEL=<canal> node --import tsx scripts/patch-note.ts`
+   (o `DISCORD_TOKEN` é só um marcador: o proxy troca pelo real). O modo REST não manda vídeo.
+   Sem `PATCH_ROLE` a nota sai sem chamar cargo: é assim que se faz o teste para a staff (`#chat-adm`, 1513669757365260500).
+6. **Anote** os ids das mensagens postadas no comentário `POSTADO` do script, para editar depois com `MSG_IDS`.
 
 ## Forma
 

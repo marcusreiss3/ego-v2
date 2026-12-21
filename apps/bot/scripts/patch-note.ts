@@ -19,7 +19,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { AttachmentBuilder, Client, GatewayIntentBits, MessageFlags } from "discord.js";
-import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, text, type Part } from "../src/ui";
+import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, type Part } from "../src/ui";
 
 // ---------- o que muda a cada nota ----------
 
@@ -27,6 +27,7 @@ const VERSAO = "Patch Note 1.0";
 const SUBTITULO = "Acréscimos e Batido na partida, Regionais todo dia, RP que paga XP e o metrô entre Tokyo e Kyoto.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "5fac8c0";
+// POSTADO (teste da staff, #chat-adm 1513669757365260500, 21/12/2026): MSG_IDS=1584598267742781602,1584598274113798247
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
@@ -201,6 +202,37 @@ if (DRY) {
   const partes = montar();
   medir(partes);
   if (DRY === "2") partes.forEach((p) => console.log(`\n===== PARTE ${p.indice + 1} =====\n${p.blocos.join("\n---\n")}`));
+  process.exit(0);
+}
+
+// REST=1: posta só pela API REST, sem gateway (sem vídeo). Serve para ambientes em que o token não está no processo e
+// um proxy o coloca no cabeçalho Authorization (o valor de DISCORD_TOKEN pode ser qualquer coisa).
+if (process.env.REST) {
+  if (comVideo) throw new Error("REST=1 não envia vídeo: poste pelo modo normal.");
+  const API = "https://discord.com/api/v10";
+  const H = { Authorization: `Bot ${process.env.DISCORD_TOKEN || "via-proxy"}`, "Content-Type": "application/json" };
+  const pedir = async <T>(metodo: string, rota: string, corpo?: unknown): Promise<T> => {
+    const r = await fetch(API + rota, { method: metodo, headers: H, body: corpo ? JSON.stringify(corpo) : undefined });
+    if (!r.ok) throw new Error(`${metodo} ${rota}: ${r.status} ${await r.text()}`);
+    return (await r.json()) as T;
+  };
+  const app = await pedir<{ id: string }>("GET", "/applications/@me");
+  setEmojis((await pedir<{ items: { id: string; name: string }[] }>("GET", `/applications/${app.id}/emojis`)).items);
+  const partes = montar();
+  medir(partes);
+  const alvos = (process.env.MSG_IDS ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  for (const p of partes) {
+    const corpo = {
+      components: [card(BRAND, p.parts).toJSON()],
+      flags: MessageFlags.IsComponentsV2,
+      allowed_mentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING && CARGO ? { roles: [CARGO] } : { parse: [] },
+    };
+    const alvo = alvos[p.indice];
+    const m = alvo
+      ? await pedir<{ id: string; guild_id?: string }>("PATCH", `/channels/${CANAL}/messages/${alvo}`, corpo)
+      : await pedir<{ id: string; guild_id?: string }>("POST", `/channels/${CANAL}/messages`, corpo);
+    console.log(`parte ${p.indice + 1} ${alvo ? "editada" : "postada"}: id ${m.id}`);
+  }
   process.exit(0);
 }
 
