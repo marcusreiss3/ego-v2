@@ -16,7 +16,7 @@
 //
 // Mensagem V2 tem teto de 4000 caracteres de TEXTO somado: nota grande sai em várias mensagens, empacotada por LINHA
 // (seção cortada continua na seguinte com "(continuação)"), e o cargo é chamado UMA vez, no rodapé da última.
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AttachmentBuilder, Client, GatewayIntentBits, MessageFlags } from "discord.js";
 import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, type Part } from "../src/ui";
@@ -31,6 +31,8 @@ const DESDE = "5fac8c0";
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
+/** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
+const CAPA = "";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
 const AVISO = "";
 
@@ -132,6 +134,8 @@ for (const s of SECOES) if (!ICONES.has(s.icone)) throw new Error(`Ícone inexis
 
 const comVideo = Boolean(VIDEO) && existsSync(VIDEO);
 if (VIDEO && !comVideo) throw new Error(`Vídeo não encontrado: ${VIDEO}`);
+const comCapa = Boolean(CAPA) && existsSync(CAPA);
+if (CAPA && !comCapa) throw new Error(`Capa não encontrada: ${CAPA}`);
 
 interface Parte { blocos: string[]; chars: number }
 
@@ -175,6 +179,7 @@ function montar() {
     if (i === 0) {
       parts.push(text(titulo));
       chars += titulo.length;
+      if (comCapa) parts.push(gallery(`attachment://${path.basename(CAPA)}`));
       if (comVideo) parts.push(gallery(`attachment://${path.basename(VIDEO)}`));
     } else {
       const c = `### ${icoTitulo()} ${VERSAO} — parte ${i + 1} de ${cru.length}`;
@@ -229,9 +234,20 @@ if (process.env.REST) {
       allowed_mentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING && CARGO ? { roles: [CARGO] } : { parse: [] },
     };
     const alvo = alvos[p.indice];
-    const m = alvo
-      ? await pedir<{ id: string; guild_id?: string }>("PATCH", `/channels/${CANAL}/messages/${alvo}`, corpo)
-      : await pedir<{ id: string; guild_id?: string }>("POST", `/channels/${CANAL}/messages`, corpo);
+    let m: { id: string; guild_id?: string };
+    if (!alvo && p.indice === 0 && comCapa) {
+      // capa: multipart com o arquivo; editar mantém o anexo que já está lá
+      const nome = path.basename(CAPA);
+      const form = new FormData();
+      form.append("payload_json", JSON.stringify({ ...corpo, attachments: [{ id: 0, filename: nome }] }));
+      form.append("files[0]", new Blob([readFileSync(CAPA)]), nome);
+      const r = await fetch(`${API}/channels/${CANAL}/messages`, { method: "POST", headers: { Authorization: H.Authorization }, body: form });
+      if (!r.ok) throw new Error(`POST capa: ${r.status} ${await r.text()}`);
+      m = (await r.json()) as typeof m;
+    } else
+      m = alvo
+        ? await pedir<{ id: string; guild_id?: string }>("PATCH", `/channels/${CANAL}/messages/${alvo}`, corpo)
+        : await pedir<{ id: string; guild_id?: string }>("POST", `/channels/${CANAL}/messages`, corpo);
     console.log(`parte ${p.indice + 1} ${alvo ? "editada" : "postada"}: id ${m.id}`);
   }
   process.exit(0);
@@ -257,7 +273,8 @@ client.once("clientReady", async (c) => {
         allowedMentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING && CARGO ? { roles: [CARGO] } : { parse: [] as never[] },
       };
       // Vídeo só na primeira e só ao postar: editar mantém o anexo que já está lá.
-      if (p.indice === 0 && comVideo && !alvos.length) Object.assign(payload, { files: [new AttachmentBuilder(VIDEO, { name: path.basename(VIDEO) })] });
+      if (p.indice === 0 && (comVideo || comCapa) && !alvos.length)
+        Object.assign(payload, { files: [...(comCapa ? [new AttachmentBuilder(CAPA, { name: path.basename(CAPA) })] : []), ...(comVideo ? [new AttachmentBuilder(VIDEO, { name: path.basename(VIDEO) })] : [])] });
       const alvo = alvos[p.indice];
       if (alvo) console.log(`parte ${p.indice + 1} editada:`, (await (await canal.messages.fetch(alvo)).edit(payload)).url);
       else console.log(`parte ${p.indice + 1} postada:`, (await canal.send(payload)).url);

@@ -245,9 +245,9 @@ export const GUIDES: Guide[] = [
         [ATTR_LABEL.passe, 'Passes e cruzamentos.'],
         [ATTR_LABEL.drible, 'Dribles (e contra desarmes).'],
         [ATTR_LABEL.velocidade, 'Casas de movimento por turno.'],
-        [ATTR_LABEL.defesa, 'Desarmes, interceptações e bloqueios.'],
+        [ATTR_LABEL.defesa, 'Desarmes, interceptações, bloqueios e segurar dribles (vale também para o goleiro).'],
         [ATTR_LABEL.fisico, 'Disputas de corpo, proteção, fôlego máximo e recuperação.'],
-        [ATTR_LABEL.reflexo, 'Defesas do goleiro.'],
+        [ATTR_LABEL.reflexo, 'Defesas do goleiro contra chutes e cabeçadas. Contra drible, ele usa Defesa.'],
       ] },
       { t: 'h', text: 'Pontos e tetos' },
       { t: 'list', items: [
@@ -647,12 +647,13 @@ export const GUIDES: Guide[] = [
     status: 'ativo',
     where: 'Activity · ficha de goleiro (escolhida no giro da criação)',
     reqs: ['Linhagem principal de goleiro.'],
-    tags: ['goleiro', 'reflexo', 'luvas', 'repor', 'comandar', 'ler'],
+    tags: ['goleiro', 'reflexo', 'defesa', 'drible', 'luvas', 'repor', 'comandar', 'ler'],
     body: [
       { t: 'list', items: [
         'O goleiro só anda dentro da própria área (exceto com passivas ou técnicas que aumentam a saída).',
         '**Ler**: marca a zona do chute que você espera. Acertou a zona: +4 na defesa; zona oposta: −4. Sem ler, a leitura é automática.',
         '**Repor**: passe com +1. **Comandar**: move um defensor 1 casa ou dá +1 na próxima reação dele.',
+        '**Contra drible, o goleiro usa Defesa, não Reflexo.** Se for driblado em distância de chute, o atacante já finaliza para o gol vazio com +5 e o goleiro não reage; só quem estiver na linha pode bloquear. O giro de proteção não passa pelo goleiro.',
         'Na linha do gol, o goleiro tem +2 de base. Ganhou por pouco? Espalma em vez de segurar.',
         'Goleiro humano entra no rodízio de turnos; goleiro bot só age com a bola nas mãos (e nas reações).',
         'Só goleiro usa **luvas**. Nos eventos, goleiro só pode ser escalado no gol.',

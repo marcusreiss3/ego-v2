@@ -57,6 +57,7 @@ Visual dos containers: skill `container-discord`; cores: `.claude/tema-visual.md
 - **Rodapé** (o script monta): `<proxima> Acompanhe as próximas atualizações em <@&PATCH_ROLE>.` com
   `allowedMentions: { roles: [PATCH_ROLE] }` só na última parte. **Sem link de canal**: a nota já está nele.
 - **Vídeo** (`VIDEO`): trailer `.mp4` na galeria da primeira mensagem, só ao postar.
+- **Capa** (`CAPA`): imagem (banner 4:1) logo abaixo do título da primeira mensagem, só ao postar. Funciona também no modo `REST=1`. As capas ficam em `apps/bot/assets/art/anuncio-*.webp`.
 
 ## Emojis
 
