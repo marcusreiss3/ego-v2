@@ -259,6 +259,23 @@ describe('missões', () => {
     }
   });
 
+  it('a mesma missão no mesmo período paga cada jogador, não só o primeiro que concluir', () => {
+    const { db } = clockDb();
+    withChars(db, 'a', 'b');
+    for (const id of ['a', 'b']) {
+      const before = db.getCharacter(id)!;
+      db.progress.missions.applyEvent(id, `partida:1:${id}`, 'partida', { competitive: 1 });
+      const after = db.getCharacter(id)!;
+      expect(after.xpTotal - before.xpTotal).toBe(500);
+      expect(after.coins - before.coins).toBe(400);
+      expect((after.materials.essencia_rara ?? 0) - (before.materials.essencia_rara ?? 0)).toBe(1);
+      // zerar e concluir de novo não paga outra vez
+      db.progress.missions.reset(id, 'w_competitiva');
+      db.progress.missions.applyEvent(id, `partida:2:${id}`, 'partida', { competitive: 1 });
+      expect(db.getCharacter(id)!.xpTotal).toBe(after.xpTotal);
+    }
+  });
+
   it('três diárias completas dão 500 XP no total com o bônus, uma vez só', () => {
     const { db } = clockDb();
     withChars(db, 'a');

@@ -65,7 +65,8 @@ export function createMissions(ctx: Ctx, xp: XpService) {
   /** Paga a missão (uma vez: rewarded_at + chave no xp_ledger). */
   function pay(discordId: string, row: MissionRow): boolean {
     if (row.rewardedAt) return false;
-    const ref = `missao:${row.periodKey}:${row.missionId}`;
+    // a chave do xp_ledger vale para todos os jogadores: sem o id, só o primeiro a concluir no período receberia
+    const ref = `missao:${row.periodKey}:${row.missionId}:${discordId}`;
     const r = xp.award(discordId, row.xp, 'missao', ref, `missão ${row.def.name} (${row.missionId})`, { period: row.periodKey });
     if (r.applied && (row.coins || Object.keys(row.materials).length)) ctx.grantGoods(discordId, { coins: row.coins, materials: row.materials }, `missão ${row.missionId}`);
     setRewarded.run(ctx.now(), discordId, row.periodKey, row.missionId);
