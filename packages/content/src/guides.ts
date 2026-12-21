@@ -12,7 +12,7 @@ import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_SLOT_COSTS } from '
 import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
 import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
 import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
-import { MATERIAL_LABEL, MAX_PLUS, upgradeChance } from './items';
+import { FOLEGO_MILESTONES, MATERIAL_LABEL, MAX_PLUS, RARITY_COST, SLOTS, UPGRADE_PITY, UPGRADE_SCALE, upgradeChance, upgradeCost, type GearSlot } from './items';
 import { techPointsAt } from './tree';
 import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
 import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
@@ -119,6 +119,16 @@ function n(x: number): string {
 const pct = (x: number) => `${n(Math.round(x * 1000) / 10)}%`;
 const RAR: Record<Rarity, string> = { comum: 'Comum', rara: 'Rara', epica: 'Épica', lendaria: 'Lendária', mitica: 'Mítica' };
 const RARITIES: Rarity[] = ['comum', 'rara', 'epica', 'lendaria', 'mitica'];
+/** "chuteira → travas; caneleira e luvas → couro; …" a partir dos espaços. */
+function materialPorEspaco(): string {
+  const by = new Map<string, string[]>();
+  for (const [slot, def] of Object.entries(SLOTS) as [GearSlot, (typeof SLOTS)[GearSlot]][]) {
+    const m = MATERIAL_LABEL[def.material].toLowerCase();
+    by.set(m, [...(by.get(m) ?? []), def.name.toLowerCase()]);
+  }
+  const join = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} e ${xs.at(-1)}` : xs[0]);
+  return [...by].map(([m, slots]) => `${join(slots)} → ${m}`).join('; ');
+}
 const weights = (w: Record<Rarity, number>) => {
   const total = RARITIES.reduce((a, r) => a + w[r], 0);
   return RARITIES.map((r) => `${RAR[r]} ${pct(w[r] / total)}`).join(' · ');
@@ -865,10 +875,28 @@ export const GUIDES: Guide[] = [
       { t: 'p', text: 'Espaços: **chuteira, caneleira, meião, munhequeira, faixa** e **luvas** (só goleiro). Itens saem nos drops das partidas contra bots e nas cartas do fim de partida.' },
       { t: 'list', items: [
         'Bônus de equipamento na rolagem têm teto de +2. Meião e faixa dão fôlego por turno e Fluxo extra.',
-        `**Aprimorar** até +${MAX_PLUS}: +1 a +5 é seguro; depois a chance cai (${[5, 6, 7, 8, 9].map((p) => pct(upgradeChance({ plus: p, fails: 0 }))).join(' → ')}) e sobe 15% a cada falha. A falha gasta só o material.`,
         '**Reforjar** sorteia de novo um efeito secundário. **Desmontar** devolve material, fragmentos e essência.',
         'Item lendário pode ter um efeito único (ex.: primeiro chute da partida com vantagem).',
       ] },
+      { t: 'h', text: 'Aprimorar' },
+      { t: 'p', text: `Cada aprimoramento sobe a peça um nível, até **+${MAX_PLUS}**. A peça nunca perde nível. Até o +5 é garantido; depois a chance cai.` },
+      { t: 'table', head: ['Para', 'Chance', 'Moedas', 'Material'], rows: Array.from({ length: MAX_PLUS }, (_, p) => {
+        const c = upgradeCost({ plus: p, rarity: 'comum', slot: 'chuteira' });
+        return [`+${p + 1}`, pct(upgradeChance({ plus: p, fails: 0 })), n(c.coins), n(c.qty)];
+      }) },
+      { t: 'p', text: `Os custos da tabela são de peça **comum**. A raridade multiplica: ${(['rara', 'epica', 'lendaria'] as const).map((r) => `${RAR[r].toLowerCase()} ×${n(RARITY_COST[r])}`).join(', ')} (o material arredonda para cima). O material depende do espaço: ${materialPorEspaco()}.` },
+      { t: 'list', items: [
+        '**Falhou?** Você perde só o material. As moedas só são cobradas quando dá certo.',
+        `**Garantia:** cada falha seguida soma **+${pct(UPGRADE_PITY)}** na próxima tentativa, e o contador zera quando acerta.`,
+      ] },
+      { t: 'h', text: 'O que o aprimoramento dá' },
+      { t: 'list', items: [
+        `**+1 de fôlego por turno** ${FOLEGO_MILESTONES.map((p) => `no +${p}`).join(' e ')} (somando +${FOLEGO_MILESTONES.length} na peça).`,
+        `**+${pct(UPGRADE_SCALE)} por nível** nos secundários de fôlego, Fluxo e custo da corrida (+${pct(UPGRADE_SCALE * MAX_PLUS)} no +${MAX_PLUS}), somado ao bônus da qualidade. Os valores são pequenos e arredondados, então nem todo nível muda o número: Fluxo +5% numa peça de qualidade 0 chega a +${Math.round(5 * (1 + UPGRADE_SCALE * MAX_PLUS))}% no +${MAX_PLUS}.`,
+        '**Não muda:** o efeito principal e os secundários de atributo (sempre +1). O teto de +2 por atributo continua.',
+        '**Desmontar** devolve +1 do material do espaço por nível da peça.',
+      ] },
+      { t: 'tip', text: 'Até o +5 é barato, garantido e já dá o primeiro fôlego extra. Daí em diante, guarde material: a garantia faz toda tentativa falhada valer para a próxima.' },
     ],
     related: ['moedas', 'treino'],
   },

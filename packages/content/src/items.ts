@@ -157,14 +157,21 @@ export function rollItem(rng: () => number, slot: GearSlot, rarity: ItemRarity, 
 // ---------- aprimorar, reforjar, desmontar ----------
 
 export const MAX_PLUS = 10;
+/** Níveis de aprimoramento que dão +1 de fôlego por turno. */
+export const FOLEGO_MILESTONES = [5, MAX_PLUS];
+/** Falha seguida soma esta chance na próxima tentativa. */
+export const UPGRADE_PITY = 0.15;
+/** Cada nível de aprimoramento aumenta os secundários nesta fração. */
+export const UPGRADE_SCALE = 0.05;
 
 /** Chance de sucesso do próximo aprimoramento (+1 a +5 seguro). A garantia soma 15% por falha. */
 export function upgradeChance(item: Pick<Item, 'plus' | 'fails'>): number {
   const base = [1, 1, 1, 1, 1, 0.8, 0.65, 0.5, 0.4, 0.3][item.plus] ?? 0;
-  return Math.min(1, base + item.fails * 0.15);
+  return Math.min(1, base + item.fails * UPGRADE_PITY);
 }
 
-const RARITY_COST: Record<ItemRarity, number> = { comum: 1, rara: 1.5, epica: 2.2, lendaria: 3 };
+/** Multiplicador de custo (aprimorar, reforjar) e de rendimento (desmontar) por raridade. */
+export const RARITY_COST: Record<ItemRarity, number> = { comum: 1, rara: 1.5, epica: 2.2, lendaria: 3 };
 
 export function upgradeCost(item: Pick<Item, 'plus' | 'rarity' | 'slot'>): { coins: number; material: MaterialId; qty: number } {
   const m = RARITY_COST[item.rarity];
@@ -205,7 +212,7 @@ export function reforge(item: Item, index: number, rng: () => number): Item {
 
 /** Multiplicador dos secundários: qualidade dá até +50% e cada aprimoramento +5%. */
 export function itemScale(item: Pick<Item, 'quality' | 'plus'>): number {
-  return 1 + (item.quality / 100) * 0.5 + item.plus * 0.05;
+  return 1 + (item.quality / 100) * 0.5 + item.plus * UPGRADE_SCALE;
 }
 
 /** Valores finais do item (arredondados como o motor usa). */
@@ -216,7 +223,7 @@ export function itemStats(item: Item): ItemStat[] {
     if (s.k === 'fluxoGanho') return { k: s.k, v: Math.round(s.v * sc) };
     return { k: s.k, v: Math.sign(s.v) * Math.max(1, Math.round(Math.abs(s.v) * sc - 0.25)) };
   });
-  const milestones = (item.plus >= 5 ? 1 : 0) + (item.plus >= MAX_PLUS ? 1 : 0);
+  const milestones = FOLEGO_MILESTONES.filter((p) => item.plus >= p).length;
   const extra: ItemStat[] = milestones ? [{ k: 'folegoRegen', v: milestones }] : [];
   return [item.main, ...scaled, ...(item.penalty ? [item.penalty] : []), ...extra];
 }
