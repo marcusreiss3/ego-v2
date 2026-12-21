@@ -46,6 +46,19 @@ export const LANCAMENTOS: Lancamento[] = [
       return `${marcos} marco(s) de maestria pagos, ${areas} jogador(es) na área Blue Lock`;
     },
   },
+  {
+    // pedido da staff: a conta que impulsionou (2 boosts em 21/12/2026) passa o que recebeu para outra conta
+    id: 'boost-1558336268587372608-para-1520315448791662644',
+    aplicar(repo) {
+      // uma tentativa só: tentar de novo a cada início poderia cobrar a conta meses depois
+      try {
+        repo.boost.transfer('1558336268587372608', '1520315448791662644', { shards: 500, rolls: { linhagem: 2, traco: 1 } });
+      } catch (err) {
+        return `NÃO transferido, nada mudou (${(err as Error).message})`;
+      }
+      return '500 Ego Shards, 2 giros de linhagem e 1 de traço transferidos';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

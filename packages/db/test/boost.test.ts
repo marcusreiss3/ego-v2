@@ -1,6 +1,6 @@
 import { BOOST_RULES, conferirTotal } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { openDb } from '../src/index';
+import { aplicarLancamentos, openDb } from '../src/index';
 
 describe('Boost do servidor', () => {
   it('1º boost: 250 Shards; 2º: +250, 1 giro de traço e 2 de linhagem; 3º: +250', () => {
@@ -71,5 +71,41 @@ describe('Boost do servidor', () => {
     expect(db.shards('a').balance).toBe(750);
     db.boost.set('a', 0);
     expect(db.boost.active()).toEqual([]);
+  });
+
+  it('passa a recompensa para outra conta, com ou sem ficha, e é tudo ou nada', () => {
+    const reward = { shards: 500, rolls: { linhagem: 2, traco: 1 } };
+    for (const [fichaA, fichaB] of [[false, true], [true, false], [true, true], [false, false]]) {
+      const db = openDb(':memory:');
+      if (fichaA) db.createCharacter({ discordId: 'a', name: 'A', lineage: 'isagi' });
+      if (fichaB) db.createCharacter({ discordId: 'b', name: 'B', lineage: 'isagi' });
+      const giros = (id: string) => db.getCharacter(id)?.freeRolls ?? db.boost.view(id).pending;
+      db.boost.add('a', 2);
+      db.boost.transfer('a', 'b', reward);
+      expect([db.shards('a').balance, db.shards('b').balance]).toEqual([0, 500]);
+      expect([giros('a').linhagem ?? 0, giros('a').traco ?? 0]).toEqual([0, 0]);
+      expect(giros('b')).toMatchObject({ linhagem: 2, traco: 1 });
+      // o boost continua sendo de quem impulsiona
+      expect([db.boost.view('a').boosts, db.boost.view('b').boosts]).toEqual([2, 0]);
+      expect(() => db.boost.transfer('a', 'b', reward)).toThrow();
+    }
+    // Shards já gastos: nada sai do lugar
+    const db = openDb(':memory:');
+    db.boost.add('a', 2);
+    db.grantShards('a', -100, 'gasto');
+    expect(() => db.boost.transfer('a', 'b', reward)).toThrow();
+    expect([db.shards('a').balance, db.shards('b').balance]).toEqual([400, 0]);
+    expect(db.boost.view('a').pending).toEqual({ linhagem: 2, traco: 1 });
+  });
+
+  it('lançamento da transferência pedida: roda uma vez só', () => {
+    const [de, para] = ['1558336268587372608', '1520315448791662644'];
+    const db = openDb(':memory:');
+    db.boost.add(de, 2);
+    expect(aplicarLancamentos(db).join()).toContain('traço transferidos');
+    db.grantShards(de, 500, 'outra coisa');
+    aplicarLancamentos(db);
+    expect([db.shards(de).balance, db.shards(para).balance]).toEqual([500, 500]);
+    expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
   });
 });

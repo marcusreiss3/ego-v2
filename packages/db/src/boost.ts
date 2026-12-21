@@ -50,6 +50,8 @@ export interface BoostStore {
   payMonthly(): BoostPayment[];
   /** Entrega os giros guardados de quem já tem ficha. */
   flushPending(): string[];
+  /** Passa uma recompensa já paga para outra conta. Tudo ou nada: lança erro se a origem já gastou parte. */
+  transfer(from: string, to: string, reward: BoostReward): void;
 }
 
 interface Deps {
@@ -165,6 +167,29 @@ export function createBoostStore(d: Deps): BoostStore {
           done.push(id);
         }
         return done;
+      });
+    },
+    transfer(from, to, reward) {
+      d.tx(() => {
+        const r = row(from);
+        const c = d.getChar(from);
+        const p = JSON.parse(r.pending) as Partial<FreeRolls>;
+        for (const k of FREE_ROLL_KINDS) {
+          const n = reward.rolls[k] ?? 0;
+          // primeiro os que ainda esperam a ficha, depois os que já estão nela
+          const guardados = Math.min(n, p[k] ?? 0);
+          if (n - guardados > (c?.freeRolls[k] ?? 0)) throw new Error(`${from} não tem mais ${n} giro(s) de ${k}`);
+          if (guardados) p[k] = p[k]! - guardados;
+          if (!p[k]) delete p[k];
+          if (c) c.freeRolls[k] -= n - guardados;
+        }
+        if (reward.shards) d.payShards(from, -reward.shards, `recompensa de boost passada para ${to}`);
+        r.pending = JSON.stringify(p);
+        save(from, r);
+        if (c) d.saveChar(c);
+        const destino = row(to);
+        pay(to, destino, reward, `recompensa de boost recebida de ${from}`);
+        save(to, destino);
       });
     },
   };
