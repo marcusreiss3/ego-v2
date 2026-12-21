@@ -4,11 +4,25 @@ Depois de pronto, de apps/bot:
   DRY=1 node --import tsx scripts/academias.ts <pasta>        (salva as imagens finais para conferir)
   node --env-file-if-exists=../../.env --import tsx scripts/academias.ts   (atualiza os tópicos que já existem)
 O código procura bg-academia-<id>.webp (capa) e bg-cena-<id>.webp (cena no meio da história). Sem a capa usa bg-estadio;
-sem a cena, a ficha sai sem ela. Pode entregar aos poucos: cada imagem entra sozinha. Prioridade: as 8 capas. -->
+sem a cena, a ficha sai sem ela.
+Personagens: refs em docs/codex/refs-academias/, recortadas das artes da TV Japão no jornal (junho). Pela linha de comando, passe-as com -i.
+Quem não está ali aparece anônimo de propósito. Pode entregar aos poucos: cada imagem entra sozinha. Prioridade: as 8 capas. -->
 
 Generate 16 images with your built-in image generation tool, one at a time, and save them in the project folder `output/arte/academias/` (create it if needed) with the exact file names below. Do not modify any other file in the project. If you cannot produce real raster images, stop and tell me: never replace them with SVG or code-drawn shapes.
 
 First open and look at the style references `apps/bot/assets/art/banner-final.webp`, `apps/bot/assets/art/bg-vestiario.webp` and `apps/bot/assets/art/bg-estadio.webp`. For each school also open its crest, `assets/icons/escola-<id>.png`, ONLY to understand its colors and theme: never draw the crest itself in the image.
+
+Five characters have their own reference in `docs/codex/refs-academias/`. Open all five before starting part 2:
+
+| file | character | school | keep |
+|---|---|---|---|
+| `shoei-sion.png` | Shoei Sion, striker | Akudo | tall and muscular, black hair in tall sharp spikes swept up, narrow cold eyes, small X-shaped scar on the forehead |
+| `okita.png` | Okita, playmaker | Akudo | slim, chin-length straight pale blond hair with bangs, large dark eyes, calm serious face |
+| `matheus-messi.png` | Matheus Messi, forward | Matsukaze | purple hair tied in a small high ponytail, long loose strands framing the face, violet eyes |
+| `akai.png` | Akai | Aomori | long straight crimson hair falling over the eyes and past the shoulders, sharp stare |
+| `tatsuki.png` | Tatsuki | Daruma | messy medium-length black hair covering the brow, pale skin, green eyes |
+
+The references define hair, face and build. Do not copy their crests, writing, numbers or backgrounds.
 
 **Style for all 16:** 2D modern high-intensity football anime, bold controlled ink lines, hard-edged cel shadows, very high contrast, dramatic light, deep navy shadows (#070B1A, #0F1A3D). Each school has its own dominant light color. Japanese high school football, present day. All 16 must look like one collection.
 
@@ -29,19 +43,19 @@ Each cover is the background of a wide banner. Only the central horizontal strip
 
 ## Part 2: story scenes (8 images)
 
-Each scene illustrates one moment and has no text over it, so the whole frame can be detailed. The top and bottom 12% will be cropped. Players are original and anonymous: seen from behind, in silhouette, or with the face hidden by shadow or framing. Plain kits in the school colors, with no numbers, crests or sponsors.
+Each scene illustrates one moment and has no text over it, so the whole frame can be detailed. The top and bottom 12% will be cropped. The named characters must match their reference file and be recognizable at a glance, with the face visible. Everyone else is original and anonymous: seen from behind, in silhouette, or with the face hidden by shadow or framing. Plain kits in the school colors, with no numbers, crests or sponsors.
 
-1. `bg-cena-akudo.png`. The winning goal of the final: a striker in black and red, back to goal, shields the ball between TWO defenders in green and white, already turning to shoot. Red light, roaring stadium.
-2. `bg-cena-aomori.png`. The penalty shootout: a lone player in blue and white walks from the halfway line to the penalty spot, seen from behind, breath visible in the cold air, teammates arm in arm in the distance.
-3. `bg-cena-daruma.png`. The ritual before the match: a line of players in red and white passing the red daruma doll in the school entrance, the nearest hand touching it. Viewer-left eye painted black, viewer-right eye blank white.
+1. `bg-cena-akudo.png`. The winning goal of the final. **Shoei Sion** (`shoei-sion.png`), in a black kit with red and gold details, shields the ball between TWO anonymous defenders in dark green and white and is already turning to shoot, eyes locked on the goal. Farther back, smaller but clear, **Okita** (`okita.png`) in the same black kit watches the play, sure of the result. Red light, roaring stadium.
+2. `bg-cena-aomori.png`. The penalty shootout. **Akai** (`akai.png`), in a blue and white kit, walks alone from the halfway line toward the penalty spot, three-quarter front view, crimson hair moving in the wind, breath visible in the cold air. Anonymous teammates stand arm in arm in the distance.
+3. `bg-cena-daruma.png`. The ritual before the match. **Tatsuki** (`tatsuki.png`), in a red and white kit, lays one hand on the red daruma doll in the school entrance, face in profile, focused. A line of anonymous teammates waits behind. The doll has its viewer-left eye painted black and its viewer-right eye blank white.
 4. `bg-cena-hakuho.png`. The same shot a thousand times: a solitary player in white and navy striking a ball at night on an empty pitch, dozens of balls already in the net, perfect form, moonlight.
 5. `bg-cena-ichigan.png`. Seen from high above: a team in beige and red moves as one compact shape, thin light lines joining the players and closing every space around a single opponent in black and red.
 6. `bg-cena-ikarigaoka.png`. An old locker room: one plain silver medal hanging at eye level from a nail, sharp and shining in the foreground, while players in green tie their boots behind it, out of focus.
 7. `bg-cena-kanau.png`. A midfielder in navy and gold, calm in the center circle with the ball under the sole of the boot, golden passing lanes opening in every direction while exhausted opponents chase in the background.
-8. `bg-cena-matsukaze.png`. A forward in green and white bursts from midfield, wind and pine needles trailing behind like a jet stream, leaving defenders in blue and white off balance.
+8. `bg-cena-matsukaze.png`. **Matheus Messi** (`matheus-messi.png`), in a black and green striped kit, bursts from midfield with the ball at his feet, purple ponytail whipping back, wind and pine needles trailing behind like a jet stream. Anonymous defenders in blue and white are left off balance.
 
-In all 16: no text, letters, numbers, logos, watermarks, UI frames, badges, school crests, real club crests or official anime logo. No recognizable character from any existing anime.
+In all 16: no text, letters, numbers, logos, watermarks, UI frames, badges, school crests, real club crests or official anime logo. Apart from the five referenced characters, no one may look like a character from an existing anime.
 
-**Check each one before finishing:** five fingers on each hand; round footballs; two arms and two legs per player; no fake writing on screens, cups, walls or shirts; the covers keep the left two thirds dark and calm; the daruma doll has exactly one painted eye, the same one in both images.
+**Check each one before finishing:** five fingers on each hand; round footballs; two arms and two legs per player; the five referenced characters match their file (hair color and shape first) and appear only in their own scene; no fake writing on screens, cups, walls or shirts; the covers keep the left two thirds dark and calm; the daruma doll has exactly one painted eye, the same one in both images.
 
 **MANDATORY: finish the whole list.** Do not stop or send a partial report until all 16 files exist in `output/arte/academias/`. At the end, list the 16 file names.
