@@ -46,11 +46,6 @@ export function nextHour(ms: number, hour: number, tz = TZ): number {
   return s + wait * 1000;
 }
 
-/** Diferença em dias entre duas chaves de dia. */
-export function daysBetween(a: string, b: string): number {
-  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
-}
-
 /** Quando a chave do período (dia ou semana) muda: próxima meia-noite ou próximo domingo 00:00 no fuso configurado. */
 export function nextReset(period: 'daily' | 'weekly', now = Date.now()): number {
   const key = period === 'daily' ? dayKey : weekKey;

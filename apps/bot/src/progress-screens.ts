@@ -256,7 +256,7 @@ export function notificationCard(kind: string, data: Record<string, any>): Part[
   if (kind === "maestria") {
     const l = getLineage(String(data.lineage));
     const rw = (data.rewards as string[] | undefined)?.map((r) => MASTERY_REWARDS.find((x) => x.id === r)?.name ?? r).join(", ");
-    return [section(`## ${l ? e(`raridade-${l.rarity}`) : ""} Maestria ${l?.name ?? data.lineage} ${data.level}\nSua linhagem subiu de maestria.${rw ? `\nMarco liberado: **${rw}**` : ""}`, l ? emojiUrl(`raridade-${l.rarity}`) : null)];
+    return [section(`## ${l ? e(`raridade-${l.rarity}`) : ""} Maestria ${l?.name ?? data.lineage} ${data.level}\nSua linhagem subiu de maestria.${rw ? `\nMarco liberado: **${rw}** (materiais na mochila)` : ""}`, l ? emojiUrl(`raridade-${l.rarity}`) : null)];
   }
   if (kind === "treino") return [section(`## ${e("treino")} Treinamento concluído\n+1 ponto treinado em **${ATTR_LABEL[data.attr as AttrKey]}** (agora +${data.trained}). Um novo ciclo começou com o mesmo foco.`, emojiUrl("treino"))];
   return null;

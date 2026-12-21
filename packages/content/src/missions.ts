@@ -80,13 +80,13 @@ export const WEEKLY_NARRATIVE = w({ id: 'w_narrativa', name: 'Narrativa', desc: 
 /** Desafios esportivos semanais (sorteados por semana, ou fixados pela staff). */
 export const FIELD_WEEKLY_POOL: MissionDef[] = [
   w({ id: 'w_vencer10', name: 'Campo', desc: 'Vença 10 partidas na Activity.', category: 'campo', stat: 'wins', goal: 10, xp: 500, coins: 400, materials: { fragmento: 6 }, unit: ['vitória', 'vitórias'], icon: 'trofeu-regional' }),
-  w({ id: 'w_treino3', name: 'Campo', desc: 'Complete 3 treinos focados de nível 2 ou superior na Activity.', category: 'campo', stat: 'trainingsL2', goal: 3, xp: 500, coins: 300, materials: { essencia_rara: 1 }, unit: ['treino', 'treinos'], icon: 'treino' }),
+  w({ id: 'w_treino3', name: 'Campo', desc: 'Complete 3 treinos focados de nível 2 ou 3 (na área Regional, o nível 1 vale).', category: 'campo', stat: 'trainingsL2', goal: 3, xp: 500, coins: 300, materials: { essencia_rara: 1 }, unit: ['treino', 'treinos'], icon: 'treino' }),
   w({ id: 'w_gol10', name: 'Campo', desc: 'Marque 10 gols em partidas na Activity.', category: 'campo', stat: 'goals', goal: 10, xp: 500, coins: 350, materials: { travas: 6 }, unit: ['gol', 'gols'], icon: 'bola', position: 'linha' }),
   w({ id: 'w_defesa15', name: 'Campo', desc: 'Faça 15 defesas em partidas na Activity.', category: 'campo', stat: 'saves', goal: 15, xp: 500, coins: 350, materials: { couro: 6 }, unit: ['defesa', 'defesas'], icon: 'luvas-goleiro', position: 'goleiro' }),
 ];
 
 /** Competitiva: evento oficial elegível OU vitória no Difícil/Infernal quando não houver evento. */
-export const WEEKLY_COMPETITIVE = w({ id: 'w_competitiva', name: 'Competitiva', desc: 'Participe de um evento oficial ou, sem evento, vença uma partida no Difícil (ou Infernal).', category: 'competitiva', stat: 'competitive', goal: 1, xp: 500, coins: 400, materials: { essencia_rara: 1 }, unit: ['desafio', 'desafios'], icon: 'trofeu-copa' });
+export const WEEKLY_COMPETITIVE = w({ id: 'w_competitiva', name: 'Competitiva', desc: 'Dispute um evento oficial ou vença bots no Difícil ou acima (na área Regional, o Normal vale).', category: 'competitiva', stat: 'competitive', goal: 1, xp: 500, coins: 400, materials: { essencia_rara: 1 }, unit: ['desafio', 'desafios'], icon: 'trofeu-copa' });
 
 export const WEEKLY_BONUS = w({ id: 'w_bonus', name: 'Bônus semanal', desc: 'Complete as três missões semanais.', category: 'bonus', stat: 'missions', goal: 3, xp: 700, coins: 600, materials: { essencia_epica: 1 }, unit: ['missão', 'missões'], icon: 'bau' });
 

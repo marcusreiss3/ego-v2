@@ -115,7 +115,7 @@ for (const eph of [true, false]) for (const [n, f] of Object.entries(paineis)) a
 // giro das linhagens com animação própria: a animação, o final do giro de 1 e o do giro de 10
 const animadas = allLineages().filter((l) => temGiroAnimado(l.id));
 if (!animadas.length) erro("nenhuma linhagem com animação de giro");
-const tirada = (l: (typeof animadas)[number], k: number) => ({ lineage: l, rarity: l.rarity, isNew: k === 0, copies: k + 1 });
+const tirada = (l: (typeof animadas)[number], k: number) => ({ lineage: l, rarity: l.rarity, isNew: k === 0, copies: k + 1, essence: k ? (`essencia_${l.rarity}` as const) : null });
 for (const l of animadas) {
   const um = [tirada(l, 0)], dez = Array.from({ length: 10 }, (_, k) => tirada(l, k));
   for (const f of [() => animacaoScene(l.id), () => CE.gachaResultScene(c, um, l.id), () => CE.gachaResultScene(c, dez, l.id)]) await clica(`giro ${l.id}`, (i) => mostrar(i, 1, f));

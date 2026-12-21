@@ -37,6 +37,15 @@ export const LANCAMENTOS: Lancamento[] = [
       return feito.length ? feito.join(', ') : 'já estava no ar';
     },
   },
+  {
+    // o que já estava ganho antes destas regras: materiais dos marcos de maestria e a área de quem disputou Regionais
+    id: 'materiais-e-areas',
+    aplicar(repo) {
+      const marcos = repo.progress.mastery.payOldRewards();
+      const areas = repo.events.participants().filter((id) => repo.reachArea(id, 'bluelock')).length;
+      return `${marcos} marco(s) de maestria pagos, ${areas} jogador(es) na área Blue Lock`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

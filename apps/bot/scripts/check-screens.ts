@@ -1,9 +1,9 @@
 // Monta todas as telas com uma ficha de teste (banco em memória) e confere os limites do Components V2.
 // Não fala com o Discord. Uso: node --import tsx scripts/check-screens.ts
-import { rollItem, SPIN10_COST } from "@ego/content";
+import { MATERIAL_LABEL, rollItem, SPIN10_COST, type MaterialId } from "@ego/content";
 import { openDb } from "@ego/db";
 import { estacaoCena } from "../src/metro";
-import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, profile, ranking, spinning } from "../src/screens";
+import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, materialsScreen, profile, ranking, spinning } from "../src/screens";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
 import { readdirSync } from "node:fs";
@@ -107,9 +107,10 @@ const screens: Record<string, Part[]> = {
   attributes: attributes(c, 5, "msg"),
   gacha: gacha(c),
   gachaResult: spin.ok ? gachaResult(spin.character, spin.results) : [],
-  lineages: lineages(c, Object.keys(c.owned)[1] ?? null, "msg"),
+  lineages: lineages(repo, c, Object.keys(c.owned)[1] ?? null, "msg"),
   backpack: backpack(repo, c, "msg"),
   itemDetail: itemDetail(repo, c, item, "msg", true),
+  materiais: materialsScreen({ ...c, materials: Object.fromEntries((Object.keys(MATERIAL_LABEL) as MaterialId[]).map((m) => [m, 9999])) }, "msg"),
   missions: missionsScreen(repo, c, "msg"),
   missionsWeekly: missionsScreen(repo, c, "msg", "semanal"),
   training: trainingScreen(repo, c, { msg: "msg" }),
@@ -131,8 +132,8 @@ await cena("perfil", profileScene(repo, { id: uid, name: "Teste", avatar: null }
 await cena("atributos", CE.attributesScene(c, 5, "msg"));
 await cena("giro", CE.gachaScene(c));
 if (spin.ok) { await cena("giro10", CE.gachaResultScene(spin.character, spin.results)); for (const r of spin.results) await cena(`giro1:${r.lineage.id}`, CE.gachaResultScene(spin.character, [r])); }
-await cena("linhagens", CE.lineagesScene(c, null));
-for (const l of Object.keys(c.owned)) await cena(`linhagem:${l}`, CE.lineagesScene(c, l, "msg"));
+await cena("linhagens", CE.lineagesScene(repo, c, null));
+for (const l of Object.keys(c.owned)) await cena(`linhagem:${l}`, CE.lineagesScene(repo, c, l, "msg"));
 await cena("mochila", CE.backpackScene(repo, c, "msg"));
 await cena("item", CE.itemScene(repo, c, item, "msg", true));
 await cena("missoes", CE.missionsScene(repo, c, "msg"));

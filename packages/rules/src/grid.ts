@@ -65,7 +65,6 @@ export function goalDistance(from: Cell, team: Team, m: ModeConfig): number {
 
 /** Coluna da zona do ponto de vista de quem chuta: 0 esquerda, 1 meio, 2 direita. */
 export const zoneCol = (z: Zone) => z % 3;
-export const zoneRow = (z: Zone) => Math.floor(z / 3);
 
 /** Linha do gol (y) que corresponde à coluna da zona, do ponto de vista de quem chuta. */
 export function zoneGoalRow(z: Zone, team: Team, m: ModeConfig): number {

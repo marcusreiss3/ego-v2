@@ -6,8 +6,21 @@ import {
   type AwardId,
   FOCUS_MATCHES_PER_DAY,
   GACHA_ODDS,
+  ESSENCES,
+  FUSE_COST,
+  MATERIAL_INFO,
   MATERIAL_LABEL,
   MAX_PLUS,
+  POLISH_STEP,
+  RESONANCE_MASTERY_STEP,
+  canPolish,
+  canUseCrystal,
+  fuseInto,
+  masteryFrame,
+  nextMasteryReward,
+  polishCost,
+  polishHint,
+  upgradeHint,
   MAX_RESONANCE,
   PITY,
   SLOTS,
@@ -106,6 +119,21 @@ export function spinningScene(label: string): Cena {
   const b = gif();
   if (!b) return { parts: spinning(label), files: [] };
   return { parts: [gallery(`attachment://${GIRO_GIF}`), text(`### ${e("giro")} ${label}…`)], files: [new AttachmentBuilder(b, { name: GIRO_GIF })] };
+}
+
+/** Maestria e Ressonância de uma linhagem da coleção, com o próximo marco. */
+export function masteryLine(repo: Repo, c: CharacterRow, lineageId: string): string {
+  const m = repo.progress.mastery.list(c.discordId, [lineageId]).find((x) => x.lineage === lineageId)!;
+  const px = nextMasteryReward(m.level);
+  const mold = masteryFrame(m.level);
+  const res = Math.min(MAX_RESONANCE, Math.max(0, (c.owned[lineageId] ?? 1) - 1));
+  return [
+    `**Maestria ${m.level}**${m.need ? ` · ${num(m.into)}/${num(m.need)} XP` : " (máx.)"}${mold ? ` · moldura de ${mold}` : ""}`,
+    px ? `-# Marco no ${px.level}: ${px.name} · ${mats(px.materials)}` : "",
+    res ? `-# Ressonância ${res}: +${Math.round(res * RESONANCE_MASTERY_STEP * 100)}% de XP de maestria` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function lineageBlock(lineageId: string): string {
@@ -224,7 +252,7 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
       return it ? `${e(slotIcon(sl))} ${itemName(it)}${it.unique ? ` ${e("despertar")}` : ""}` : `${e(slotIcon(sl))} -# vazio`;
     })
     .join("\n");
-  const st = staminaOf(c);
+  const st = staminaOf(c, repo.rosterOf(c.discordId)?.gearFx);
   const traitsTxt = c.traits.length ? c.traits.map((t) => traitBlock(t)).join("\n") : c.traitPending ? `${e("raridade-mitica")} **Traço Mítico** esperando a sua escolha` : "-# Sem traço ainda";
   const flowTxt = c.flows.equipped ? flowBlock(c.flows.equipped) : c.level >= FLOW_UNLOCK_LEVEL ? `${e("fluxo")} Flow liberado! Escolha o seu no **site** (/site).` : `-# ${e("area-trancada")} Flow libera no nível ${FLOW_UNLOCK_LEVEL} (faltam ${FLOW_UNLOCK_LEVEL - c.level})`;
   const staminaTxt = `${e("folego")} **${st.max}** de fôlego máximo · recupera **+${st.regen}**/turno (**+${st.rest}** parado) · corrida **${st.sprint}**\n-# Cansado abaixo de ${st.tired} (−2) · Exausto abaixo de ${st.exhausted} (−4, −1 casa, sem corrida) · Físico aumenta o máximo e a recuperação`;
@@ -309,15 +337,23 @@ export function gacha(c: CharacterRow, art?: Part): Part[] {
   ];
 }
 
+/** O que as repetidas do giro renderam (a imagem só mostra a Ressonância). */
+function ganhoRepetidas(results: SpinResult[]): string {
+  const ganho: Partial<Record<MaterialId, number>> = {};
+  for (const r of results) if (r.essence) ganho[r.essence] = (ganho[r.essence] ?? 0) + 1;
+  const tx = mats(ganho);
+  return tx ? `-# Repetidas renderam essência: ${tx}\n` : "";
+}
+
 export function gachaResult(c: CharacterRow, results: SpinResult[], art?: Part, mostrarNova = false): Part[] {
   const order = ["comum", "rara", "epica", "lendaria", "mitica"];
   const best = results.reduce((a, b) => (order.indexOf(b.rarity) > order.indexOf(a.rarity) ? b : a));
   const list = results
-    .map((r) => `${e(`raridade-${r.rarity}`)} **${r.lineage.name}** · ${RARITY_LABEL[r.rarity]}${r.isNew ? " · **NOVA!**" : ` · Ressonância ${Math.min(MAX_RESONANCE, r.copies - 1)}`}`)
+    .map((r) => `${e(`raridade-${r.rarity}`)} **${r.lineage.name}** · ${RARITY_LABEL[r.rarity]}${r.isNew ? " · **NOVA!**" : ` · Ressonância ${Math.min(MAX_RESONANCE, r.copies - 1)}${r.essence ? ` · ${e(MATERIAL_ICON[r.essence])} +1` : ""}`}`)
     .join("\n");
   return [
     ...(art ? [art, ...(mostrarNova ? [text(list)] : []), text(results.length === 1 ? lineageBlock(best.lineage.id) : `### ${e(`raridade-${best.rarity}`)} Melhor do giro: ${best.lineage.name}\n-# ${RARITY_LABEL[best.rarity]} · ${best.lineage.style} · toque em Linhagens para ver e equipar`)] : [section(`## ${e(`raridade-${best.rarity}`)} ${best.lineage.name}\n**${RARITY_LABEL[best.rarity]}** · ${best.lineage.style}${best.isNew ? " · nova na coleção!" : ""}`, emojiUrl(`raridade-${best.rarity}`)), sep(), text(list)]),
-    text(`-# ${e("moeda-jogo")} ${num(c.coins)} moedas restantes`),
+    text(`${ganhoRepetidas(results)}-# ${e("moeda-jogo")} ${num(c.coins)} moedas restantes`),
     row(
       ...freeSpinBtn(c),
       btn(id("giro", c.discordId, "girar", 1), `De novo 1× · ${num(SPIN_COST)}`, { icon: "giro", disabled: c.coins < SPIN_COST }),
@@ -329,7 +365,7 @@ export function gachaResult(c: CharacterRow, results: SpinResult[], art?: Part, 
 
 // ---------- linhagens ----------
 
-export function lineages(c: CharacterRow, picked: string | null, msg = "", art?: Part): Part[] {
+export function lineages(repo: Repo, c: CharacterRow, picked: string | null, msg = "", art?: Part): Part[] {
   const slots = lineageSlotsAt(c.level);
   const slotTxt = [0, 1, 2]
     .map((i) => {
@@ -350,7 +386,7 @@ export function lineages(c: CharacterRow, picked: string | null, msg = "", art?:
   ];
   if (picked) {
     const l = getLineage(picked)!;
-    parts.push(...(art ? [text(lineageBlock(l.id))] : [sep(), text(`### ${e(`raridade-${l.rarity}`)} ${l.name}\n${lineageBlock(l.id)}`)]));
+    parts.push(...(art ? [text(`${masteryLine(repo, c, l.id)}\n${lineageBlock(l.id)}`)] : [sep(), text(`### ${e(`raridade-${l.rarity}`)} ${l.name}\n${masteryLine(repo, c, l.id)}\n${lineageBlock(l.id)}`)]));
     const canMain = l.position === c.position;
     parts.push(
       row(
@@ -386,8 +422,24 @@ export function backpack(repo: Repo, c: CharacterRow, msg = "", art?: Part): Par
   if (!art && items.length > 12) parts.push(text(`-# +${items.length - 12} no menu abaixo`));
   if (items.length)
     parts.push(row(select(id("mochila", c.discordId, "item"), "Escolha um item", items.slice(0, 25).map((it) => ({ label: itemName(it), value: it.id, description: `${it.quality}% · ${itemStats(it).map(statLabel).join(" · ")}`, icon: slotIcon(it.slot) })))));
+  parts.push(row(btn(id("mochila", c.discordId, "mats"), "Materiais e fusão", { icon: "essencia-rara" })));
   if (msg) parts.push(text(`${art ? ">" : "-#"} ${msg}`));
   return parts;
+}
+
+/** Cada material que o jogador tem, para que serve, e a fusão de essências. */
+export function materialsScreen(c: CharacterRow, msg = ""): Part[] {
+  const tem = (Object.keys(MATERIAL_LABEL) as MaterialId[]).filter((m) => (c.materials[m] ?? 0) > 0);
+  const linhas = tem.map((m) => `${e(MATERIAL_ICON[m])} **${num(c.materials[m]!)}** ${MATERIAL_LABEL[m]}\n-# ${MATERIAL_INFO[m].use}`);
+  const fundem = ESSENCES.filter((m) => fuseInto(m) && (c.materials[m] ?? 0) >= FUSE_COST);
+  return [
+    section(`## ${e("bau")} Materiais\n${linhas.join("\n") || "Nenhum ainda. Partidas contra bots, treinos e missões rendem materiais."}`, emojiUrl("bau")),
+    sep(),
+    text(`**Fundir essências**\n${FUSE_COST} iguais viram 1 da raridade seguinte.${fundem.length ? "" : `\n-# Você ainda não tem ${FUSE_COST} iguais.`}`),
+    ...(msg ? [text(`> ${msg}`)] : []),
+    ...(fundem.length ? [row(...fundem.map((m) => btn(id("mochila", c.discordId, "fundir", m), `${FUSE_COST} → 1 ${MATERIAL_LABEL[fuseInto(m)!].toLowerCase()}`, { icon: MATERIAL_ICON[m] })))] : []),
+    row(btn(id("mochila", c.discordId, "ver"), "Voltar", {})),
+  ];
 }
 
 export function itemDetail(repo: Repo, c: CharacterRow, it: Item, msg = "", confirmDismantle = false, art?: Part): Part[] {
@@ -396,16 +448,22 @@ export function itemDetail(repo: Repo, c: CharacterRow, it: Item, msg = "", conf
   const chance = upgradeChance(it);
   const rf = reforgeCost(it);
   const dm = dismantleYield(it);
+  const lp = polishCost(it);
+  const lm = polishCost(it, true);
+  const lapida = canPolish(it) && it.quality < 100;
+  const pode = (x: typeof lp) => c.coins >= x.coins && (c.materials[x.material] ?? 0) >= x.qty;
+  const podeUp = it.plus < MAX_PLUS && pode(up);
   const stats = itemStats(it).map((s) => `▸ ${statLabel(s)}`).join("\n");
   const keeperOnly = SLOTS[it.slot].keeperOnly && c.position !== "goleiro";
   const parts: Part[] = [
     ...(art ? [art] : [section(`## ${e(slotIcon(it.slot))} ${itemName(it)}\n${rar(it.rarity)} · qualidade **${it.quality}%**${equipped ? " · **equipado**" : ""}\n${stats}${it.unique ? `\n${e("despertar")} **${UNIQUE_INFO[it.unique].name}** — ${UNIQUE_INFO[it.unique].desc}` : ""}`, emojiUrl(slotIcon(it.slot))), sep()]),
     text(
       [
-        it.plus >= MAX_PLUS ? `**Aprimorar**: no máximo (+${MAX_PLUS})` : `**Aprimorar** +${it.plus + 1}: ${e("moeda-jogo")} ${up.coins} · ${e(MATERIAL_ICON[up.material])} ${up.qty} ${MATERIAL_LABEL[up.material]} · chance **${Math.round(chance * 100)}%**${it.fails ? ` (garantia +${it.fails * 15}%)` : ""}`,
+        it.plus >= MAX_PLUS ? `**Aprimorar**: no máximo (+${MAX_PLUS})` : `**Aprimorar** +${it.plus + 1}: ${e("moeda-jogo")} ${up.coins} · ${e(MATERIAL_ICON[up.material])} ${up.qty} ${MATERIAL_LABEL[up.material]} · chance **${Math.round(chance * 100)}%**${it.fails ? ` (garantia +${it.fails * 15}%)` : ""}\n-# ${upgradeHint(it)}`,
+        it.secondaries.length ? `**Lapidar** +${POLISH_STEP}% de qualidade${lapida ? `: ${e("moeda-jogo")} ${lp.coins} · ${e(MATERIAL_ICON[lp.material])} ${lp.qty}` : ""}\n-# ${polishHint(it)}` : "",
         it.secondaries.length ? `**Reforjar** 1 efeito: ${e("moeda-jogo")} ${rf.coins} · ${e(MATERIAL_ICON[rf.material])} ${rf.qty}` : "",
         `**Desmontar** rende: ${mats(dm)}`,
-        `-# +1 a +5 nunca falha. Falha gasta só o material. +5 e +10 dão fôlego extra.`,
+        `-# +1 a +5 nunca falha. Falha gasta só o material.${canUseCrystal(it) ? " Cristal de ascensão garante o sucesso." : ""}`,
       ]
         .filter(Boolean)
         .join("\n"),
@@ -415,12 +473,15 @@ export function itemDetail(repo: Repo, c: CharacterRow, it: Item, msg = "", conf
   parts.push(
     row(
       equipped ? btn(id("mochila", c.discordId, "tirar", it.slot, it.id), "Desequipar", {}) : btn(id("mochila", c.discordId, "equipar", it.id), "Equipar", { style: ButtonStyle.Success, disabled: keeperOnly }),
-      btn(id("mochila", c.discordId, "up", it.id), `Aprimorar ${Math.round(chance * 100)}%`, { style: ButtonStyle.Primary, icon: "material-travas", disabled: it.plus >= MAX_PLUS || c.coins < up.coins || (c.materials[up.material] ?? 0) < up.qty }),
+      btn(id("mochila", c.discordId, "up", it.id), `Aprimorar ${Math.round(chance * 100)}%`, { style: ButtonStyle.Primary, icon: "material-travas", disabled: !podeUp }),
       ...it.secondaries.map((s, i) => btn(id("mochila", c.discordId, "reforjar", it.id, i), `Reforjar ${statLabel(s)}`, { icon: "fragmento", disabled: c.coins < rf.coins || (c.materials.fragmento ?? 0) < rf.qty })).slice(0, 2),
     ),
   );
   parts.push(
     row(
+      ...(lapida ? [btn(id("mochila", c.discordId, "lapidar", it.id, 0), "Lapidar", { icon: MATERIAL_ICON[lp.material], disabled: !pode(lp) })] : []),
+      ...(lapida && (c.materials.essencia_mitica ?? 0) > 0 ? [btn(id("mochila", c.discordId, "lapidar", it.id, 1), "Lapidar a 100%", { icon: "essencia-mitica", disabled: !pode(lm) })] : []),
+      ...(podeUp && canUseCrystal(it) && (c.materials.ascensao ?? 0) > 0 ? [btn(id("mochila", c.discordId, "up", it.id, "cristal"), "Aprimorar com cristal", { style: ButtonStyle.Primary, icon: "material-ascensao" })] : []),
       confirmDismantle ? btn(id("mochila", c.discordId, "desmontar", it.id, 1), "Confirmar desmontar", { style: ButtonStyle.Danger }) : btn(id("mochila", c.discordId, "desmontar", it.id, 0), "Desmontar", { style: ButtonStyle.Danger }),
       btn(id("mochila", c.discordId, "ver"), "Voltar", {}),
     ),

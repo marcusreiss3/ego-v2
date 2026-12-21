@@ -95,7 +95,7 @@ const SALA: Record<string, string> = { personagem: "sala-linhagens", progressao:
 const ICONE: Record<string, string> = {
   "primeiros-passos": "bola", "criar-ficha": "ficha-nome", tutorial: "apito",
   atributos: "acao-chute", linhagens: "ficha-linhagem", raridades: "raridade-mitica", giros: "giro", tracos: "ficha-traco", arvore: "despertar",
-  "xp-e-niveis": "xp", "rp-automatico": "editar", treino: "treino", missoes: "missao", maestria: "ranking", builds: "check-in", recompensas: "presente",
+  "xp-e-niveis": "xp", "rp-automatico": "editar", treino: "treino", missoes: "missao", maestria: "ranking", builds: "check-in", recompensas: "presente", materiais: "essencia-rara",
   activity: "portal", controles: "relogio", acoes: "acao-desarme", goleiro: "luvas-goleiro", folego: "folego", efeitos: "estado-desequilibrado", eventos: "trofeu-regional",
   tecnicas: "estado-embalado", "fluxo-e-despertar": "estado-em-fluxo", flow: "fluxo",
   mochila: "chuteira", moedas: "moeda-jogo", "ego-shards": "moeda-premium", cosmeticos: "visual-aura", "passe-de-batalha": "passe-temporada", comandos: "guia",

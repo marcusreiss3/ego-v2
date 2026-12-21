@@ -40,7 +40,6 @@ export const RAR_NOME: Record<string, string> = { comum: "Comum", rara: "Rara", 
 export const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 export const mil = (n: number) => n.toLocaleString("pt-BR");
 export const ATTR_ICONE: Record<AttrKey, string> = { finalizacao: "acao-chute", passe: "acao-passe", drible: "acao-drible", velocidade: "acao-corrida", defesa: "acao-desarme", fisico: "acao-proteger", reflexo: "acao-defesa" };
-export const ATTR_NOME = ATTR_LABEL;
 
 const FONTE = {
   titulo: { file: asset("fonts/Anton-Regular.ttf"), name: "Anton" },

@@ -16,7 +16,6 @@ import { GEAR_SLOTS, MATERIAL_LABEL, type GearSlot, type ItemRarity, type Materi
 export const PASS_LEVELS = 50;
 
 export type PassTrack = 'free' | 'premium';
-export const PASS_TRACK_LABEL: Record<PassTrack, string> = { free: 'Gratuita', premium: 'Premium' };
 
 export type PassReward =
   | { type: 'moedas'; amount: number }

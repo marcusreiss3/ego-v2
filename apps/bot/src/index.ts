@@ -16,6 +16,7 @@ import {
   getMission,
   FIELD_DAILY_POOL,
   FIELD_WEEKLY_POOL,
+  itemChanges,
   itemName,
   rollItem,
   type AttrKey,
@@ -40,7 +41,7 @@ import {
   type StringSelectMenuInteraction,
 } from "discord.js";
 import { animacaoScene, melhorAnimada, tocarAnimacao } from "./giro-linhagem";
-import { announceScene, profileColor, profileScene, profileView, spinningScene, type RankKind, type Who } from "./screens";
+import { announceScene, materialsScreen, profileColor, profileScene, profileView, spinningScene, type RankKind, type Who } from "./screens";
 import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaScene, itemScene, lineagesScene, missionsScene, rankingScene, trainingScene, traitsScene } from "./cenas";
 import { faixaFixa } from "./art/telas";
 import { COR } from "./art/kit";
@@ -423,7 +424,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "linhagens": {
       const c = needChar(i);
       if (!c) return;
-      return mostrar(i, BRAND, () => lineagesScene(c, null));
+      return mostrar(i, BRAND, () => lineagesScene(repo, c, null));
     }
     case "mochila": {
       const c = needChar(i);
@@ -742,12 +743,17 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         msg = r.ok ? "Linhagem tirada do espaço" : r.error;
       }
       const cor = RARITY_COLOR[(picked && getLineage(picked)?.rarity) || ""] ?? BRAND;
-      return mostrar(i, cor, () => lineagesScene(repo.getCharacter(uid)!, picked, msg));
+      return mostrar(i, cor, () => lineagesScene(repo, repo.getCharacter(uid)!, picked, msg));
     }
 
     case "mochila": {
       if (action === "ver") {
         return mostrar(i, BRAND, () => backpackScene(repo, repo.getCharacter(uid)!));
+      }
+      if (action === "mats" || action === "fundir") {
+        const r = action === "fundir" ? repo.fuseEssence(uid, args[0] as MaterialId) : null;
+        const msg = !r ? "" : r.ok ? `Fusão feita: +1 ${MATERIAL_LABEL[Object.keys(r.gained!)[0] as MaterialId].toLowerCase()}` : r.error;
+        return mostrar(i, BRAND, async () => ({ parts: materialsScreen(repo.getCharacter(uid)!, msg), files: [] }));
       }
       const itemId = action === "item" && i.isStringSelectMenu() ? i.values[0] : action === "tirar" ? args[1] : args[0];
       let msg = "";
@@ -759,8 +765,13 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         repo.unequip(uid, args[0] as GearSlot);
         msg = "Desequipado";
       } else if (action === "up") {
-        const r = repo.upgrade(uid, itemId);
-        msg = r.ok ? (r.success ? `${e("xp")} Sucesso! Agora +${r.item!.plus}` : `Falhou (${Math.round((r.chance ?? 0) * 100)}%). A garantia subiu.`) : r.error;
+        const antes = repo.items(uid).find((x) => x.id === itemId);
+        const r = repo.upgrade(uid, itemId, undefined, args[1] === "cristal");
+        msg = r.ok ? (r.success ? `${e("xp")} Sucesso! Agora +${r.item!.plus}: ${itemChanges(antes!, r.item!).join(", ") || "nenhum número mudou ainda"}` : `Falhou (${Math.round((r.chance ?? 0) * 100)}%). A garantia subiu.`) : r.error;
+      } else if (action === "lapidar") {
+        const antes = repo.items(uid).find((x) => x.id === itemId);
+        const r = repo.polish(uid, itemId, args[1] === "1");
+        msg = r.ok ? `Qualidade em **${r.item!.quality}%**: ${itemChanges(antes!, r.item!).join(", ") || "nenhum número mudou ainda"}` : r.error;
       } else if (action === "reforjar") {
         const r = repo.reforge(uid, itemId, Number(args[1]));
         msg = r.ok ? "Efeito reforjado" : r.error;

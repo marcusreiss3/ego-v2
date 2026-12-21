@@ -22,6 +22,7 @@ import {
   schoolBots,
   performanceScore,
   rollItem,
+  type Area,
   type AwardId,
   type EventKind,
   type EventReward,
@@ -266,6 +267,8 @@ export interface EventDeps {
   grantShards(discordId: string, n: number, reason: string): void;
   /** Conta participação em evento oficial (missão Competitiva). */
   countOfficial(discordId: string, eventRef: string): void;
+  /** Sobe a área do jogador (nunca desce): disputar os Regionais até o fim abre o Blue Lock. */
+  reachArea(discordId: string, area: Area): boolean;
   /** O que a ficha leva para o campo. */
   roster(discordId: string): RosterData | null;
 }
@@ -592,6 +595,7 @@ export function createEventStore(d: EventDeps) {
       if (line.xp) d.grantXp(e.discordId, line.xp, `evento:${ev.id}:${e.discordId}`, why);
       if (line.shards) d.grantShards(e.discordId, line.shards, why);
       d.countOfficial(e.discordId, `regionais-${ev.id}`);
+      d.reachArea(e.discordId, 'bluelock');
       for (const a of mine) db.prepare('INSERT OR IGNORE INTO event_award (event_id, discord_id, award, team, created_at) VALUES (?, ?, ?, ?, ?)').run(ev.id, e.discordId, a, e.team, t);
       out.push(line);
     }
@@ -895,6 +899,11 @@ export function createEventStore(d: EventDeps) {
     },
     markAnnounced(matchId: number) {
       db.prepare('UPDATE event_match SET announced = 1 WHERE id = ?').run(matchId);
+    },
+
+    /** Quem disputou algum evento já encerrado. */
+    participants(): string[] {
+      return (db.prepare("SELECT DISTINCT discord_id AS id FROM event_entry WHERE event_id IN (SELECT id FROM event WHERE status = 'encerrado')").all() as { id: string }[]).map((r) => r.id);
     },
 
     /** Passo seguinte quando a fase acabou: cria semis, cria a final ou encerra e paga. */

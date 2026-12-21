@@ -630,5 +630,3 @@ export function adminStatusScreen(repo: Repo, ev: EventRow | null): Part[] {
     text(`-# **/eventoadm avancar** força o próximo passo agora · **simular** joga as partidas pendentes com as fichas · **cancelar** encerra sem prêmios.`),
   ];
 }
-
-export const allTeamsForCheck = REGIONAL_TEAMS;

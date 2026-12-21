@@ -157,4 +157,3 @@ export const DICE_BY_RARITY: Record<Rarity, { critMin: number; noFumble: boolean
 };
 
 export const HUMAN_TURN_MS = 30_000;
-export const QUICK_FIRST_TO = 3;

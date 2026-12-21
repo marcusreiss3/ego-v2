@@ -9,10 +9,10 @@ import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXT
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, FIELD_DAILY_POOL, FIELD_WEEKLY_POOL, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
 import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_REROLL_COST, TRAIT_SLOT_COSTS } from './traits';
-import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
+import { MASTERY_FARM, MASTERY_MAX, MASTERY_REWARDS, RESONANCE_MASTERY_STEP, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
 import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
-import { AREA_LABEL, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
-import { FOLEGO_MILESTONES, MATERIAL_LABEL, MAX_PLUS, RARITY_COST, SLOTS, UPGRADE_PITY, UPGRADE_SCALE, upgradeChance, upgradeCost, type GearSlot } from './items';
+import { AREA_HOW, AREA_LABEL, AREA_MAX_RARITY, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
+import { FOLEGO_MILESTONES, FUSE_COST, MATERIAL_INFO, MATERIAL_LABEL, POLISH_STEP, polishCost, MAX_PLUS, RARITY_COST, SLOTS, UPGRADE_PITY, UPGRADE_SCALE, upgradeChance, upgradeCost, type GearSlot, type MaterialId } from './items';
 import { techPointsAt } from './tree';
 import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
 import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
@@ -94,7 +94,7 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/atributos', what: 'Distribui pontos de atributo, liga o automático ou redistribui.', reqs: 'Ficha aprovada.', guide: 'atributos' },
   { name: '/giro', what: `Gira uma linhagem nova (${SPIN_COST} moedas, 10× por ${n(SPIN10_COST)}).`, reqs: 'Ficha aprovada e moedas.', guide: 'giros' },
   { name: '/linhagens', what: 'Sua coleção e os espaços de linhagem (principal e secundárias).', reqs: 'Ficha aprovada. 2ª linhagem no nível 10, 3ª no 30.', guide: 'linhagens' },
-  { name: '/mochila', what: 'Equipar, aprimorar, reforjar e desmontar equipamentos.', reqs: 'Ficha aprovada.', guide: 'mochila' },
+  { name: '/mochila', what: 'Equipar, aprimorar, lapidar, reforjar e desmontar equipamentos; materiais e fusão de essências.', reqs: 'Ficha aprovada.', guide: 'mochila' },
   { name: '/missoes', what: 'Missões diárias e semanais, com o check-in do dia.', reqs: 'Ficha aprovada.', guide: 'missoes' },
   { name: '/treino', what: 'Treinamento especializado: escolhe o atributo em foco e mostra o ciclo.', reqs: 'Ficha aprovada.', guide: 'treino' },
   { name: '/build', what: 'Salva e troca a configuração da build.', reqs: 'Ficha aprovada. 2º espaço no nível 40.', guide: 'builds' },
@@ -133,7 +133,8 @@ const weights = (w: Record<Rarity, number>) => {
   const total = RARITIES.reduce((a, r) => a + w[r], 0);
   return RARITIES.map((r) => `${RAR[r]} ${pct(w[r] / total)}`).join(' · ');
 };
-const reward = (m: { xp: number; coins: number }) => `${m.xp} XP · ${m.coins} moedas`;
+const matsText = (m: Partial<Record<MaterialId, number>> = {}) => (Object.entries(m) as [MaterialId, number][]).map(([k, q]) => `${q}× ${MATERIAL_LABEL[k].toLowerCase()}`).join(' · ');
+const reward = (m: { xp: number; coins: number; materials?: Partial<Record<MaterialId, number>> }) => [`${m.xp} XP`, `${m.coins} moedas`, matsText(m.materials)].filter(Boolean).join(' · ');
 const tut = TUTORIAL_REWARD_DEFAULT;
 const fieldMove = MOVE_BY_SPEED.slice()
   .reverse()
@@ -276,7 +277,7 @@ export const GUIDES: Guide[] = [
         'A **principal** define os tetos e o perfil de dado. Linha precisa de principal de linha; goleiro, de goleiro.',
         'As **secundárias** somam +1 no teto da especialidade delas e liberam a árvore delas.',
         'Trocar a principal devolve os pontos de atributo de graça. Pontos treinados e maestria ficam.',
-        `Linhagem repetida no giro vira **Ressonância** (até ${MAX_RESONANCE}). Por enquanto ela só fica guardada.`,
+        `Linhagem repetida no giro vira **Ressonância** (até ${MAX_RESONANCE}). Cada nível dá **+${pct(RESONANCE_MASTERY_STEP)} de XP de maestria** para aquela linhagem, e toda repetida rende **1 essência** da raridade dela.`,
       ] },
       { t: 'tip', text: 'Goleiro com linhagem secundária de linha (ou o contrário) só aproveita as passivas de passe e físico dela.' },
     ],
@@ -461,10 +462,10 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Período', 'Missão', 'Recompensa'], rows: [
         ['Diária', `${DAILY_NARRATIVE.name}: ${DAILY_NARRATIVE.desc}`, reward(DAILY_NARRATIVE)],
         ['Diária', `${DAILY_TRAINING.name}: ${DAILY_TRAINING.desc}`, reward(DAILY_TRAINING)],
-        ['Diária', 'Campo: um objetivo de partida sorteado para você (jogar, vencer, gols, passes…).', `${FIELD_DAILY_POOL[0].xp} XP · 60–100 moedas`],
+        ['Diária', 'Campo: um objetivo de partida sorteado para você (jogar, vencer, gols, passes…).', `${FIELD_DAILY_POOL[0].xp} XP · 60–100 moedas · às vezes materiais`],
         ['Diária', `${DAILY_BONUS.name}: ${DAILY_BONUS.desc}`, reward(DAILY_BONUS)],
         ['Semanal', `${WEEKLY_NARRATIVE.name}: ${WEEKLY_NARRATIVE.desc}`, reward(WEEKLY_NARRATIVE)],
-        ['Semanal', 'Campo: objetivo semanal de partida ou treino.', `${FIELD_WEEKLY_POOL[0].xp} XP · 300–400 moedas`],
+        ['Semanal', 'Campo: objetivo semanal de partida ou treino.', `${FIELD_WEEKLY_POOL[0].xp} XP · 300–400 moedas · materiais`],
         ['Semanal', `${WEEKLY_COMPETITIVE.name}: ${WEEKLY_COMPETITIVE.desc}`, reward(WEEKLY_COMPETITIVE)],
         ['Semanal', `${WEEKLY_BONUS.name}: ${WEEKLY_BONUS.desc}`, reward(WEEKLY_BONUS)],
       ] },
@@ -482,7 +483,7 @@ export const GUIDES: Guide[] = [
     cat: 'progressao',
     title: 'Maestria de linhagem',
     summary: 'O XP das partidas e treinos da Activity, guardado por linhagem.',
-    status: 'parcial',
+    status: 'ativo',
     where: 'Activity (tela final e saguão) · portal → Perfil',
     reqs: ['Ficha aprovada.'],
     tags: ['maestria', 'farm', 'limite diário'],
@@ -493,9 +494,12 @@ export const GUIDES: Guide[] = [
         `Treinos do ${MASTERY_FARM.fullDrills + 1}º em diante no dia rendem 25%.`,
         `Teto de ${n(MASTERY_FARM.dailyCap)} XP de maestria por dia (no máximo ${MASTERY_FARM.drillDailyCap} vindos de treinos).`,
       ] },
-      { t: 'tip', text: 'Os marcos de maestria (molduras, variantes, evoluções) já ficam registrados, mas ainda não têm efeito em jogo.' },
+      { t: 'h', text: 'Marcos' },
+      { t: 'p', text: 'Cada linhagem paga os marcos uma vez, direto na mochila. A moldura aparece em volta da linhagem no `/perfil`.' },
+      { t: 'table', head: ['Nível', 'Marco', 'Materiais'], rows: MASTERY_REWARDS.map((r) => [String(r.level), r.name, matsText(r.materials)]) },
+      { t: 'tip', text: `**Ressonância** acelera: cada repetida da linhagem dá +${pct(RESONANCE_MASTERY_STEP)} de XP de maestria nela. Os tetos do dia não mudam.` },
     ],
-    related: ['treino', 'activity'],
+    related: ['treino', 'activity', 'linhagens', 'materiais'],
   },
   {
     slug: 'builds',
@@ -560,6 +564,9 @@ export const GUIDES: Guide[] = [
         String(DIFFICULTY_REWARDS[d].coins),
         AREA_LABEL[{ facil: 'regional', normal: 'regional', dificil: 'bluelock', infernal: 'liganeo' }[d] as (typeof AREAS)[number]],
       ]) },
+      { t: 'h', text: 'Áreas' },
+      { t: 'p', text: 'A área abre dificuldades, níveis de treino e raridades de drop. O que abriu não fecha mais.' },
+      { t: 'table', head: ['Área', 'Como chegar', 'Drop máximo'], rows: AREAS.map((a) => [AREA_LABEL[a], AREA_HOW[a], RAR[AREA_MAX_RARITY[a]]]) },
       { t: 'tip', text: `As ${FOCUS_MATCHES_PER_DAY} primeiras partidas do dia contra bots têm drop em dobro. Para praticar sem pressa, comece por um treino focado ou uma partida no Fácil.` },
     ],
     related: ['controles', 'acoes', 'treino'],
@@ -782,6 +789,7 @@ export const GUIDES: Guide[] = [
         'Dois grupos, 3 rodadas, semifinais e final. Vaga sem jogador é coberta pelo bot da escola.',
         'Não apareceu? A IA joga com a sua ficha.',
         `Moedas por partida oficial: vitória ${OFFICIAL_MATCH_COINS.win} · empate ${OFFICIAL_MATCH_COINS.draw} · derrota ${OFFICIAL_MATCH_COINS.loss}, mais prêmios de colocação e individuais.`,
+        'No fim do campeonato, todo inscrito chega à **área Blue Lock**: abre o Difícil, o treino nível 2 e os drops épicos.',
       ] },
       { t: 'tip', text: 'Próximas etapas (Blue Lock, Sub-20, NEL) ainda estão em definição: hoje só os Regionais têm partidas.' },
     ],
@@ -868,7 +876,7 @@ export const GUIDES: Guide[] = [
     slug: 'mochila',
     cat: 'economia',
     title: 'Mochila e equipamentos',
-    summary: 'Equipar, aprimorar, reforjar e desmontar.',
+    summary: 'Equipar, aprimorar, lapidar, reforjar e desmontar.',
     status: 'ativo',
     where: '`/mochila` · portal → Mochila',
     reqs: ['Ficha aprovada.'],
@@ -877,7 +885,7 @@ export const GUIDES: Guide[] = [
       { t: 'p', text: 'Espaços: **chuteira, caneleira, meião, munhequeira, faixa** e **luvas** (só goleiro). Itens saem nos drops das partidas contra bots e nas cartas do fim de partida.' },
       { t: 'list', items: [
         'Bônus de equipamento na rolagem têm teto de +2. Meião e faixa dão fôlego por turno e Fluxo extra.',
-        '**Reforjar** sorteia de novo um efeito secundário. **Desmontar** devolve material, fragmentos e essência.',
+        `**Reforjar** sorteia de novo um efeito secundário (moedas e fragmentos). **Lapidar** sobe a qualidade em ${POLISH_STEP} pontos (moedas e essência). **Desmontar** devolve material, fragmentos e essência.`,
         'Item lendário pode ter um efeito único (ex.: primeiro chute da partida com vantagem).',
       ] },
       { t: 'h', text: 'Aprimorar' },
@@ -890,17 +898,41 @@ export const GUIDES: Guide[] = [
       { t: 'list', items: [
         '**Falhou?** Você perde só o material. As moedas só são cobradas quando dá certo.',
         `**Garantia:** cada falha seguida soma **+${pct(UPGRADE_PITY)}** na próxima tentativa, e o contador zera quando acerta.`,
+        '**Cristal de ascensão:** gasta 1 e o nível é garantido (só do +6 em diante).',
       ] },
       { t: 'h', text: 'O que o aprimoramento dá' },
       { t: 'list', items: [
         `**+1 de fôlego por turno** ${FOLEGO_MILESTONES.map((p) => `no +${p}`).join(' e ')} (somando +${FOLEGO_MILESTONES.length} na peça).`,
         `**+${pct(UPGRADE_SCALE)} por nível** nos secundários de fôlego, Fluxo e custo da corrida (+${pct(UPGRADE_SCALE * MAX_PLUS)} no +${MAX_PLUS}), somado ao bônus da qualidade. Os valores são pequenos e arredondados, então nem todo nível muda o número: Fluxo +5% numa peça de qualidade 0 chega a +${Math.round(5 * (1 + UPGRADE_SCALE * MAX_PLUS))}% no +${MAX_PLUS}.`,
         '**Não muda:** o efeito principal e os secundários de atributo (sempre +1). O teto de +2 por atributo continua.',
+        `**Teto de fôlego:** equipamento, talentos e traços somam no máximo **+${STAMINA.regenExtraCap}** por turno. A Mochila do portal mostra a soma das peças em uso; no teto, vale mais investir em outra coisa.`,
         '**Desmontar** devolve +1 do material do espaço por nível da peça.',
       ] },
       { t: 'tip', text: 'Até o +5 é barato, garantido e já dá o primeiro fôlego extra. Daí em diante, guarde material: a garantia faz toda tentativa falhada valer para a próxima.' },
     ],
-    related: ['moedas', 'treino'],
+    related: ['materiais', 'moedas', 'treino'],
+  },
+  {
+    slug: 'materiais',
+    cat: 'economia',
+    title: 'Materiais e essências',
+    summary: 'Para que serve cada material, de onde vem e como fundir essências.',
+    status: 'ativo',
+    where: '`/mochila` → Materiais e fusão · portal → Mochila',
+    reqs: ['Ficha aprovada.'],
+    tags: ['material', 'essência', 'essência rara', 'cristal', 'ascensão', 'fragmento', 'travas', 'couro', 'tecido', 'fundir', 'fusão', 'lapidar', 'qualidade'],
+    body: [
+      { t: 'table', head: ['Material', 'Para que serve', 'De onde vem'], rows: (Object.keys(MATERIAL_INFO) as MaterialId[]).map((m) => [MATERIAL_LABEL[m], MATERIAL_INFO[m].use, MATERIAL_INFO[m].from]) },
+      { t: 'h', text: 'Lapidar' },
+      { t: 'list', items: [
+        `Gasta 1 essência **da raridade da peça** e moedas (${(['rara', 'epica', 'lendaria'] as const).map((r) => `${RAR[r].toLowerCase()}: ${polishCost({ rarity: r }).coins}`).join(', ')}): **+${POLISH_STEP}% de qualidade**, até 100%.`,
+        'A **essência mítica** leva qualquer peça direto a 100%.',
+        'A qualidade aumenta os secundários de **fôlego, Fluxo e custo da corrida**. Peça sem nenhum deles (como as comuns) não é lapidada. A tela mostra o que muda antes de você gastar.',
+      ] },
+      { t: 'h', text: 'Fundir' },
+      { t: 'p', text: `**${FUSE_COST} essências iguais** viram 1 da raridade seguinte, de graça: comum → rara → épica → lendária → mítica.` },
+    ],
+    related: ['mochila', 'maestria', 'giros'],
   },
   {
     slug: 'moedas',
@@ -914,7 +946,7 @@ export const GUIDES: Guide[] = [
     body: [
       { t: 'table', head: ['Ganha em', 'Gasta em'], rows: [
         ['Partidas e treinos da Activity', `Giro de linhagem (${SPIN_COST})`],
-        ['Missões e check-in', 'Aprimorar e reforjar equipamento'],
+        ['Missões e check-in', 'Aprimorar, reforjar e lapidar equipamento'],
         ['Eventos oficiais', 'Redistribuir atributos e refazer a árvore (depois do nível 10)'],
         ['Tutorial (uma vez)', '—'],
       ] },
