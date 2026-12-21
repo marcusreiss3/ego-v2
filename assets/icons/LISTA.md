@@ -39,6 +39,7 @@
 - `estado-humilhado.png` — bola com faixa vermelha descendente.
 - `estado-embalado.png` — bola com rastros dourados de impulso.
 - `estado-em-fluxo.png` — bola envolta em aura de fluxo azul.
+- `estado-batido.png` — bola passando por cima do cone com seta de drible (driblado, ficou para trás).
 - `acao-passe.png` — passe de bola.
 - `acao-passe-alto.png` — passe alto em arco.
 - `acao-chute.png` — chute veloz.
