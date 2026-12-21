@@ -23,23 +23,23 @@ const CANAL = {
 } as const;
 type Canal = keyof typeof CANAL;
 
-const linha = (icon: string, canal: Canal, desc: string) => `${e(icon)} <#${CANAL[canal]}> · ${desc}`;
+const url = (guild: string, canal: Canal) => `https://discord.com/channels/${guild}/${CANAL[canal]}`;
 
-const FICHAS = () => linha("ficha-enviar", "fichas", "cada ficha nova chega aqui: leia e use os botões para aprovar ou recusar com o motivo");
+/** Cada item cabe numa linha do celular: [canais], o que fazer ali. */
+type Item = [canais: [Canal, string][], desc: string];
 
+const FICHAS: Item = [[["fichas", "Fichas"]], "aprove ou recuse"];
 const TRABALHO = {
-  ajudante: () => [
-    FICHAS(),
-    linha("guia", "duvidas", "responda as dúvidas dos jogadores no tópico de cada um"),
-    linha("aviso", "bugs", "veja se o relato está claro e peça os detalhes que faltarem"),
-    linha("missao", "sugestoes", "leia e responda as ideias da comunidade"),
-    linha("cartao-vermelho", "denuncias", "confira as provas antes de decidir e trate com discrição"),
-  ],
-  divulgador: () => [
-    linha("presente", "parcerias", "publique aqui cada parceria fechada, para ela ficar registrada"),
-    FICHAS(),
-  ],
-} as const;
+  ajudante: [FICHAS, [[["duvidas", "Dúvidas"], ["bugs", "Bugs"], ["sugestoes", "Sugestões"]], "responda"], [[["denuncias", "Denúncias"]], "confira as provas"]],
+  divulgador: [[[["parcerias", "Parcerias"]], "poste as que você fechar"], FICHAS],
+} satisfies Record<string, Item[]>;
+const EQUIPE: Item[] = [
+  [[["chat", "Chat"]], "avisos e ajuda"],
+  [[["recompensas", "Recompensas"]], "quanto você ganha"],
+  [[["comandos", "Comandos"]], "para usar os bots"],
+  [[["ideias", "Ideias"]], "sugira melhorias"],
+  [[["escolas", "Escolas"]], "a história de cada uma"],
+];
 export type CargoStaff = keyof typeof TRABALHO;
 
 /** A arte própria (docs/codex/pedido-staff-aprovado.md) entra sozinha quando o arquivo existir. */
@@ -56,39 +56,24 @@ export async function staffDm(cargo: CargoStaff, nome: string, guild: string) {
       pose: arte("pose-staff", "pose-camisa"),
       cenario: arte("bg-staff", "bg-vestiario"),
     });
+  // link com nome curto: na DM, a menção <#canal> sai com o nome do servidor inteiro na frente e polui a tela
+  const lista = (itens: Item[]) => itens.map(([canais, desc]) => `${canais.map(([c, rotulo]) => `**[${rotulo}](${url(guild, c)})**`).join(", ")} · ${desc}`).join("\n");
   const c = await comArte("staff-aprovado", `Você foi aprovado na staff como ${nome}`, draw, (art) => [
     art ?? text(`## ${e("faixa")} Você foi aprovado na staff!`),
-    text(`Sua candidatura para **${nome}** foi aceita e seus cargos já estão no perfil.\n-# Abaixo está o que cada canal faz. Toque no nome para abrir.`),
+    text(`Bem-vindo à equipe! Você agora é **${nome}**.\n-# Toque no nome do canal para abrir.`),
     sep(),
-    text(
-      [
-        `**${e("area-trancada")} Canais da equipe**`,
-        linha("check-in", "chat", "conversa da staff: avisos, combinados e pedidos de ajuda"),
-        linha("treino", "comandos", "use os comandos de bot da equipe aqui"),
-        linha("moeda-premium", "recompensas", "quanto vale cada ação, as regras e o dia do pagamento"),
-        linha("despertar", "ideias", "sugira melhorias para o servidor e para o jogo"),
-        linha("escola-kanau", "escolas", "um tópico por escola, com história, rival e títulos"),
-      ].join("\n"),
-    ),
+    text(`### ${e("missao")} Seu trabalho\n${lista(TRABALHO[cargo])}`),
     sep(),
-    text([`**${e("missao")} Seu trabalho · ${nome}**`, ...TRABALHO[cargo]()].join("\n")),
+    text(`### ${e("area-trancada")} Canais da equipe\n${lista(EQUIPE)}`),
     sep(),
-    text(
-      [
-        `**${e("apito")} Comece por aqui**`,
-        `**1.** Apresente-se em <#${CANAL.chat}>.`,
-        `**2.** Leia <#${CANAL.recompensas}> inteiro.`,
-        `**3.** Na dúvida, pergunte no chat da staff antes de decidir.`,
-        "-# O que é dito nos canais da staff fica na staff.",
-      ].join("\n"),
-    ),
-    row(link(guild, "chat", "Abrir chat da staff", "check-in"), link(guild, "recompensas", "Ver recompensas", "moeda-premium")),
+    text(`${e("apito")} **Primeiro passo:** apresente-se no chat da staff.`),
+    row(link(guild, "chat", "Chat da staff", "check-in"), link(guild, "recompensas", "Recompensas", "moeda-premium")),
   ]);
   return { components: [card(OK, c.parts)], files: c.files, flags: MessageFlags.IsComponentsV2 as const };
 }
 
 function link(guild: string, canal: Canal, label: string, icon: string) {
-  const b = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(`https://discord.com/channels/${guild}/${CANAL[canal]}`).setLabel(label);
+  const b = new ButtonBuilder().setStyle(ButtonStyle.Link).setURL(url(guild, canal)).setLabel(label);
   const em = emo(icon);
   return em ? b.setEmoji(em) : b;
 }
