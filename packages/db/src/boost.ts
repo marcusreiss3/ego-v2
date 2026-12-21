@@ -34,6 +34,14 @@ export interface BoostPayment {
   waiting: boolean;
 }
 
+export interface BoostTransfer {
+  from: string;
+  to: string;
+  reward: BoostReward;
+  /** Giros guardados: quem recebeu ainda não tem ficha. */
+  waiting: boolean;
+}
+
 export interface BoostStore {
   view(discordId: string): BoostView;
   /** Boosts novos (mensagem de boost do Discord). Paga cada um que ainda não foi pago. */
@@ -51,7 +59,7 @@ export interface BoostStore {
   /** Entrega os giros guardados de quem já tem ficha. */
   flushPending(): string[];
   /** Passa uma recompensa já paga para outra conta. Tudo ou nada: lança erro se a origem já gastou parte. */
-  transfer(from: string, to: string, reward: BoostReward): void;
+  transfer(from: string, to: string, reward: BoostReward): BoostTransfer;
 }
 
 interface Deps {
@@ -170,7 +178,7 @@ export function createBoostStore(d: Deps): BoostStore {
       });
     },
     transfer(from, to, reward) {
-      d.tx(() => {
+      return d.tx(() => {
         const r = row(from);
         const c = d.getChar(from);
         const p = JSON.parse(r.pending) as Partial<FreeRolls>;
@@ -188,8 +196,9 @@ export function createBoostStore(d: Deps): BoostStore {
         save(from, r);
         if (c) d.saveChar(c);
         const destino = row(to);
-        pay(to, destino, reward, `recompensa de boost recebida de ${from}`);
+        const waiting = pay(to, destino, reward, `recompensa de boost recebida de ${from}`);
         save(to, destino);
+        return { from, to, reward, waiting };
       });
     },
   };

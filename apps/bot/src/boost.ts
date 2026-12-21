@@ -7,7 +7,7 @@
 // As recompensas chegam por DM; entradas e saídas aparecem no log da staff. A tela de como funciona fica no canal de boost.
 
 import { BOOST_RULES, FREE_ROLL_KINDS, FREE_ROLL_LABEL, boostRewardFor, conferirTotal, type BoostReward } from "@ego/content";
-import type { BoostPayment, Repo } from "@ego/db";
+import { BOOST_TRANSFER_NOTICE, type BoostPayment, type BoostTransfer, type Repo } from "@ego/db";
 import { ApplicationCommandOptionType, GuildSystemChannelFlags, MessageFlags, MessageType, SnowflakeUtil, type ChatInputCommandInteraction, type Client, type Guild, type GuildMember, type Message, type PartialGuildMember } from "discord.js";
 import { faixaFixa } from "./art/telas";
 import { ensureMessage } from "./fixa";
@@ -107,6 +107,15 @@ function thanksCard(p: BoostPayment) {
   ]);
 }
 
+function transferCard(t: BoostTransfer) {
+  return card(OK, [
+    text(`## ${e("presente")} Você recebeu recompensas de boost\nA staff passou para a sua conta as recompensas de um boost do **EGO Project**.`),
+    sep(),
+    text(`### ${e("presente")} Você recebeu\n${rewardLines(t.reward).join("\n")}`),
+    text(t.waiting ? "-# Os giros ficam guardados até a sua ficha ser aprovada: use **/ficha** no servidor." : "-# Giros de linhagem: **/giro** · giros de traço: **/perfil**, botão Traços, ou no site."),
+  ]);
+}
+
 async function dm(client: Client, p: BoostPayment) {
   if (!p.reward.shards && !FREE_ROLL_KINDS.some((k) => p.reward.rolls[k])) return;
   const u = await client.users.fetch(p.discordId).catch(() => null);
@@ -144,6 +153,16 @@ export function setupBoost(repo: Repo, client: Client) {
     const ch = await client.channels.fetch(LOG_CHANNEL).catch(() => null);
     if (!ch?.isSendable() || ch.isDMBased() || ch.guildId !== guildId) return;
     await ch.send({ components: [card(BRAND, [text(msg)])], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } }).catch((err) => console.warn("boost: log da staff:", err?.message ?? err));
+  }
+
+  /** Avisa quem recebeu recompensas de outra conta. Limpa antes de enviar: nunca avisa duas vezes. */
+  async function avisarTransferencia() {
+    const salvo = repo.getSetting(BOOST_TRANSFER_NOTICE);
+    if (!salvo) return;
+    repo.setSetting(BOOST_TRANSFER_NOTICE, "");
+    const t = JSON.parse(salvo) as BoostTransfer;
+    const ok = await client.users.fetch(t.to).then((u) => u.send(view(transferCard(t)))).then(() => true, () => false);
+    await avisar(`${e("presente")} Recompensas de boost de <@${t.from}> passadas para <@${t.to}>: ${rewardLines(t.reward).join(" · ")}\n-# ${ok ? "Aviso enviado por DM." : "A DM não foi entregue (fechada?)."}`);
   }
 
   /** Lê as mensagens de boost que ainda não foram contadas. Na primeira vez, conta as de quem já impulsiona. */
@@ -254,6 +273,7 @@ export function setupBoost(repo: Repo, client: Client) {
       if (!ch || ch.isDMBased()) console.warn(`boost: canal ${CHANNEL} indisponível`);
       else guildId = ch.guildId;
       await ensureMessage(client, repo, { channel: CHANNEL, key: "boost_info_message", build: boostInfoMessage });
+      await avisarTransferencia().catch((err) => console.error("boost: aviso da transferência:", err));
       await rodar(true);
       setInterval(() => void rodar(true), CONFERE_MS);
     },

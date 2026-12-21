@@ -5,6 +5,9 @@
 import { TEMPORADA_1 } from '@ego/content';
 import type { Repo } from './index';
 
+/** Transferência de boost feita e ainda não avisada por DM (o bot lê e limpa quando conecta). */
+export const BOOST_TRANSFER_NOTICE = 'boost_transferencia_aviso';
+
 interface Lancamento {
   id: string;
   /** Devolve o que fez (para o log) ou lança erro. */
@@ -52,7 +55,8 @@ export const LANCAMENTOS: Lancamento[] = [
     aplicar(repo) {
       // uma tentativa só: tentar de novo a cada início poderia cobrar a conta meses depois
       try {
-        repo.boost.transfer('1558336268587372608', '1520315448791662644', { shards: 500, rolls: { linhagem: 2, traco: 1 } });
+        const t = repo.boost.transfer('1558336268587372608', '1520315448791662644', { shards: 500, rolls: { linhagem: 2, traco: 1 } });
+        repo.setSetting(BOOST_TRANSFER_NOTICE, JSON.stringify(t));
       } catch (err) {
         return `NÃO transferido, nada mudou (${(err as Error).message})`;
       }
