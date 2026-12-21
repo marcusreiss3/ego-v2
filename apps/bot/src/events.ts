@@ -89,10 +89,12 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
   },
 ];
 
+/** 🗞️・jornal: só notícia. Evento anunciado lá antes da mudança continua, mas as mensagens novas saem no canal de eventos. */
+const JORNAL = "1511387438105235607";
 /** Criação automática dos Regionais: toda segunda (EGO_TZ) a partir das 10h, no canal de eventos. */
 const AUTO = {
   off: process.env.REGIONAIS_AUTO === "0",
-  channel: process.env.REGIONAIS_CHANNEL || "1511387438105235607",
+  channel: process.env.REGIONAIS_CHANNEL || "1511156955094192261",
   weekday: 1,
   hour: Number(process.env.REGIONAIS_AUTO_HORA ?? 10),
 };
@@ -118,9 +120,10 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     }
   }
 
+  /** Mensagem nova do evento. O anúncio já publicado é editado onde está (`refreshAnnouncement`). */
   async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; roles?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
     if (!ev.channelId) return null;
-    const ch = await client.channels.fetch(ev.channelId).catch(() => null);
+    const ch = await client.channels.fetch(ev.channelId === JORNAL ? AUTO.channel : ev.channelId).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
     // sem a arte, tira a galeria que apontava para ela (o Discord recusa anexo inexistente)
     const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.webp") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
@@ -179,7 +182,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
   async function publish(ev: EventRow) {
     const anuncio = await announceCena(repo, ev);
     const msg = await post(ev, anuncio.parts, EVENT_COLOR, { roles: [SEM_CLUBE], anexos: anuncio.files });
-    if (msg && ev.channelId) repo.events.setMessage(ev.id, ev.channelId, msg.id);
+    if (msg) repo.events.setMessage(ev.id, msg.channelId, msg.id);
     return msg;
   }
 
@@ -334,7 +337,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     if (ev.messageId && !velhas.some((m) => m.id === ev.messageId)) await ch.messages.delete(ev.messageId).catch(() => {});
     const anuncio = await announceCena(repo, ev);
     const msg = await post(ev, anuncio.parts, EVENT_COLOR, { anexos: anuncio.files });
-    if (msg) repo.events.setMessage(ev.id, ev.channelId, msg.id);
+    if (msg) repo.events.setMessage(ev.id, msg.channelId, msg.id);
     const roles = [SEM_CLUBE, ...Object.values(CARGO_ESCOLA)];
     const aviso = [
       text(
@@ -630,7 +633,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         edit(
           card(OK, [
             text(
-              `## ${e("trofeu-regional")} Jogos Regionais #${r.event.id} publicados\n${msg ? `Anúncio em <#${ch}>.` : `${e("area-trancada")} Não consegui postar em <#${ch}> (permissão?). O evento existe; use **/eventoadm cancelar** e tente outro canal.`}\n-# Inscrições fecham ${ts(r.event.closesAt, "R")}. **/eventoadm avancar** fecha antes.`,
+              `## ${e("trofeu-regional")} Jogos Regionais #${r.event.id} publicados\n${msg ? `Anúncio em <#${msg.channelId}>.` : `${e("area-trancada")} Não consegui postar em <#${ch}> (permissão?). O evento existe; use **/eventoadm cancelar** e tente outro canal.`}\n-# Inscrições fecham ${ts(r.event.closesAt, "R")}. **/eventoadm avancar** fecha antes.`,
             ),
           ]),
         ),
