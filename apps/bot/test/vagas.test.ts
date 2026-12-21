@@ -50,12 +50,12 @@ const container = (vaga: keyof typeof VAGAS, alvo: string) => [
   { toJSON: () => ({ type: 17, components: [{ type: 10, content: 'Candidatura' }, botoes(vaga, alvo).toJSON()] }) },
 ];
 
-it('candidatura de Divulgador chega nas duas DMs', async () => {
+it.each(['divulgador', 'ajudante'])('candidatura de %s chega nas duas DMs', async (cargo) => {
   const para: string[] = [];
   const client = { users: { fetch: async (id: string) => ({ send: async () => void para.push(id) }) } };
   const i = {
     user: { id: ALVO, username: 'candidato' },
-    fields: { getStringSelectValues: () => ['divulgador'], getTextInputValue: () => 'resposta' },
+    fields: { getStringSelectValues: () => [cargo], getTextInputValue: () => 'resposta' },
     deferReply: async () => {},
     editReply: vi.fn(),
   };

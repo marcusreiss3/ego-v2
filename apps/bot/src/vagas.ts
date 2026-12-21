@@ -1,6 +1,6 @@
 // Vagas da staff: o anúncio no canal de avisos tem o botão "Candidatar-se" (vaga|abrir), que abre um formulário com o
-// cargo de interesse e as informações do candidato. A candidatura vai para a DM de quem cuida do cargo (Divulgador →
-// hiroki e abe, Ajudante → abe). Se nenhuma DM chegar, cai no chat dos administradores. Uma candidatura por pessoa a cada 12 h.
+// cargo de interesse e as informações do candidato. A candidatura vai para a DM de quem cuida do cargo (hoje
+// abe e hiroki, nos dois cargos). Se nenhuma DM chegar, cai no chat dos administradores. Uma candidatura por pessoa a cada 12 h.
 // Na candidatura, "Aceitar" (vaga|ok|<cargo>|<id>) entrega os cargos Staff e o da vaga e manda na DM o tutorial da staff;
 // "Recusar" (vaga|nao|<cargo>|<id>) só avisa. Só quem cuida do cargo e os administradores decidem; a
 // decisão de um tira os botões da cópia que está na DM do outro.
@@ -32,7 +32,7 @@ const ABE = "935974318523961354";
 
 export const VAGAS = {
   divulgador: { nome: "Divulgador", donos: ids(process.env.VAGA_DIVULGADOR, [HIROKI, ABE]), cargo: "1511391942716686527", desc: "Fecha parcerias com outros servidores" },
-  ajudante: { nome: "Ajudante", donos: ids(process.env.VAGA_AJUDANTE, [ABE]), cargo: "1511391773820457172", desc: "Tira dúvidas, analisa fichas e ajuda no suporte" },
+  ajudante: { nome: "Ajudante", donos: ids(process.env.VAGA_AJUDANTE, [ABE, HIROKI]), cargo: "1511391773820457172", desc: "Tira dúvidas, analisa fichas e ajuda no suporte" },
 } as const;
 type Vaga = keyof typeof VAGAS;
 const mencoes = (v: Vaga) => VAGAS[v].donos.map((id) => `<@${id}>`).join(" e ");
