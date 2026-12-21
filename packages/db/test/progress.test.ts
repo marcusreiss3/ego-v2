@@ -228,6 +228,37 @@ describe('missões', () => {
     expect(db.progress.missions.view('a').weekly.missions.find((m) => m.def.category === 'narrativa')!.progress).toBe(13);
   });
 
+  it('aumento de XP: ao reabrir o banco, só as missões não iniciadas do período atual mudam', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ego-xp-'));
+    const file = join(dir, 'ego.db');
+    try {
+      const a = clockDb(file);
+      withChars(a.db, 'a');
+      a.db.progress.missions.view('a'); // período antigo (7/12)
+      a.clock.t = Date.UTC(2026, 11, 21, 15);
+      a.db.progress.missions.view('a');
+      a.db.close();
+      const raw = new DatabaseSync(file);
+      raw.exec("UPDATE mission_progress SET xp = CASE WHEN period = 'daily' THEN 50 WHEN mission_id = 'w_bonus' THEN 200 ELSE 150 END");
+      raw.exec("UPDATE mission_progress SET progress = 2 WHERE mission_id IN ('d_narrativa', 'w_narrativa')");
+      raw.exec("UPDATE mission_progress SET progress = 1, completed_at = 1, rewarded_at = 1 WHERE mission_id = 'd_treino'");
+      raw.exec("UPDATE mission_progress SET progress = 0, rewarded_at = 1 WHERE mission_id = 'w_competitiva'"); // já paga e zerada pela staff
+      raw.close();
+      for (let i = 0; i < 2; i++) {
+        const b = clockDb(file);
+        const antigas = b.db.progress.missions.view('a');
+        expect([...antigas.daily.missions, antigas.daily.bonus].map((m) => m.xp)).toEqual([50, 50, 50, 50]);
+        b.clock.t = Date.UTC(2026, 11, 21, 15);
+        const v = b.db.progress.missions.view('a');
+        expect([...v.daily.missions, v.daily.bonus].map((m) => m.xp)).toEqual([50, 50, 125, 125]);
+        expect([...v.weekly.missions, v.weekly.bonus].map((m) => m.xp)).toEqual([150, 500, 150, 700]);
+        b.db.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('três diárias completas dão 500 XP no total com o bônus, uma vez só', () => {
     const { db } = clockDb();
     withChars(db, 'a');

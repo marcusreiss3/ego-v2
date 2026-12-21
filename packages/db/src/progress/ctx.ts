@@ -137,6 +137,10 @@ export const PROGRESS_MIGRATIONS = [
   // Narrativa passou de cenas (1 por dia, 5 por semana) para mensagens (5 e 30): acerta as missões já sorteadas
   `UPDATE mission_progress SET goal = 5 WHERE mission_id = 'd_narrativa' AND goal = 1 AND completed_at IS NULL`,
   `UPDATE mission_progress SET goal = 30, progress = progress * 6 WHERE mission_id = 'w_narrativa' AND goal = 5 AND completed_at IS NULL`,
+  // aumento do XP das missões (21/12/2026): as já sorteadas do período só mudam para quem ainda não tinha começado
+  `UPDATE mission_progress SET xp = 125 WHERE period = 'daily' AND period_key >= 'd:2026-12-21' AND xp = 50 AND progress = 0 AND completed_at IS NULL AND rewarded_at IS NULL`,
+  `UPDATE mission_progress SET xp = 500 WHERE period = 'weekly' AND period_key >= 'w:2026-12-20' AND xp = 150 AND progress = 0 AND completed_at IS NULL AND rewarded_at IS NULL`,
+  `UPDATE mission_progress SET xp = 700 WHERE period = 'weekly' AND period_key >= 'w:2026-12-20' AND xp = 200 AND progress = 0 AND completed_at IS NULL AND rewarded_at IS NULL`,
   // RP pago por dia (`blocks` = mensagens pagas; o nome é do sistema antigo, por blocos)
   `CREATE TABLE IF NOT EXISTS rp_daily (
      discord_id TEXT NOT NULL,
