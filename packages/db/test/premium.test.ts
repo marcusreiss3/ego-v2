@@ -17,7 +17,7 @@ describe('Ego Shards: catálogo, coleção e configuração', () => {
     const db = shop();
     const v = db.premium.view('u');
     expect(db.premium.catalog('u').length).toBe(COSMETICS.length);
-    expect(db.premium.catalog('u').every((x) => x.price === x.def.price && x.onSale === x.def.live)).toBe(true);
+    expect(db.premium.catalog('u').every((x) => x.price === x.def.price && x.onSale === (x.def.live && !x.def.exclusive))).toBe(true);
     expect(v.packs.map((p) => [p.base, p.priceCents])).toEqual(DEFAULT_SHARD_PACKS.map((p) => [p.base, p.priceCents]));
     expect(v.packs.map((p) => p.order)).toEqual([1, 2, 3, 4, 5]);
     expect(v.collection).toEqual([]);

@@ -212,8 +212,8 @@ export const PASS_ADMIN_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody
         { name: "nivel", description: `Nível (1–${PASS_LEVELS})`, type: ApplicationCommandOptionType.Integer, required: true, min_value: 1, max_value: PASS_LEVELS },
         { name: "trilha", description: "Trilha", type: ApplicationCommandOptionType.String, required: true, choices: TRACK_CHOICES },
         { name: "tipo", description: "Tipo (vazio + remover = tira)", type: ApplicationCommandOptionType.String, choices: PASS_REWARD_TYPES.map((t) => ({ name: t, value: t })) },
-        { name: "quantidade", description: "Moedas, Shards, XP ou material", type: ApplicationCommandOptionType.Integer, min_value: 1 },
-        { name: "valor", description: "Material, raridade (comum/rara/epica/lendaria), id do Flow ou do visual", type: ApplicationCommandOptionType.String },
+        { name: "quantidade", description: "Moedas, Shards, XP, material ou giros", type: ApplicationCommandOptionType.Integer, min_value: 1 },
+        { name: "valor", description: "Material, raridade (comum/rara/epica/lendaria), giro (linhagem/flow/traco), id do Flow ou do visual", type: ApplicationCommandOptionType.String },
         { name: "remover", description: "Tira a recompensa desse nível", type: ApplicationCommandOptionType.Boolean },
       ],
     },
@@ -265,6 +265,8 @@ function rewardFrom(tipo: string, qtd: number | null, valor: string | null): Pas
       return qtd ? ({ type: tipo, amount: qtd } as PassReward) : "Informe a quantidade.";
     case "material":
       return qtd && valor ? { type: "material", material: valor as never, amount: qtd } : "Informe o material (valor) e a quantidade.";
+    case "giro":
+      return qtd && valor ? { type: "giro", kind: valor as never, amount: qtd } : "Informe o giro (valor: linhagem, flow ou traco) e a quantidade.";
     case "item":
       return valor ? { type: "item", rarity: valor as never } : "Informe a raridade (valor).";
     case "flow":

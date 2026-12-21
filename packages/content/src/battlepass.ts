@@ -6,10 +6,11 @@
 //   (partida, treino, mensagem de RP, missão, evento oficial). Quanto cada atividade vale fica no servidor (PASS_XP_DEFAULT,
 //   editável por /admin passe-xp).
 // - Recompensas usam os tipos que a economia e o inventário já entregam: moedas, Ego Shards, materiais,
-//   equipamento (sorteado na raridade dada), XP de personagem, Flow exclusivo e visual.
+//   equipamento (sorteado na raridade dada), XP de personagem, giro grátis (linhagem, Flow ou traço), Flow exclusivo e visual.
 
 import { getCosmetic } from './premium';
 import { getFlow } from './flows';
+import { FREE_ROLL_KINDS, FREE_ROLL_LABEL, type FreeRolls } from './codes';
 import { GEAR_SLOTS, MATERIAL_LABEL, type GearSlot, type ItemRarity, type MaterialId } from './items';
 
 export const PASS_LEVELS = 50;
@@ -23,10 +24,11 @@ export type PassReward =
   | { type: 'material'; material: MaterialId; amount: number }
   | { type: 'item'; rarity: ItemRarity; slot?: GearSlot }
   | { type: 'xp'; amount: number }
+  | { type: 'giro'; kind: keyof FreeRolls; amount: number }
   | { type: 'flow'; id: string }
   | { type: 'cosmetico'; id: string };
 
-export const PASS_REWARD_TYPES: PassReward['type'][] = ['moedas', 'shards', 'material', 'item', 'xp', 'flow', 'cosmetico'];
+export const PASS_REWARD_TYPES: PassReward['type'][] = ['moedas', 'shards', 'material', 'item', 'xp', 'giro', 'flow', 'cosmetico'];
 
 /** XP para ir de um nível ao seguinte, por faixa (`upTo` = último nível de partida da faixa). */
 export interface PassXpBand {
@@ -58,6 +60,7 @@ export const PASS_LIMITS = {
   shards: 10_000,
   material: 10_000,
   xp: 100_000,
+  giros: 100,
 } as const;
 
 export const PASS_DEFAULT_PRICE = 550;
@@ -168,6 +171,9 @@ export function passRewardProblem(r: unknown): string | null {
       return posInt(x.amount, PASS_LIMITS.shards) ? null : 'Shards: quantidade inválida';
     case 'xp':
       return posInt(x.amount, PASS_LIMITS.xp) ? null : 'XP: quantidade inválida';
+    case 'giro':
+      if (!(FREE_ROLL_KINDS as readonly string[]).includes(x.kind)) return `giro "${x.kind}" não existe (linhagem, flow ou traco)`;
+      return posInt(x.amount, PASS_LIMITS.giros) ? null : 'giro: quantidade inválida';
     case 'material':
       if (!MATERIALS.has(x.material)) return `material "${x.material}" não existe`;
       return posInt(x.amount, PASS_LIMITS.material) ? null : 'material: quantidade inválida';
@@ -243,6 +249,8 @@ export function passRewardLabel(r: PassReward | null | undefined): string {
       return `${n(r.amount)} Ego Shards`;
     case 'xp':
       return `${n(r.amount)} XP de personagem`;
+    case 'giro':
+      return `${n(r.amount)} ${FREE_ROLL_LABEL[r.kind][r.amount === 1 ? 'one' : 'many']}`;
     case 'material':
       return `${n(r.amount)}× ${MATERIAL_LABEL[r.material] ?? r.material}`;
     case 'item':
@@ -259,8 +267,14 @@ export const PASS_REWARD_ICON: Record<PassReward['type'], string> = {
   moedas: 'moeda-jogo',
   shards: 'moeda-premium',
   xp: 'xp',
+  giro: 'giro',
   material: 'bau',
   item: 'chuteira',
   flow: 'fluxo',
   cosmetico: 'loja',
 };
+
+/** Ícone do giro grátis por tipo (o mesmo do /codigo e do boost). */
+export const FREE_ROLL_ICON: Record<keyof FreeRolls, string> = { linhagem: 'giro', flow: 'fluxo', traco: 'ficha-traco' };
+/** Nome curto do giro, para caber na célula do passe. */
+export const FREE_ROLL_SHORT: Record<keyof FreeRolls, string> = { linhagem: 'Linhagem', flow: 'Flow', traco: 'Traço' };

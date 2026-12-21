@@ -1,7 +1,7 @@
 // Passe de batalha do portal: temporada, nível, próximo prêmio grande e a trilha horizontal dos 50 níveis.
 // Só desenha: o resgate e a compra vão para /api/site/action, e o servidor confere de novo.
 
-import { MATERIAL_LABEL, PASS_XP_LABEL, SLOTS, getCosmetic, getFlow, type PassReward, type PassXpConfig } from "@ego/content";
+import { FREE_ROLL_ICON, FREE_ROLL_SHORT, MATERIAL_LABEL, PASS_XP_LABEL, SLOTS, getCosmetic, getFlow, type PassReward, type PassXpConfig } from "@ego/content";
 import { MATERIAL_ICON, RARITY_LABEL, icon, slotIcon } from "../icons";
 import { faiscas } from "./festa";
 import { flowArte } from "./glyphs";
@@ -22,6 +22,8 @@ export function premio(r: PassReward): Premio {
       return { arte: icon("moeda-premium"), icone: "moeda-premium", nome: "Ego Shards", qtd: r.amount, rar: "rara" };
     case "xp":
       return { arte: icon("xp"), icone: "xp", nome: "XP", qtd: r.amount, rar: "comum" };
+    case "giro":
+      return { arte: icon(FREE_ROLL_ICON[r.kind]), icone: FREE_ROLL_ICON[r.kind], nome: r.amount === 1 ? `Giro de ${FREE_ROLL_SHORT[r.kind]}` : `Giros de ${FREE_ROLL_SHORT[r.kind]}`, qtd: r.amount, rar: r.kind === "linhagem" ? "rara" : "epica" };
     case "material":
       return { arte: icon(MATERIAL_ICON[r.material]), icone: MATERIAL_ICON[r.material], nome: MATERIAL_LABEL[r.material], qtd: r.amount, rar: "comum" };
     case "item": {

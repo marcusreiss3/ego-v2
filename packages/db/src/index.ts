@@ -1358,6 +1358,12 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         repo.grant(id, { items: [it] }, reason);
         return;
       }
+      case 'giro': {
+        const c = repo.getCharacter(id) ?? fail('Sem ficha');
+        c.freeRolls[r.kind] += r.amount;
+        repo.saveCharacter(c);
+        return;
+      }
       case 'shards': {
         const g = repo.grantShards(id, r.amount, reason);
         if (!g.ok) fail(g.error);

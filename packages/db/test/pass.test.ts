@@ -1,4 +1,5 @@
 import { PASS_LEVELS, passXpForLevel, type PassReward, type PassSeasonData } from '@ego/content';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { openDb, type Repo } from '../src/index';
 
@@ -211,5 +212,34 @@ describe('Passe de Batalha: premium e resgates', () => {
     clock.t = T0 + 34 * DAY;
     expect(db.pass.view('a').season).toBeNull();
     expect(db.pass.claim('a', 3, 'free').ok).toBe(false);
+  });
+});
+
+describe('Passe de Batalha: giros e visuais exclusivos', () => {
+  it('a temporada de exemplo importa completa', () => {
+    const { db } = world();
+    const raw = JSON.parse(readFileSync(new URL('../../../docs/passe-temporada-exemplo.json', import.meta.url), 'utf8'));
+    expect(db.pass.importSeason('t1', raw).ok).toBe(true);
+    expect(db.pass.season('t1')!.problems).toEqual([]);
+  });
+
+  it('giro do passe vira giro grátis; visual exclusivo chega pelo passe e nunca fica à venda', () => {
+    const { db } = world();
+    expect(db.pass.importSeason('x', { rewards: { free: { 1: { type: 'giro', kind: 'nada', amount: 1 } } } }).ok).toBe(false);
+    const base = fullSeason();
+    base.rewards!.free[1] = { type: 'giro', kind: 'traco', amount: 2 };
+    base.rewards!.premium[1] = { type: 'cosmetico', id: 'aura-desafiante' };
+    expect(db.pass.saveSeason('s1', base).ok).toBe(true);
+    expect(db.pass.publish('s1', 'staff').ok).toBe(true);
+
+    const antes = db.getCharacter('a')!.freeRolls.traco;
+    expect(db.pass.claim('a', 1, 'free').ok).toBe(true);
+    expect(db.getCharacter('a')!.freeRolls.traco).toBe(antes + 2);
+
+    expect(db.premium.catalog('a').find((x) => x.def.id === 'aura-desafiante')!.onSale).toBe(false);
+    db.grantShards('a', 550, 'teste');
+    expect(db.pass.buyPremium('a').ok).toBe(true);
+    expect(db.pass.claim('a', 1, 'premium').ok).toBe(true);
+    expect(db.premium.catalog('a').find((x) => x.def.id === 'aura-desafiante')!.owned).toBe(true);
   });
 });

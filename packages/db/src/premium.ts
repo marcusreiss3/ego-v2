@@ -402,7 +402,7 @@ export function createPremiumStore(d: Deps): PremiumStore {
       return COSMETICS.map((def) => {
         const cfg = c.items[def.id];
         const price = cfg?.price ?? null;
-        return { def, price, onSale: !!cfg?.enabled && price !== null && def.live, owned: own.has(def.id), equipped: eq.has(def.id) };
+        return { def, price, onSale: !!cfg?.enabled && price !== null && def.live && !def.exclusive, owned: own.has(def.id), equipped: eq.has(def.id) };
       });
     },
 

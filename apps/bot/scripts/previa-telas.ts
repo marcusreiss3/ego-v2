@@ -2,7 +2,7 @@
 // Não fala com o Discord. Uso (de apps/bot): node --import tsx scripts/previa-telas.ts <pasta-de-saída> [filtro]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
-import { PASS_LEVELS, REGIONAL_TEAMS, allLineages, rollItem, type GearSlot, type ItemRarity, type PassReward } from "@ego/content";
+import { REGIONAL_TEAMS, allLineages, rollItem, type GearSlot, type ItemRarity, type PassReward } from "@ego/content";
 import { openDb, emptyLine } from "@ego/db";
 import * as A from "../src/art/telas";
 import * as EA from "../src/event-art";
@@ -49,6 +49,8 @@ const telas: Record<string, () => Promise<Buffer | Buffer[]>> = {
   loja: () => A.lojaArt(repo, uid),
   pacotes: () => A.pacotesArt(repo, uid),
   passe: () => A.passeArt(repo.pass.view(uid), 0),
+  "passe-p5": () => A.passeArt(repo.pass.view(uid), 4),
+  "passe-p9": () => A.passeArt(repo.pass.view(uid), 9),
   tutorial: () => A.tutorialArt(repo.tutorial.view(uid)),
   ficha: () => A.fichaArt({ nome: "Kenji Mori", idade: 15, sexo: "Masculino", linhagem: raridades[2].id, traco: null, personagem: "Personagem de Teste", obra: "Obra de Teste", imagem: null }, { texto: "APROVADA", cor: COR.ok, rotulo: "Ficha #12" }),
   "ficha-etapas": () => A.etapasArt({ rotulo: "Criação de ficha · etapa 4 de 6", titulo: "Linhagem", icone: "ficha-linhagem", cenario: "bg-corredor", lado: "50%", etapas: [["Nome", "ficha-nome"], ["Idade", "ficha-idade"], ["Sexo", "ficha-sexo"], ["Linhagem", "ficha-linhagem"], ["Traço", "ficha-traco"], ["Aparência", "ficha-aparencia"]].map(([nome, icone], i) => ({ nome, icone, feita: i < 3, atual: i === 3 })) }),
@@ -63,11 +65,9 @@ repo.grantShards(uid, 1200, "apoio");
 repo.premium.deliverPaid(uid, "aura-rubra", 0, "teste", "teste");
 repo.premium.setFirstPurchase(true, 50);
 repo.weekly.setConfig({ enabled: true, discount: { enabled: true } });
-const free: Record<string, PassReward> = {}, premium: Record<string, PassReward> = {};
-for (let lv = 1; lv <= PASS_LEVELS; lv++) {
-  if (lv % 2) free[lv] = lv % 3 ? { type: "moedas", amount: 100 * lv } : { type: "material", material: "fragmento", amount: lv };
-  premium[lv] = lv === 3 ? { type: "cosmetico", id: "moldura-ouro" } : lv === 5 ? { type: "item", rarity: "lendaria" } : { type: "shards", amount: 10 };
-}
+// recompensas da temporada de exemplo (docs/passe-temporada-exemplo.json), as mesmas que a staff importa
+const exemplo = JSON.parse(readFileSync(new URL("../../../docs/passe-temporada-exemplo.json", import.meta.url), "utf8")) as { rewards: { free: Record<string, PassReward>; premium: Record<string, PassReward> } };
+const { free, premium } = exemplo.rewards;
 repo.pass.saveSeason("t1", { name: "Temporada 1", startsAt: Date.now() - 1000, endsAt: Date.now() + 30 * 86_400_000, rewards: { free, premium } });
 const pub = repo.pass.publish("t1", "staff");
 if (!pub.ok) throw new Error(pub.error);

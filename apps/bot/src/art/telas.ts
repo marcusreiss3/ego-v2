@@ -14,6 +14,10 @@ import {
   MAX_RESONANCE,
   MAX_TRAIT_SLOTS,
   PASS_REWARD_ICON,
+  FREE_ROLL_ICON,
+  FREE_ROLL_SHORT,
+  getCosmetic,
+  type PassReward,
   PITY,
   SLOTS,
   TRAINING_CYCLE,
@@ -40,7 +44,7 @@ import {
 import { capsOf, dayKey, lineageSlotsAt, type CharacterRow, type MissionRow, type PassView, type Repo, type SpinResult, type TutorialView } from "@ego/db";
 import { photoOf } from "../profile-card";
 import { staminaOf } from "../traits-ui";
-import { ALTURA_MAX, ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, fotoChanfrada, fotoHexagono, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
+import { ALTURA_MAX, ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, temIcone, fotoChanfrada, fotoHexagono, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
 
 const W = 1000;
 const M = 36;
@@ -558,6 +562,32 @@ const ROXO_PASSE = "#7C5CFF";
 /** Níveis por página: uma fileira só, com a trilha gratuita em cima e a premium embaixo. */
 export const PASSE_POR_PAGINA = 5;
 
+const MAT_ICONE = (m: string) => (m === "fragmento" ? m : m.startsWith("essencia_") ? m.replace("_", "-") : `material-${m}`);
+
+/** Arte da recompensa do passe: o ícone certo de cada coisa; visual sem arte própria vira a prévia nas cores dele. */
+function iconeRecompensa(t: Tela, r: PassReward, cx: number, cy: number, tam: number, op: number) {
+  switch (r.type) {
+    case "giro":
+      return void t.icone(FREE_ROLL_ICON[r.kind], cx, cy, tam, op);
+    case "material":
+      return void t.icone(MAT_ICONE(r.material), cx, cy, tam, op);
+    case "item":
+      return void t.icone(r.slot ? (r.slot === "luvas" ? "luvas-goleiro" : r.slot) : "chuteira", cx, cy, tam, op);
+    case "flow":
+      return void t.icone(temIcone(`flow-${r.id}`) ? `flow-${r.id}` : "fluxo", cx, cy, tam, op);
+    case "cosmetico": {
+      const c = getCosmetic(r.id);
+      if (c?.icon && temIcone(c.icon)) return void t.icone(c.icon, cx, cy, tam, op);
+      if (!c) return void t.icone("loja", cx, cy, tam, op);
+      const [a, b] = c.preview.colors, id = `cp${r.id.replace(/[^a-z0-9]/g, "")}${Math.round(cx)}${Math.round(cy)}`, rr = tam * 0.46;
+      t.svg(`<defs><radialGradient id="${id}"><stop offset="0.35" stop-color="${b}" stop-opacity="0.9"/><stop offset="1" stop-color="${a}" stop-opacity="0.15"/></radialGradient><linearGradient id="${id}l" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><g opacity="${op}"><circle cx="${cx}" cy="${cy}" r="${rr}" fill="url(#${id})"/><circle cx="${cx}" cy="${cy}" r="${rr - 4}" fill="none" stroke="url(#${id}l)" stroke-width="7"/></g>`);
+      return void t.icone(`visual-${c.kind}`, cx, cy, tam * 0.6, op);
+    }
+    default:
+      return void t.icone(PASS_REWARD_ICON[r.type], cx, cy, tam, op);
+  }
+}
+
 export async function passeArt(v: PassView, pagina: number): Promise<Buffer[]> {
   const s = v.season!;
   const t = new Tela(W, 826, ROXO_PASSE).cortar(536).cenario("bg-passe", { escuro: 0.5 }).cabecalho("passe-temporada", v.premium ? "Premium ativo" : "Trilha gratuita", s.name, { max: 570 });
@@ -575,9 +605,9 @@ export async function passeArt(v: PassView, pagina: number): Promise<Buffer[]> {
       const cor = pronto ? COR.ouro : feito ? COR.ok : prem ? ROXO_PASSE : COR.fio;
       t.painel(x, cy, cw, 200, { corte: 18, cor, fundo: prem ? "#1A1240" : COR.painel, fio: pronto ? 4 : 2 });
       if (!q.reward) return void t.txt("—", x + cw / 2, cy + 100, 34, { a: "c", cor: COR.apagado });
-      t.icone(PASS_REWARD_ICON[q.reward.type], x + cw / 2, cy + 82, 116, feito ? 0.35 : preso ? 0.75 : 1);
-      t.txt("amount" in q.reward ? `${q.reward.type === "material" ? "×" : ""}${mil(q.reward.amount)}` : q.label.replace(/^Equipamento /, "").replace(/^Flow: /, ""), x + cw / 2, cy + 168, 32, { a: "c", max: cw - 18, min: 18, cor: feito ? COR.apagado : COR.texto });
-      if (feito) selo(t, "ok", x + cw / 2, cy + 82, 36);
+      iconeRecompensa(t, q.reward, x + cw / 2, cy + 82, 116, feito ? 0.35 : preso ? 0.75 : 1);
+      t.txt(q.reward.type === "giro" ? `${q.reward.amount}× ${FREE_ROLL_SHORT[q.reward.kind]}` : "amount" in q.reward ? `${q.reward.type === "material" ? "×" : ""}${mil(q.reward.amount)}` : q.label.replace(/^Equipamento /, "").replace(/^Flow: /, ""), x + cw / 2, cy + 168, 32, { a: "c", max: cw - 18, min: 18, cor: feito ? COR.apagado : COR.texto });
+      if (feito) selo(t, "ok", x + cw - 32, cy + 32, 24);
       else if (preso) t.icone(est === "premium" ? "premium" : "area-trancada", x + cw - 30, cy + 30, 42);
       else if (pronto) t.svg(`<circle cx="${x + cw - 26}" cy="${cy + 26}" r="12" fill="${COR.ouro}"/>`);
     };

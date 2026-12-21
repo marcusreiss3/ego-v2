@@ -51,6 +51,13 @@ export interface CosmeticDef {
    * não definir outro por /admin loja-item; com ele, todo visual pronto já entra publicado no sorteio.
    */
   price: number;
+  /**
+   * Exclusivo de uma fonte (ex.: 'passe'): nunca entra na loja semanal, só chega por ela. O efeito em campo reaproveita
+   * um `fx` pronto com as cores do item; a arte própria (ícone no /passe, no portal e na coleção) fica em `icon`.
+   */
+  exclusive?: 'passe';
+  /** Arte própria do visual (assets/icons/<icon>.png). Sem o arquivo, o bot e o portal desenham a prévia de cores. */
+  icon?: string;
   /** Caixas e giros: chances mostradas ANTES da compra (obrigatório para qualquer item com sorteio). */
   odds?: { label: string; chance: number }[];
 }
@@ -90,6 +97,9 @@ const RAW: (Omit<CosmeticDef, 'price'> & { price?: number })[] = [
   { id: 'comemoracao-coroa', kind: 'comemoracao', fx: 'coroa', rarity: 'lendaria', name: 'Comemoração Coroa', desc: 'Uma coroa surge sobre o jogador depois do gol.', preview: { colors: ['#f5c542', '#a855f7'] }, live: true },
   { id: 'trilha-cometa', kind: 'trilha', fx: 'cometa', rarity: 'lendaria', name: 'Trilha Cometa', desc: 'Uma cauda de luz branca e violeta que acompanha cada corrida.', preview: { colors: ['#c4b5fd', '#ffffff'] }, live: true },
   { id: 'entrada-fenix', kind: 'entrada', fx: 'pilar', rarity: 'lendaria', name: 'Entrada Fênix', desc: 'Um pilar de fogo sobe do gramado no apito inicial.', preview: { colors: ['#ff7a18', '#ffd166'] }, live: true },
+  // ---------- exclusivos do passe de batalha (nunca na loja semanal) ----------
+  { id: 'moldura-desafiante', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura Desafiante', desc: 'Exclusiva do Passe Premium da Temporada 1: contorno violeta do passe correndo até o ciano.', preview: { colors: ['#7c5cff', '#22d3ee'] }, live: true, exclusive: 'passe', icon: 'cosmetico-moldura-desafiante' },
+  { id: 'aura-desafiante', kind: 'aura', fx: 'faiscas-ouro', rarity: 'lendaria', name: 'Aura do Desafiante', desc: 'Exclusiva do nível 50 do Passe Premium da Temporada 1: faíscas violeta e ouro subindo em volta do jogador.', preview: { colors: ['#7c5cff', '#f5c542'] }, live: true, exclusive: 'passe', icon: 'cosmetico-aura-desafiante' },
   // ---------- míticas (só aparecem por chance na loja semanal) ----------
   { id: 'aura-eclipse', kind: 'aura', fx: 'eclipse', rarity: 'mitica', name: 'Aura Eclipse', desc: 'Violeta escuro com borda clara.', preview: { colors: ['#4c1d95', '#e9d5ff'] }, live: true },
   { id: 'aura-singularidade', kind: 'aura', fx: 'vortice', rarity: 'mitica', name: 'Aura Singularidade', desc: 'Um vórtice violeta e ciano que puxa a luz para dentro e sobe em espiral.', preview: { colors: ['#7c3aed', '#22d3ee'] }, live: true },

@@ -984,6 +984,8 @@ export const GUIDES: Guide[] = [
         'O XP do passe é separado do XP do personagem e conta só para a temporada ativa na hora da atividade.',
         `O **Premium** custa Ego Shards (${PASS_DEFAULT_PRICE} por padrão). Comprado no meio da temporada, libera na hora as recompensas Premium dos níveis que você já passou.`,
         'Cada recompensa se resgata uma vez por trilha. Depois que a temporada acaba ainda há alguns dias para resgatar.',
+        'Recompensas: moedas, Ego Shards, materiais, equipamento, **giros grátis** (linhagem, Flow e traço), Flow exclusivo e visuais. Giro grátis fica guardado até você usar: linhagem no `/giro`, Flow no portal (a partir do nível 15) e traço no `/perfil` ou no portal.',
+        'Alguns visuais e Flows são **exclusivos do passe**: não aparecem na loja semanal nem no giro.',
       ] },
       { t: 'h', text: 'Como ganhar XP de passe' },
       { t: 'table', head: ['Atividade', 'XP'], rows: Object.entries(PASS_XP_DEFAULT).map(([k, v]) => [PASS_XP_LABEL[k as keyof typeof PASS_XP_LABEL] ?? k, `${v}`]) },

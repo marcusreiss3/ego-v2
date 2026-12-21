@@ -37,3 +37,5 @@ const comReserva = (nome: string, reserva: string, cls: string) => `<img class="
 export const flowArte = (id: string, cls = "ico") => comReserva(`flow-${id}`, "fluxo", cls);
 /** Tipo de visual: aura, moldura, trilha, entrada ou comemoração (assets/icons/visual-*.png). */
 export const visualArte = (kind: string, cls = "ico") => comReserva(`visual-${kind}`, "premium", cls);
+/** Arte de um visual: a própria (exclusivos do passe, `def.icon`) ou a do tipo. */
+export const cosArte = (def: { kind: string; icon?: string }, cls = "ico") => (def.icon ? comReserva(def.icon, `visual-${def.kind}`, cls) : visualArte(def.kind, cls));

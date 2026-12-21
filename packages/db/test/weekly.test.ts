@@ -160,7 +160,7 @@ describe('Loja semanal: desligada e reset do dev', () => {
     const dv = db.weekly.view(DEV);
     expect(dv).toMatchObject({ visible: true, dev: true, enabled: false });
     expect(dv.offers.length).toBe(5);
-    expect(dv.admin).toMatchObject({ published: COSMETICS.length, accounts: 1 });
+    expect(dv.admin).toMatchObject({ published: COSMETICS.filter((c) => !c.exclusive).length, accounts: 1 });
     db.grantShards(DEV, 5000, 'teste');
     expect(db.weekly.buy(DEV, dv.offers[0].id).ok).toBe(true);
   });

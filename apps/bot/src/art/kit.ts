@@ -11,6 +11,8 @@ import { ATTR_LABEL, type AttrKey, type Rarity } from "@ego/content";
 
 const asset = (p: string) => fileURLToPath(new URL(`../../assets/${p}`, import.meta.url));
 const iconFile = (p: string) => fileURLToPath(new URL(`../../../../assets/icons/${p}.png`, import.meta.url));
+/** O ícone já existe em assets/icons? (artes novas chegam depois do código) */
+export const temIcone = (nome: string) => existsSync(iconFile(nome));
 
 // ---------- tema ----------
 
