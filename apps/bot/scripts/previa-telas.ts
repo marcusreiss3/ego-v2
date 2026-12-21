@@ -1,6 +1,6 @@
 // Desenha todas as telas em imagem com dados de teste (banco em memória) e grava os arquivos para conferir no olho.
 // Não fala com o Discord. Uso (de apps/bot): node --import tsx scripts/previa-telas.ts <pasta-de-saída> [filtro]
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
 import { PASS_LEVELS, REGIONAL_TEAMS, allLineages, rollItem, type GearSlot, type ItemRarity, type PassReward } from "@ego/content";
 import { openDb, emptyLine } from "@ego/db";
@@ -44,7 +44,7 @@ const telas: Record<string, () => Promise<Buffer | Buffer[]>> = {
   "treino-vazio": () => A.treinoArt(repo, C()),
   treino: () => { repo.progress.chooseFocus(uid, "finalizacao"); repo.progress.training.recordSession(uid, { source: "rp", ref: "s1" }); return A.treinoArt(repo, C()); },
   builds: () => A.buildsArt(repo, C()),
-  ranking: () => A.rankingArt(["Kenji Mori", "Aoi Tanabe", "Ren Kurosawa Filho", "Haru", "Daichi", "Sora Nakamura", "Yuto", "Riku", "Jogador Com Nome Bem Comprido", "Teo"].map((name, i) => ({ name, discordId: i === 5 ? uid : String(i), value: 40 - i * 3, level: 40 - i * 3, lineage: raridades[(4 - (i % 5))].id })), "Gols", (p) => `${p.value} gols`, uid),
+  ranking: () => A.rankingArt(["Kenji Mori", "Aoi Tanabe", "Ren Kurosawa Filho", "Haru", "Daichi", "Sora Nakamura", "Yuto", "Riku", "Jogador Com Nome Bem Comprido", "Teo"].map((name, i) => ({ name, discordId: i === 5 ? uid : String(i), value: 40 - i * 3, level: 40 - i * 3, lineage: raridades[(4 - (i % 5))].id })), "Gols", (p) => `${p.value} gols`, uid, ["carta-isagi", "carta-bachira", null].map((n) => (n ? readFileSync(`assets/art/${n}.webp`) : null))),
   tracos: () => A.tracosDaFicha({ ...C(), traits: C().traits.length ? C().traits : [repo.rollTrait(uid)].map(() => C().traits[0]).filter(Boolean) as string[] }),
   loja: () => A.lojaArt(repo, uid),
   pacotes: () => A.pacotesArt(repo, uid),

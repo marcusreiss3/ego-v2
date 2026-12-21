@@ -17,7 +17,7 @@ import {
 import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
 import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, teammates } from './grid';
-import { addStatus, advanceActor, baseMoveRange, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
+import { addStatus, advanceActor, baseMoveRange, expireBeaten, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
 import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, Team, TurnInput, TurnResult, Zone } from './types';
 
 // ---------- movimento ----------
@@ -135,6 +135,8 @@ function keeperCanStand(s: MatchState, p: PlayerState, c: Cell): boolean {
 export function moveCells(s: MatchState, id: string, sprint = false): Cell[] {
   const m = modeOf(s);
   const p = getPlayer(s, id);
+  // Batido fica para trás: não anda até quem passou por ele jogar de novo
+  if (hasStatus(p, 'batido')) return [];
   const r = moveRange(s, p, sprint && canSprint(p));
   const straight = rangeBonus(s, p, 'movimento_reta');
   const rr = Math.min(m.moveCap, r + straight);
@@ -607,11 +609,8 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
     }
   }
   endOfTurn(p);
-  // batido dura até o fim do próximo turno do próprio time (o de agora, se foi aplicado antes)
-  for (const x of s.players) {
-    const b = x.team === p.team ? x.statuses.find((st) => st.id === 'batido') : undefined;
-    if (b && (b.since ?? -1) < s.turn) removeStatus(x, 'batido');
-  }
+  // batido dura até quem bateu jogar de novo (com teto em turnos do time do batido)
+  expireBeaten(s, p);
 
   s.turn++;
   s.teamTurns[p.team]++;

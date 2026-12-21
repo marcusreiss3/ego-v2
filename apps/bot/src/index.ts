@@ -323,6 +323,11 @@ client.on(Events.GuildCreate, async (g) => {
   await g.commands.set(COMMANDS.map(soAdmin));
 });
 
+/** Avatar do Discord de qualquer jogador (cache do cliente; busca na API com prazo curto). */
+const avatarOf = async (id: string): Promise<string | null> => {
+  const u = client.users.cache.get(id) ?? (await Promise.race([client.users.fetch(id), new Promise<null>((ok) => setTimeout(() => ok(null), 2000))]).catch(() => null));
+  return u ? u.displayAvatarURL({ size: 256, extension: "png" }) : null;
+};
 const whoOf = (u: { id: string; displayName?: string; username: string; displayAvatarURL: (o?: { size?: number; extension?: "png" }) => string }): Who => ({ id: u.id, name: u.displayName ?? u.username, avatar: u.displayAvatarURL({ size: 128, extension: "png" }) });
 const tutorial = setupTutorial(repo, whoOf);
 
@@ -435,7 +440,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     }
     case "ranking": {
       const kind = (i.options.getString("tipo") ?? "nivel") as RankKind;
-      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, kind, uid), { publico: true });
+      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, kind, uid, avatarOf), { publico: true });
     }
     case "jogar":
       return i.launchActivity();
@@ -806,7 +811,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
     }
 
     case "ranking":
-      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, args[0] as RankKind, uid), { noLugar: true });
+      return mostrar(i, RARITY_COLOR.lendaria, () => rankingScene(repo, args[0] as RankKind, uid, avatarOf), { noLugar: true });
   }
 }
 

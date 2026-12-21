@@ -5,6 +5,7 @@ import { ATTR_LABEL, getLineage, itemName, type AttrKey, type Item } from "@ego/
 import type { CharacterRow, Repo, SpinResult } from "@ego/db";
 import { atributosArt, buildsArt, giroArt, itemArt, linhagemArt, linhagensArt, missoesArt, mochilaArt, rankingArt, resultadoGiroArt, tracosDaFicha, treinoArt } from "./art/telas";
 import { finalScene } from "./giro-linhagem";
+import { SILHOUETTE, photoOf } from "./profile-card";
 import { buildsScreen, missionsScreen, trainingScreen, type MissionTab } from "./progress-screens";
 import { RANK_LABEL, attributes, backpack, gacha, gachaResult, itemDetail, lineages, ranking, traitsScreen, type RankKind } from "./screens";
 import { comArte, num, type Cena } from "./ui";
@@ -54,8 +55,17 @@ export const buildsScene = (repo: Repo, c: CharacterRow, msg = ""): Promise<Cena
 
 export const traitsScene = (c: CharacterRow, msg = ""): Promise<Cena> => comArte("tracos", "Traços do jogador", () => tracosDaFicha(c), (art) => traitsScreen(c, msg, art));
 
-export function rankingScene(repo: Repo, kind: RankKind, viewer: string): Promise<Cena> {
+/** Avatar do Discord de alguém (null se não achar). */
+export type AvatarOf = (discordId: string) => Promise<string | null>;
+
+export function rankingScene(repo: Repo, kind: RankKind, viewer: string, avatarOf?: AvatarOf): Promise<Cena> {
   const lista = repo.ranking(kind, 10);
+  // top 3: foto da ficha aprovada, senão o avatar do Discord (as três buscadas juntas); sem nenhuma, fica a gema
+  const fotos = () =>
+    Promise.all(lista.slice(0, 3).map(async (p) => {
+      const b = await photoOf(repo, p, (await avatarOf?.(p.discordId).catch(() => null)) ?? repo.getSetting(`avatar:${p.discordId}`));
+      return b === SILHOUETTE ? null : b;
+    }));
   const un = (p: (typeof lista)[number]) => (kind === "nivel" ? `nível ${p.level}` : `${num(p.value)} ${kind === "gols" ? (p.value === 1 ? "gol" : "gols") : p.value === 1 ? "vitória" : "vitórias"}`);
-  return comArte("ranking", `Ranking de ${RANK_LABEL[kind]}: ${lista.map((p, i) => `${i + 1}º ${p.name} (${un(p)})`).join(", ")}`, () => rankingArt(lista, RANK_LABEL[kind], un, viewer), (art) => ranking(repo, kind, viewer, art));
+  return comArte("ranking", `Ranking de ${RANK_LABEL[kind]}: ${lista.map((p, i) => `${i + 1}º ${p.name} (${un(p)})`).join(", ")}`, async () => rankingArt(lista, RANK_LABEL[kind], un, viewer, await fotos()), (art) => ranking(repo, kind, viewer, art));
 }
