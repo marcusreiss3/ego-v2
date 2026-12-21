@@ -20,6 +20,7 @@ import {
 import { botRefId, getLineage, getSchoolBot, isBotRef, schoolBots, SLOT_TAG } from "@ego/content";
 import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, PlannedMatch, Repo, TeamView } from "@ego/db";
 import type { ArtMatch } from "./event-art";
+import { CARGO_ESCOLA } from "./cargos";
 import { ButtonStyle, bar, btn, e, gallery, num, row, section, select, sep, emojiUrl, text, type Part } from "./ui";
 
 /** Arte gerada na hora (o bot desenha e anexa com este nome). */
@@ -480,15 +481,17 @@ const FLAVOR: Record<string, { intro: string; outro: string }> = {
  * Cronograma de uma rodada (no molde dos cronogramas de liga): título, chamada, lista "⚽ horário — escola VS
  * escola", fechamento, a arte dos confrontos e os botões. É a chamada quando a sala abre (menciona os inscritos).
  */
-export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[]; art: ArtSpec } {
+export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[]; roles: string[]; art: ArtSpec } {
   const ids = new Set<string>();
+  // cargo de cada escola que joga a rodada (marca a academia inteira, não só os inscritos)
+  const roles = [...new Set(ms.flatMap((m) => [m.home, m.away]).map((t) => CARGO_ESCOLA[t]).filter(Boolean))];
   for (const m of ms) for (const t of [m.home, m.away]) for (const p of repo.events.entries(ev.id).filter((x) => x.team === t)) ids.add(p.discordId);
   const first = ms[0];
   const janela = repo.events.windowMs(ev);
   const key = first.stage === "semi" ? "semi" : first.stage === "final" ? "final" : `r${Math.min(3, first.round)}`;
   const title = first.stage === "semi" ? "SEMIFINAIS" : first.stage === "final" ? "A GRANDE FINAL" : `${ordinal(first.round)} RODADA DE CONFRONTOS`;
   const f = FLAVOR[key] ?? FLAVOR.r1;
-  const who = [...ids].map(mention).join(" ");
+  const who = [...roles.map((r) => `<@&${r}>`), ...[...ids].map(mention)].join(" ");
   const lines = ms.map((m, i) => cronoLine({ home: m.home, away: m.away, at: m.scheduledAt, tag: m.stage === "semi" ? `SF${i + 1}` : m.stage === "final" ? undefined : stageTag(m), m }));
   return {
     parts: [
@@ -501,6 +504,7 @@ export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { p
       row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" }), btn("ev|-|minha", "Minha partida", { icon: "apito" }), btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" })),
     ],
     mentions: [...ids].filter((x) => /^\d+$/.test(x)),
+    roles,
     art: {
       file: "cronograma.webp",
       title: first.stage === "semi" ? "Semifinais" : first.stage === "final" ? "A Grande Final" : `${ordinal(first.round)} Rodada`,

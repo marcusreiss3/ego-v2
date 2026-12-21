@@ -31,7 +31,7 @@ import {
 import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
-import type { Cargos } from "./cargos";
+import { SEM_CLUBE, type Cargos } from "./cargos";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
@@ -101,7 +101,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     }
   }
 
-  async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
+  async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; roles?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
     if (!ev.channelId) return null;
     const ch = await client.channels.fetch(ev.channelId).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
@@ -109,7 +109,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.webp") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
     const files = [...(opts.art ? [opts.art] : []), ...(opts.anexos ?? [])];
     return ch
-      .send({ ...edit(card(color, shown)), files, allowedMentions: { users: opts.mentions ?? [] } })
+      .send({ ...edit(card(color, shown)), files, allowedMentions: { users: opts.mentions ?? [], roles: opts.roles ?? [] } })
       .catch((err) => (console.error("evento:", err), null));
   }
 
@@ -198,7 +198,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
           for (const t of times) {
             repo.events.patchData(ev.id, (d) => (d.pinged = [...(d.pinged ?? []), t]));
             const call = roundCallScreen(repo, ev, pending.filter((m) => m.scheduledAt === t));
-            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions, art: await render(call.art) });
+            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions, roles: call.roles, art: await render(call.art) });
           }
           for (const m of repo.events.dueForSim(ev.id)) simulate(m);
           // janela perto do fim: chama de novo quem ainda não jogou (só partidas com gente)
@@ -481,7 +481,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
       repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff, ...janela });
       await i.deferUpdate();
       const anuncio = await announceCena(repo, r.event);
-      const msg = await post(r.event, anuncio.parts, EVENT_COLOR, { anexos: anuncio.files });
+      const msg = await post(r.event, anuncio.parts, EVENT_COLOR, { roles: [SEM_CLUBE], anexos: anuncio.files });
       if (msg) repo.events.setMessage(r.event.id, ch, msg.id);
       return i.editReply(
         edit(
