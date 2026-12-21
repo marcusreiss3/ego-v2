@@ -48,6 +48,7 @@ import { FICHA_CFG, setupFicha } from "./ficha";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
 import { HONEYPOT_CHANNEL, setupHoneypot } from "./honeypot";
+import { setupVagas } from "./vagas";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
 import { marcarCanaisRp } from "./canais-rp";
@@ -282,6 +283,7 @@ const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
 const honeypot = setupHoneypot(client);
+const vagas = setupVagas(client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
 const premium = setupPremium(repo);
@@ -353,6 +355,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isModalSubmit()) {
       if (i.customId.startsWith("fcm|")) return await ficha.onModal(i);
       if (i.customId.startsWith("frm|")) return await ficha.onReviewModal(i);
+      if (i.customId === "vagam") return await vagas.onModal(i);
     }
   } catch (err) {
     console.error(err);
@@ -649,6 +652,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
+  if (cmd === "vaga") return i.isButton() ? vagas.onButton(i) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
