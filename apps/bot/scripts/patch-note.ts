@@ -26,10 +26,11 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 const VERSAO = "Patch Note 1.1";
 const SUBTITULO = "Temporada 1 do Passe de Batalha, a Vitrine Secreta aberta, regiro de traço e mais XP nas missões.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "5fac8c0";
+const DESDE = "2c72951";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
-// 1.1 (rascunho, ainda não no #update-logs): teste da staff em #chat-adm 1513669757365260500, 21/12/2026, com a Vitrine separada: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932
+// 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
+// (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */

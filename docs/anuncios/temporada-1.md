@@ -1,6 +1,6 @@
 # Rascunho para o próximo Patch Note: Temporada 1 do Passe + Vitrine Secreta
 
-Guardado para a próxima nota (skill `patch-note`, script `apps/bot/scripts/patch-note.ts`). Ainda **não postado**.
+**Postado** no Patch Note 1.1 (#update-logs, 21/12/2026). O texto final está em `apps/bot/scripts/patch-note.ts` (histórico do git).
 
 Antes de postar:
 - confira no log da Square `[lançamento] temporada-1: temporada importada, temporada publicada, Vitrine Secreta aberta`
