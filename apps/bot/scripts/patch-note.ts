@@ -27,7 +27,8 @@ const VERSAO = "Patch Note 1.0";
 const SUBTITULO = "Acréscimos e Batido na partida, Regionais todo dia, RP que paga XP e o metrô entre Tokyo e Kyoto.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "5fac8c0";
-// POSTADO (teste da staff, #chat-adm 1513669757365260500, 21/12/2026): MSG_IDS=1584598267742781602,1584598274113798247
+// POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
+// (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */

@@ -12,6 +12,8 @@ Visual dos containers: skill `container-discord`; cores: `.claude/tema-visual.md
 ## Constantes
 
 - **Canal e cargo vêm do `.env`**: `PATCH_CHANNEL` (canal de atualizações) e `PATCH_ROLE` (cargo chamado no rodapé).
+  Oficiais: canal **#update-logs `1511157510118310011`**, cargo **Updates `1511397450932420729`** (não é mencionável;
+  o bot notifica porque é administrador). Teste da staff: **#chat-adm `1513669757365260500`**, sem `PATCH_ROLE`.
   Sem os dois o script se recusa a postar. Se o usuário ainda não passou os ids, pergunte; não invente nem reaproveite
   `ANNOUNCE_CHANNEL`/`ANNOUNCE_ROLE` (são os anúncios de código, outro público).
 - **A faixa é sempre `BRAND` (`#3B6CFF`)**, o azul da marca. `card(BRAND, parts)` já faz isso no script.
