@@ -47,6 +47,7 @@ import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
+import { HONEYPOT_CHANNEL, setupHoneypot } from "./honeypot";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
 import { marcarCanaisRp } from "./canais-rp";
@@ -270,7 +271,7 @@ const WELCOME_ON = process.env.EGO_WELCOME !== "0";
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    ...(RP_ON ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
+    ...(RP_ON ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : HONEYPOT_CHANNEL ? [GatewayIntentBits.GuildMessages] : []),
     ...(WELCOME_ON ? [GatewayIntentBits.GuildMembers] : []),
   ],
 });
@@ -280,6 +281,7 @@ const events = setupEvents(repo, client, cargos);
 const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
+const honeypot = setupHoneypot(client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
 const premium = setupPremium(repo);
@@ -313,6 +315,7 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 client.on(Events.MessageCreate, (m) => boost.onMessage(m));
+client.on(Events.MessageCreate, (m) => void honeypot.onMessage(m));
 client.on(Events.GuildMemberUpdate, (old, m) => boost.onMemberUpdate(old, m));
 client.on(Events.GuildMemberRemove, (m) => boost.onMemberRemove(m));
 client.on(Events.GuildUpdate, (old, g) => boost.onGuildUpdate(old, g));
