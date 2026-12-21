@@ -64,3 +64,17 @@ export function nextReset(period: 'daily' | 'weekly', now = Date.now()): number 
   }
   return b;
 }
+
+/** Dia da semana (0 = domingo) e hora do relógio no fuso configurado. */
+export function localClock(now = Date.now(), tz = TZ): { wd: number; hour: number } {
+  const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(now)));
+  return { wd: parts(now, tz).wd, hour };
+}
+
+/** Instante em que o dia `day` (AAAA-MM-DD) marca `hour`:00 no fuso configurado. */
+export function atHourOn(day: string, hour: number, tz = TZ): number {
+  // começa 14 h antes da meia-noite UTC do dia (cobre fusos de -12 a +14) e anda até cair no dia certo
+  let at = nextHour(Date.parse(`${day}T00:00:00Z`) - 14 * 3_600_000, hour, tz);
+  for (let i = 0; i < 3 && dayKey(at, tz) < day; i++) at = nextHour(at + 1000, hour, tz);
+  return at;
+}

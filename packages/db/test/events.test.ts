@@ -1,6 +1,6 @@
 import { EVENT_RULES, acceptStatus, REGIONAL_TEAMS } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { emptyLine, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
+import { atHourOn, emptyLine, localClock, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
 
 function setup() {
   let t = 1_000_000;
@@ -330,6 +330,53 @@ describe('eventos: Jogos Regionais', () => {
     const after = repo.events.matches(id).map((m) => m.scheduledAt);
     expect(after.slice(0, 4)).toEqual(Array(4).fill(clock.now() + 60_000));
     expect(after.slice(4)).toEqual(before.slice(4));
+  });
+
+  it('calendário padrão: anúncio na segunda, grupos de terça a quinta, semis na sexta e final no sábado', () => {
+    const { repo, clock } = setup();
+    clock.advance(Date.parse('2026-12-21T10:00:00-03:00') - clock.now()); // segunda 10h
+    const ev = repo.events.create({ channelId: null });
+    const id = ev.ok ? ev.event.id : 0;
+    const terca = Date.parse('2026-12-22T15:00:00-03:00');
+    expect(repo.events.get(id)!.closesAt).toBe(Date.parse('2026-12-22T12:00:00-03:00'));
+    expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(terca);
+    clock.advance(repo.events.get(id)!.closesAt - clock.now() + 8_000);
+    repo.events.close(id);
+    const days = [...new Set([...repo.events.matches(id).map((m) => m.scheduledAt), ...repo.events.plannedKnockout(id).map((k) => k.at)])];
+    expect(days).toEqual([0, 1, 2, 3, 4].map((d) => terca + d * 86_400_000));
+    // anunciado de noite: continua no dia seguinte
+    const r2 = setup();
+    r2.clock.advance(Date.parse('2026-12-21T23:30:00-03:00') - r2.clock.now());
+    const e2 = r2.repo.events.create({ channelId: null });
+    expect(r2.repo.events.firstRoundAt(e2.ok ? e2.event : null!)).toBe(terca);
+  });
+
+  it('mudar a 1ª rodada: com inscrições abertas e depois do sorteio', () => {
+    const { repo, clock } = setup();
+    clock.advance(Date.parse('2026-12-21T09:00:00-03:00') - clock.now());
+    const ev = repo.events.create({ channelId: null, registrationMin: EVENT_RULES.defaults.registrationMin });
+    const id = ev.ok ? ev.event.id : 0;
+    expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(Date.parse('2026-12-23T15:00:00-03:00')); // quarta (tempos próprios)
+    const terca = atHourOn('2026-12-22', 15);
+    expect(terca).toBe(Date.parse('2026-12-22T15:00:00-03:00'));
+    const r = repo.events.reschedule(id, terca);
+    expect(r.ok).toBe(true);
+    expect(repo.events.get(id)!.closesAt).toBe(Date.parse('2026-12-22T12:00:00-03:00'));
+    expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(terca);
+    expect(repo.events.reschedule(id, clock.now() + 60_000).ok).toBe(false);
+    // depois do sorteio: as três rodadas andam juntas e a hora nova vira a abertura da janela
+    repo.events.close(id);
+    const quarta16 = atHourOn('2026-12-23', 16);
+    const r2 = repo.events.reschedule(id, quarta16);
+    expect(r2.ok && r2.times).toEqual([0, 1, 2].map((d) => quarta16 + d * 86_400_000));
+    expect(repo.events.get(id)!.cfg.startHour).toBe(16);
+    expect(repo.events.plannedKnockout(id)[0].at).toBe(quarta16 + 3 * 86_400_000);
+    expect(repo.events.reschedule(id, atHourOn('2026-12-23', 22)).ok).toBe(false); // janela passaria da meia-noite
+  });
+
+  it('relógio local: dia da semana e hora no fuso', () => {
+    expect(localClock(Date.parse('2026-12-21T10:00:00-03:00'))).toEqual({ wd: 1, hour: 10 });
+    expect(localClock(Date.parse('2026-12-21T01:30:00Z'))).toEqual({ wd: 0, hour: 22 });
   });
 
   it('aceite: maioria de cada escola; escola só de bots está pronta', () => {

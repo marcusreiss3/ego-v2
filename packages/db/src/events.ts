@@ -35,7 +35,16 @@ import {
 import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
 import type { RosterData } from './index';
-import { nextHour } from './time';
+import { nextHour, nextReset, timeZone } from './time';
+
+/**
+ * Calendário padrão com janela: a 1ª rodada abre no dia seguinte ao anúncio, na hora da janela, e as inscrições
+ * fecham `drawBeforeMin` antes dela (sorteio dos grupos e escalações automáticas).
+ */
+export function defaultSchedule(t: number, startHour: number): { firstAt: number; closesAt: number } {
+  const firstAt = nextHour(nextReset('daily', t), startHour);
+  return { firstAt, closesAt: Math.max(t + 60_000, firstAt - EVENT_RULES.defaults.drawBeforeMin * 60_000) };
+}
 
 export const EVENT_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS event (
@@ -112,6 +121,8 @@ export interface EventCfg {
   startHour?: number | null;
   /** Duração da janela em minutos (0 ou ausente = horário exato). */
   windowMin?: number;
+  /** Horário marcado da 1ª rodada (padrão do dia seguinte ou /eventoadm data); sem ele, conta do fim das inscrições. */
+  firstAt?: number | null;
   halfMs: number;
   intervalMs: number;
 }
@@ -573,6 +584,7 @@ export function createEventStore(d: EventDeps) {
   const windowMs = (ev: EventRow | null) => (ev?.cfg.startHour != null ? (ev.cfg.windowMin ?? 0) * 60_000 : 0);
   /** 1ª rodada: a espera depois do fim das inscrições; com janela, na abertura seguinte a ela. */
   const firstRound = (ev: EventRow, from: number) => {
+    if (ev.cfg.firstAt != null && ev.cfg.firstAt >= from) return ev.cfg.firstAt;
     const at = from + ev.cfg.firstMatchMin * 60_000;
     return windowMs(ev) ? nextHour(at, ev.cfg.startHour!) : at;
   };
@@ -601,7 +613,7 @@ export function createEventStore(d: EventDeps) {
     },
     get,
 
-    create(o: { kind?: EventKind; channelId: string | null; registrationMin: number; firstMatchMin?: number; roundGapMin?: number; maxDiff?: number; startHour?: number; endHour?: number }): EvResult<{ event: EventRow }> {
+    create(o: { kind?: EventKind; channelId: string | null; registrationMin?: number; firstMatchMin?: number; roundGapMin?: number; maxDiff?: number; startHour?: number; endHour?: number }): EvResult<{ event: EventRow }> {
       return tx(() => {
         if (store.active()) return { ok: false as const, error: 'Já existe um evento em andamento. Encerre ou cancele antes de criar outro.' };
         const D = EVENT_RULES.defaults;
@@ -622,10 +634,57 @@ export function createEventStore(d: EventDeps) {
           intervalMs: EVENT_RULES.intervalMs,
         };
         const t = now();
+        // sem tempos próprios: 1ª rodada no dia seguinte, na hora da janela; inscrições até o sorteio
+        const plan = startHour != null && o.registrationMin == null && o.firstMatchMin == null ? defaultSchedule(t, startHour) : null;
+        if (plan) cfg.firstAt = plan.firstAt;
+        const closesAt = plan?.closesAt ?? t + Math.max(1, o.registrationMin ?? D.registrationMin) * 60_000;
         const id = Number(
-          db.prepare("INSERT INTO event (kind, status, channel_id, closes_at, cfg, data, created_at) VALUES (?, 'inscricoes', ?, ?, ?, '{}', ?)").run(o.kind ?? 'regionais', o.channelId, t + Math.max(1, o.registrationMin) * 60_000, JSON.stringify(cfg), t).lastInsertRowid,
+          db.prepare("INSERT INTO event (kind, status, channel_id, closes_at, cfg, data, created_at) VALUES (?, 'inscricoes', ?, ?, ?, '{}', ?)").run(o.kind ?? 'regionais', o.channelId, closesAt, JSON.stringify(cfg), t).lastInsertRowid,
         );
         return { ok: true as const, event: get(id)! };
+      });
+    },
+
+    /**
+     * Muda o horário da 1ª rodada. Com inscrições abertas, elas passam a fechar `drawBeforeMin` antes; depois do
+     * sorteio, as três rodadas dos grupos andam junto (só enquanto nenhuma partida começou). Com janela diária, a hora
+     * pedida vira a nova hora de abertura de todas as rodadas.
+     */
+    reschedule(eventId: number, firstAt: number): EvResult<{ event: EventRow; times: number[] }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || (ev.status !== 'inscricoes' && ev.status !== 'grupos')) return { ok: false as const, error: 'Só dá para mudar a 1ª rodada antes ou logo depois do sorteio.' };
+        const t = now();
+        if (firstAt < t + EVENT_RULES.roomOpensMs) return { ok: false as const, error: 'O novo horário precisa ser pelo menos 10 minutos no futuro.' };
+        const groupMs = matches(eventId).filter((m) => m.stage === 'A' || m.stage === 'B');
+        if (groupMs.some((m) => m.status !== 'agendada')) return { ok: false as const, error: 'A fase de grupos já começou: não dá para mudar a 1ª rodada.' };
+        const cfg: EventCfg = { ...ev.cfg, firstAt };
+        if (windowMs(ev)) {
+          const hour = Number(new Intl.DateTimeFormat('en-CA', { timeZone: timeZone(), hour: '2-digit', hourCycle: 'h23' }).format(new Date(firstAt)));
+          if (hour * 60 + (cfg.windowMin ?? 0) > 24 * 60) return { ok: false as const, error: `Com a janela de ${(cfg.windowMin ?? 0) / 60} h, a sala precisa abrir até as ${24 - (cfg.windowMin ?? 0) / 60}h.` };
+          cfg.startHour = hour;
+        }
+        db.prepare('UPDATE event SET cfg = ? WHERE id = ?').run(JSON.stringify(cfg), eventId);
+        let next = get(eventId)!;
+        const times: number[] = [];
+        if (next.status === 'inscricoes') {
+          const D = EVENT_RULES.defaults;
+          db.prepare('UPDATE event SET closes_at = ? WHERE id = ?').run(Math.max(t + 60_000, firstAt - D.drawBeforeMin * 60_000), eventId);
+          times.push(firstAt);
+        } else {
+          let at = firstAt;
+          for (const r of [1, 2, 3]) {
+            if (r > 1) at = roundAfter(next, at);
+            db.prepare("UPDATE event_match SET scheduled_at = ? WHERE event_id = ? AND stage IN ('A','B') AND round = ?").run(at, eventId, r);
+            times.push(at);
+          }
+          // chamadas antigas não valem para os horários novos
+          next.data.pinged = [];
+          next.data.reminded = [];
+          saveData(eventId, next.data);
+        }
+        next = get(eventId)!;
+        return { ok: true as const, event: next, times };
       });
     },
 

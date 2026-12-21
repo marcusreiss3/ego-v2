@@ -59,9 +59,15 @@ export const EVENT_RULES = {
   staleMatchMs: 45 * 60_000,
   /** Convite da próxima etapa: sai até 24h depois do fim (padrão: 10 min). */
   nextStageDelayMs: 10 * 60_000,
-  /** Padrões do /eventoadm criar: uma semana (dia 1 inscrições, dia 2 sorteio, dias 3 a 5 grupos, dia 6 semis, dia 7 final). */
+  /**
+   * Padrões do /eventoadm criar: uma semana. Com a janela e sem tempos próprios, a 1ª rodada é no dia seguinte ao
+   * anúncio, na hora da janela (anúncio na segunda → grupos de terça a quinta, semis na sexta, final no sábado), e as
+   * inscrições fecham `drawBeforeMin` antes dela (sorteio e escalações).
+   */
   defaults: {
+    /** Só quando a staff pede minutos de inscrição (sem isso vale o calendário do dia seguinte). */
     registrationMin: 24 * 60,
+    drawBeforeMin: 3 * 60,
     /** Com janela: preparo mínimo antes da 1ª rodada (ela cai na próxima abertura da janela depois disso). */
     firstMatchMin: 12 * 60,
     roundGapMin: 24 * 60,

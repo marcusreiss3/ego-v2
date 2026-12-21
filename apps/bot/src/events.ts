@@ -3,7 +3,7 @@
 // paga os prêmios e solta o convite da próxima etapa). As partidas ao vivo rodam na Activity.
 
 import { EVENT_RULES, getRegionalTeam } from "@ego/content";
-import type { EventMatch, EventRow, Repo } from "@ego/db";
+import { atHourOn, dayKey, defaultSchedule, localClock, type EventMatch, type EventRow, type Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
 import {
   ApplicationCommandOptionType,
@@ -31,7 +31,7 @@ import {
 import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
-import { SEM_CLUBE, type Cargos } from "./cargos";
+import { CARGO_ESCOLA, SEM_CLUBE, type Cargos } from "./cargos";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
@@ -48,7 +48,7 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
         type: ApplicationCommandOptionType.Subcommand,
         options: [
           { name: "canal", description: "Canal do anúncio (padrão: este)", type: ApplicationCommandOptionType.Channel, channel_types: [ChannelType.GuildText, ChannelType.GuildAnnouncement] },
-          { name: "inscricoes_min", description: `Minutos de inscrição (padrão ${EVENT_RULES.defaults.registrationMin})`, type: ApplicationCommandOptionType.Integer, min_value: 1, max_value: 20160 },
+          { name: "inscricoes_min", description: "Minutos de inscrição (padrão: até 3h antes da 1ª rodada, no dia seguinte)", type: ApplicationCommandOptionType.Integer, min_value: 1, max_value: 20160 },
           { name: "primeira_partida_min", description: `Minutos até a 1ª rodada, em horário exato (sem janela)`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 10080 },
           { name: "intervalo_min", description: `Minutos entre rodadas, em horário exato (padrão: uma por dia)`, type: ApplicationCommandOptionType.Integer, min_value: 5, max_value: 1440 },
           { name: "hora_inicio", description: `Hora em que a sala abre a cada dia (padrão ${EVENT_RULES.defaults.startHour})`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 22 },
@@ -74,11 +74,28 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
           },
         ],
       },
+      {
+        name: "data",
+        description: "Muda o dia e a hora da 1ª rodada e avisa os jogadores no canal do evento",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          { name: "dia", description: "Dia da 1ª rodada (ex.: 22/12)", type: ApplicationCommandOptionType.String, required: true, min_length: 3, max_length: 10 },
+          { name: "hora", description: `Hora da 1ª rodada (padrão: a hora de abertura atual, ${EVENT_RULES.defaults.startHour}h)`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 23 },
+        ],
+      },
       { name: "status", description: "Situação do evento, partidas e próximo passo", type: ApplicationCommandOptionType.Subcommand },
       { name: "cancelar", description: "Cancela o evento em andamento (sem prêmios), com confirmação", type: ApplicationCommandOptionType.Subcommand },
     ],
   },
 ];
+
+/** Criação automática dos Regionais: toda segunda (EGO_TZ) a partir das 10h, no canal de eventos. */
+const AUTO = {
+  off: process.env.REGIONAIS_AUTO === "0",
+  channel: process.env.REGIONAIS_CHANNEL || "1511387438105235607",
+  weekday: 1,
+  hour: Number(process.env.REGIONAIS_AUTO_HORA ?? 10),
+};
 
 /** Minutos em texto curto: "30 min", "24h", "1h30". */
 const duracao = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
@@ -158,6 +175,53 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
 
   // ---------- relógio do evento ----------
 
+  /** Publica o anúncio do evento recém-criado (marcando o Sem Clube) e guarda a mensagem para as edições. */
+  async function publish(ev: EventRow) {
+    const anuncio = await announceCena(repo, ev);
+    const msg = await post(ev, anuncio.parts, EVENT_COLOR, { roles: [SEM_CLUBE], anexos: anuncio.files });
+    if (msg && ev.channelId) repo.events.setMessage(ev.id, ev.channelId, msg.id);
+    return msg;
+  }
+
+  /** Avisa no canal do evento que a 1ª rodada mudou (inscritos e, antes do sorteio, o Sem Clube; depois, as escolas). */
+  async function announceReschedule(ev: EventRow, times: number[]) {
+    refreshAnnouncement(ev.id);
+    const ids = repo.events.entries(ev.id).map((x) => x.discordId).filter((x) => /^\d+$/.test(x));
+    const roles = ev.status === "inscricoes" ? [SEM_CLUBE] : [...new Set(repo.events.entries(ev.id).map((x) => CARGO_ESCOLA[x.team]).filter(Boolean))];
+    const janela = repo.events.windowMs(ev);
+    const linhas =
+      ev.status === "inscricoes"
+        ? `${e("bola")} 1ª rodada: **${ts(times[0], "F")}** (${ts(times[0], "R")})\n${e("calendario-evento")} Inscrições agora fecham ${ts(ev.closesAt, "f")} (${ts(ev.closesAt, "R")})`
+        : times.map((t, k) => `${e("bola")} ${k + 1}ª rodada: **${ts(t, "F")}**`).join("\n") + `\n-# Semifinais e final continuam um dia depois de cada fase.`;
+    const parts = [
+      text(`## ${e("calendario-evento")} Mudança no cronograma — Jogos Regionais\nA 1ª rodada mudou de horário.\n\n${linhas}${janela ? `\n-# A sala abre nesse horário e a partida pode começar até ${duracao(janela / 60_000)} depois.` : ""} · horários no seu fuso`),
+      text([...roles.map((r) => `<@&${r}>`), ...ids.map((x) => `<@${x}>`)].join(" ") || "-# Ninguém inscrito ainda."),
+    ];
+    return post(ev, parts, EVENT_COLOR, { mentions: ids, roles });
+  }
+
+  /**
+   * Jogos Regionais toda semana: na segunda a partir das 10h (fuso do servidor) o bot cria o evento com o calendário
+   * padrão (1ª rodada na terça às 15h) e publica o anúncio. Uma vez por segunda; pula se já houver evento rolando.
+   */
+  async function autoWeekly() {
+    if (AUTO.off) return;
+    const t = Date.now();
+    const c = localClock(t);
+    if (c.wd !== AUTO.weekday || c.hour < AUTO.hour) return;
+    const key = `regionais_auto:${dayKey(t)}`;
+    if (repo.getSetting(key)) return;
+    const last = repo.events.latest();
+    if (repo.events.active() || (last && dayKey(last.createdAt) === dayKey(t))) return void repo.setSetting(key, "pulado");
+    // grava antes de publicar: se o bot cair no meio, não cria dois eventos
+    repo.setSetting(key, "criando");
+    const r = repo.events.create({ channelId: AUTO.channel });
+    if (!r.ok) return void repo.setSetting(key, `erro: ${r.error}`);
+    const msg = await publish(r.event);
+    repo.setSetting(key, String(r.event.id));
+    console.log(`regionais: evento #${r.event.id} criado sozinho${msg ? "" : ` (não consegui postar em #${AUTO.channel})`}`);
+  }
+
   async function onClosed(ev: EventRow) {
     refreshAnnouncement(ev.id);
     const s = await groupsCena(repo, ev);
@@ -184,6 +248,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     if (busy) return;
     busy = true;
     try {
+      await autoWeekly();
       let ev = repo.events.active();
       if (ev) {
         if (ev.status === "inscricoes" && Date.now() >= ev.closesAt) {
@@ -268,6 +333,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     return onAdmin(i);
   }
 
+  const mostrarAviso = (md: string) => edit(card(OK, [text(md)]));
+
   async function onAdmin(i: ChatInputCommandInteraction) {
     const sub = i.options.getSubcommand();
     const staff = i.user.id;
@@ -278,7 +345,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
       if (repo.events.active()) return i.reply(notice("Já existe um evento em andamento. Use **/eventoadm status**, **avancar** ou **cancelar**."));
       const ch = i.options.getChannel("canal")?.id ?? i.channelId;
       const D = EVENT_RULES.defaults;
-      const reg = i.options.getInteger("inscricoes_min") ?? D.registrationMin;
+      const regOpt = i.options.getInteger("inscricoes_min");
+      const reg = regOpt ?? D.registrationMin;
       const firstOpt = i.options.getInteger("primeira_partida_min");
       const gapOpt = i.options.getInteger("intervalo_min");
       const h1 = i.options.getInteger("hora_inicio");
@@ -291,19 +359,44 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
       if (!exato && gap !== 24 * 60) return i.reply(notice("A janela de horário só funciona com uma rodada por dia. Tire **intervalo_min** ou as horas."));
       if (!exato && fim <= ini) return i.reply(notice("A **hora_limite** precisa ser depois da **hora_inicio**."));
       const diff = i.options.getInteger("diferenca_max") ?? D.maxDiff;
-      const closes = Date.now() + reg * 60_000;
+      // sem tempos próprios: 1ª rodada no dia seguinte, na hora da janela
+      const plano = !exato && regOpt == null && firstOpt == null ? defaultSchedule(Date.now(), ini) : null;
+      const closes = plano?.closesAt ?? Date.now() + reg * 60_000;
       const md =
         `## ${e("trofeu-regional")} Publicar os Jogos Regionais?\n-# Confira antes: o anúncio sai em <#${ch}> para todo mundo\n` +
         `${e("calendario-evento")} Inscrições até ${ts(closes, "f")} (${ts(closes, "R")})\n` +
+        (plano ? `${e("bola")} 1ª rodada: **${ts(plano.firstAt, "F")}**\n` : "") +
         `${e("apito")} ${exato ? `1ª rodada **${duracao(first)}** depois · rodadas a cada **${duracao(gap)}**` : `Uma rodada por dia, das **${ini}h** às **${fim}h** (começa quando a maioria de cada escola aceitar)`} · 5 rodadas no total (3 de grupos, semifinais, final), todas no cronograma desde o sorteio\n` +
         `${e("area-trancada")} Trava de balanceamento: **${diff ? `diferença máx. ${diff}` : "desligada (bots completam)"}**`;
       return i.reply(
-        view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${reg}|${first}|${gap}|${diff}|${ini}|${fim}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),
+        view(card(EVENT_COLOR, [text(md), row(btn(`eva|${staff}|criar|${ch}|${regOpt ?? -1}|${firstOpt ?? -1}|${gap}|${diff}|${ini}|${fim}`, "Publicar evento", { style: ButtonStyle.Success, icon: "trofeu-regional" }), btn(`eva|${staff}|x`, "Cancelar"))]), { ephemeral: true }),
       );
     }
 
     const ev = repo.events.active() ?? repo.events.latest();
     if (!ev) return i.reply(notice("Nenhum evento. Crie com **/eventoadm criar**."));
+
+    if (sub === "data") {
+      const cur = repo.events.active();
+      if (!cur) return i.reply(notice("Não há evento em andamento."));
+      const m = i.options.getString("dia", true).trim().match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+      if (!m) return i.reply(notice("Use o dia no formato **DD/MM** (ex.: 22/12)."));
+      const hoje = dayKey();
+      let ano = m[3] ? Number(m[3].length === 2 ? `20${m[3]}` : m[3]) : Number(hoje.slice(0, 4));
+      const dia = (a: number) => `${a}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+      if (!m[3] && dia(ano) < hoje) ano++; // dezembro → janeiro
+      if (Number.isNaN(Date.parse(`${dia(ano)}T00:00:00Z`)) || Number(m[2]) > 12) return i.reply(notice("Dia inválido."));
+      const hora = i.options.getInteger("hora") ?? cur.cfg.startHour ?? EVENT_RULES.defaults.startHour;
+      const r = repo.events.reschedule(cur.id, atHourOn(dia(ano), hora));
+      audit("data", { event: cur.id, dia: dia(ano), hora, ok: r.ok });
+      if (!r.ok) return i.reply(notice(`${e("area-trancada")} ${r.error}`));
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const sent = await announceReschedule(r.event, r.times);
+      void tick();
+      return i.editReply(
+        mostrarAviso(`${e("calendario-evento")} 1ª rodada agora é ${ts(r.times[0], "F")}.${r.event.status === "inscricoes" ? ` Inscrições fecham ${ts(r.event.closesAt, "f")}.` : ""}\n-# ${sent ? "Jogadores avisados no canal do evento e anúncio atualizado." : "Não consegui avisar no canal do evento (permissão?)."}`),
+      );
+    }
 
     if (sub === "cancelar") {
       if (!repo.events.active()) return i.reply(notice("Não há evento em andamento para cancelar."));
@@ -476,13 +569,12 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     if (action === "criar") {
       const [ch, reg, first, gap, diff, ini, fim] = args;
       const janela = Number(ini) >= 0 ? { startHour: Number(ini), endHour: Number(fim) } : {};
-      const r = repo.events.create({ channelId: ch, registrationMin: Number(reg), firstMatchMin: Number(first), roundGapMin: Number(gap), maxDiff: Number(diff), ...janela });
+      const opt = (v: string) => (Number(v) >= 0 ? Number(v) : undefined);
+      const r = repo.events.create({ channelId: ch, registrationMin: opt(reg), firstMatchMin: opt(first), roundGapMin: Number(gap), maxDiff: Number(diff), ...janela });
       if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
       repo.progress.audit(i.user.id, "evento-criar", null, { event: r.event.id, channel: ch, reg, first, gap, diff, ...janela });
       await i.deferUpdate();
-      const anuncio = await announceCena(repo, r.event);
-      const msg = await post(r.event, anuncio.parts, EVENT_COLOR, { roles: [SEM_CLUBE], anexos: anuncio.files });
-      if (msg) repo.events.setMessage(r.event.id, ch, msg.id);
+      const msg = await publish(r.event);
       return i.editReply(
         edit(
           card(OK, [
