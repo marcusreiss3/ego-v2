@@ -99,6 +99,9 @@ const AUTO = {
   hour: Number(process.env.REGIONAIS_AUTO_HORA ?? 10),
 };
 
+/** Canal das mensagens novas: o que foi anunciado no jornal continua no canal de eventos. */
+export const canalDeEventos = (id: string) => (id === JORNAL ? AUTO.channel : id);
+
 /** Minutos em texto curto: "30 min", "24h", "1h30". */
 const duracao = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
 
@@ -123,7 +126,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
   /** Mensagem nova do evento. O anúncio já publicado é editado onde está (`refreshAnnouncement`). */
   async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; roles?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
     if (!ev.channelId) return null;
-    const ch = await client.channels.fetch(ev.channelId === JORNAL ? AUTO.channel : ev.channelId).catch(() => null);
+    const ch = await client.channels.fetch(canalDeEventos(ev.channelId)).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
     // sem a arte, tira a galeria que apontava para ela (o Discord recusa anexo inexistente)
     const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.webp") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;

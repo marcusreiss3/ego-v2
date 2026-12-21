@@ -7,6 +7,7 @@ import { REGIONAL_TEAMS, allLineages } from "@ego/content";
 import { openDb } from "@ego/db";
 import * as CE from "../src/cenas";
 import { setupCargos } from "../src/cargos";
+import { setupBlueLock } from "../src/bluelock";
 import { setupEvents } from "../src/events";
 import { setupFicha } from "../src/ficha";
 import { animacaoScene, melhorAnimada, temGiroAnimado } from "../src/giro-linhagem";
@@ -44,7 +45,7 @@ const canal = {
   type: 0,
   isSendable: () => true,
   isTextBased: () => true,
-  send: async (p: any) => (await confere("canal", p), { id: "9" }),
+  send: async (p: any) => (await confere("canal", p), { id: "9", channelId: "1" }),
   messages: { fetch: async () => ({ edit: (p: any) => confere("canal (edição)", p) }), delete: async () => {}, edit: async () => {} },
 };
 const client = { channels: { fetch: async () => canal }, users: { fetch: async () => ({ send: (p: any) => confere("DM", p) }) }, user: { id: "bot" } } as any;
@@ -124,7 +125,7 @@ if (melhorAnimada(["isagi", "sae", "kaiser"]) !== "sae") erro("o giro de 10 deve
 
 // evento do anúncio ao campeão
 const cargos = setupCargos(repo, client, "0");
-const ev = setupEvents(repo, client, cargos);
+const ev = setupEvents(repo, client, cargos, setupBlueLock(repo, client));
 const escola = REGIONAL_TEAMS[1].id;
 const painelEvento = async (eph: boolean) => { for (const a of ["minha", "regras", "tabela", "agenda"]) await clica(`ev|-|${a}`, ev.onComponent, { eph }); };
 const adm = (sub: string, escopo: string | null = null) => clica(`/eventoadm ${sub}`, ev.onCommand, { cmd: true, extra: { commandName: "eventoadm", options: { getSubcommand: () => sub, getString: () => escopo } } });

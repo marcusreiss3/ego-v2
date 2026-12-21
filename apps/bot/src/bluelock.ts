@@ -8,6 +8,7 @@ import { ApplicationCommandOptionType, ChannelType, MessageFlags, type ButtonInt
 import { BL_COLOR, abriuScreen, admScreen, anuncioCena, convocacaoCena, cortesScreen, fimCena, manhaCena, painelCena, rankingCena, regrasCena, resultadosScreen, roubosScreen, tabelaScreen, timesCenas, triosScreen, ultimaChamadaScreen } from "./bluelock-screens";
 import { SEM_CLUBE } from "./cargos";
 import { noticeCard, ts } from "./event-screens";
+import { canalDeEventos } from "./events";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
@@ -115,7 +116,7 @@ export function setupBlueLock(repo: Repo, client: Client) {
       await post(cur, noticeCard("Ensaio encerrado", "As inscrições da edição de verdade abriram.", "trofeu-bluelock"));
       atualizar(cur.id);
     }
-    const r = B.create({ channelId: last.channelId, startDay: inicioPadrao(Date.now(), B.rehearsed()) });
+    const r = B.create({ channelId: last.channelId && canalDeEventos(last.channelId), startDay: inicioPadrao(Date.now(), B.rehearsed()) });
     if (!r.ok) return console.error("blue lock:", r.error);
     const msg = await publicar(r.edition);
     console.log(`blue lock: edição #${r.edition.id} aberta depois do Regionais #${last.id}${msg ? "" : " (não consegui publicar)"}`);

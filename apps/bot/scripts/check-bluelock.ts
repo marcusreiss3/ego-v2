@@ -68,7 +68,7 @@ const canal = {
   send: async (p: any) => {
     const r = await confere("canal", p);
     console.log(`#${n} ${quando()}${r.imagens ? ` [${r.imagens} img]` : ""}${r.marca ? ` [marca ${r.marca}]` : ""} ${r.texto.slice(0, process.env.TUDO ? 4000 : 170)}`);
-    return { id: "9" };
+    return { id: "9", channelId: "1" };
   },
   messages: { fetch: async () => ({ edit: (p: any) => confere("anúncio (edição)", p) }) },
 };
