@@ -220,6 +220,8 @@ type Room = {
   afk: Set<string>;
   /** Lugar escolhido no campo do saguão por jogador (ex.: "A2", "BG"). Vale para as próximas partidas da sala. */
   seats: Map<string, string>;
+  /** Modo e tipo escolhidos no saguão: iguais para a sala toda (o campo de lugares segue isso). */
+  pick: { mode: ModeId; kind: MatchKind };
   event?: EventRoom;
 };
 const rooms = new Map<string, Room>();
@@ -325,6 +327,7 @@ function sendLobby(room: Room, ws: WebSocket, c: Conn) {
     cfg: room.cfg,
     profile: profile(c),
     players: [...new Set([...room.sockets.values()].map((x) => x.name))],
+    pick: room.pick,
     seats: [...room.seats].map(([id, seat]) => ({ seat, name: nameIn(room, id), you: id === c.userId })),
     inMatch: !!room.match?.players.some((p) => p.human === c.userId),
     event: eventInfo(c.userId),
@@ -716,7 +719,7 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
 // ---------- partida oficial de evento ----------
 
 function newRoom(id: string): Room {
-  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map() };
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map(), pick: { mode: "5v5", kind: "bots" } };
 }
 
 /** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
@@ -1209,8 +1212,21 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         if (r.phase === "match" && r.match && !r.match.finished) return;
         const cfg = parseCfg(msg.cfg ?? msg, c, r.cfg);
         if (typeof cfg === "string") return err(cfg);
+        r.pick = { mode: cfg.mode, kind: cfg.kind };
         newMatch(r, cfg);
         broadcast(r, null, null);
+        lobbyAll(r);
+        return;
+      }
+      case "room_cfg": {
+        // troca de modo ou tipo no saguão vale para todos; lugares que deixam de existir voltam ao automático
+        if (r.event) return;
+        if (MODES.includes(msg.mode)) r.pick.mode = msg.mode;
+        if (msg.kind === "bots" || msg.kind === "jogadores") r.pick.kind = msg.kind;
+        for (const [id, seat] of r.seats) {
+          const who = [...r.sockets.values()].find((x) => x.userId === id);
+          if (!who || seatProblem(seat, who, r.pick.mode, r.pick.kind)) r.seats.delete(id);
+        }
         lobbyAll(r);
         return;
       }
@@ -1223,10 +1239,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           return;
         }
         const seat = String(msg.seat);
-        const cfg = parseCfg(msg.cfg ?? {}, c, r.cfg);
-        const mode = typeof cfg === "string" ? r.cfg.mode : cfg.mode;
-        const kind = typeof cfg === "string" ? r.cfg.kind : cfg.kind;
-        const problem = seatProblem(seat, c, mode, kind);
+        const problem = seatProblem(seat, c, r.pick.mode, r.pick.kind);
         if (problem) return err(problem);
         const owner = [...r.seats].find(([id, s]) => s === seat && id !== c.userId);
         if (owner) return err(`${nameIn(r, owner[0])} já escolheu esse lugar.`);

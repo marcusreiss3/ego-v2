@@ -65,6 +65,8 @@ export interface LobbyMsg {
   players: string[];
   /** Lugares escolhidos no campo do saguão ("A2", "BG"…). */
   seats?: { seat: string; name: string; you: boolean }[];
+  /** Modo e tipo da sala (iguais para todos no saguão). */
+  pick?: { mode: ModeId; kind: "bots" | "jogadores" };
   inMatch: boolean;
   event?: EventInfo | null;
   now?: number;
@@ -315,6 +317,8 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
     Object.assign(pick, { mode: msg.cfg.mode, kind: msg.cfg.kind, difficulty: msg.cfg.difficulty, campo: msg.cfg.campo ?? msg.profile.area, init: true });
     if (!msg.profile.unlocked.difficulties[pick.difficulty]) pick.difficulty = "normal";
   }
+  // modo e tipo seguem a sala: quem trocar troca para todos
+  if (msg.pick) Object.assign(pick, { mode: msg.pick.mode, kind: msg.pick.kind });
   const p = msg.profile;
   const root = $("lobby");
   const busy = msg.phase === "match";
@@ -362,17 +366,17 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   root.classList.toggle("show", !(busy && msg.inMatch));
   document.body.classList.toggle("in-lobby", root.classList.contains("show"));
 
-  root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => (b.onclick = () => { pick.mode = b.dataset.mode as ModeId; renderLobby(msg, send); }));
+  root.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((b) => (b.onclick = () => { pick.mode = b.dataset.mode as ModeId; send({ type: "room_cfg", mode: pick.mode }); }));
   root.querySelectorAll<HTMLButtonElement>("[data-campo]").forEach((b) => (b.onclick = () => { pick.campo = b.dataset.campo as Area; renderLobby(msg, send); }));
   avisaCampo(pick.mode, pick.campo);
-  root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => (b.onclick = () => { pick.kind = b.dataset.kind as "bots"; renderLobby(msg, send); }));
+  root.querySelectorAll<HTMLButtonElement>("[data-kind]").forEach((b) => (b.onclick = () => { pick.kind = b.dataset.kind as "bots"; send({ type: "room_cfg", kind: pick.kind }); }));
   root.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((b) => (b.onclick = () => { pick.difficulty = b.dataset.diff as BotDifficulty; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-lvl]").forEach((b) => (b.onclick = () => { pick.drillLevel = Number(b.dataset.lvl) as 1; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-drill]").forEach((b) => (b.onclick = () => send({ type: "drill_start", drill: b.dataset.drill, level: pick.drillLevel })));
   root.querySelectorAll<HTMLButtonElement>("[data-aula]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "aula_start" }); }));
   root.querySelectorAll<HTMLButtonElement>("[data-seat]").forEach((b) => (b.onclick = () => {
     const mine = (msg.seats ?? []).find((x) => x.you)?.seat;
-    send({ type: "seat", seat: b.dataset.seat === mine ? null : b.dataset.seat, cfg: { mode: pick.mode, kind: pick.kind } });
+    send({ type: "seat", seat: b.dataset.seat === mine ? null : b.dataset.seat });
   }));
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
