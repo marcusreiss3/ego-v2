@@ -46,34 +46,7 @@ texto, rode antes `corepack pnpm emojis` na sua máquina.
   ] },
 ```
 
-## Imagem (opcional)
+## Capa
 
-O script da nota só leva **vídeo** na galeria (`VIDEO`), não imagem. Se quiser uma capa para postar junto ou para
-outro anúncio, o pedido para o Codex é este. Formato 4:1 (ex.: 2400×600), sem texto. Salve como
-`assets/art/anuncio-temporada-1.webp`.
-
-```text
-4:1 edge-to-edge sports anime illustration, announcement cover for the launch of "Season 1" of a football roleplay
-battle pass. An original young footballer seen from behind and slightly in profile, face turned away and partly cut by
-the frame (no identifiable face), in a plain dark navy training kit with no number or crest, standing on the left
-third at the mouth of a tunnel, looking right into a dark indoor stadium, fists loose, shoulders squared like a
-challenger. 2D anime art in the style of a modern high-intensity football anime: bold controlled ink lines,
-hard-edged cel shadows, very high contrast, subtle manga halftone and speed lines in the background.
-
-Around the player rises a spiral of solid, sharp-edged sparks and flame shapes in pass violet (#7C5CFF) and gold
-(#F5C542), climbing from the boots up past the shoulders and lighting his right edge in violet and gold. At the top
-right, high above the pitch, floats a single angular square portrait frame with two diagonally cut corners
-(top-left and bottom-right), its band running from violet (#7C5CFF) to cyan (#22D3EE) with a thin gold trim and one
-sharp gold four-point star on its top-right corner; the frame is empty and glows softly onto the stands below. Between
-the player and the frame, a few faint golden sparks drift across the dark air like a trail of rewards. The setting is
-a futuristic enclosed football facility at night: concrete, glass and blue LED strips, blurred empty stands, in deep
-navy and brand blue (#0F1A3D, #3B6CFF) with cyan accents (#22D3EE). The highest contrast is on the violet-gold
-spiral around the player. The center and lower right stay dark and calm, a broad shadowed pitch with low contrast,
-to hold text later.
-
-Deliver only the continuous painting. No text, letters, numbers, logos, watermarks, UI frames, icons, badges, real club
-crests or official anime logo. Not a recognizable character from any existing anime.
-```
-
-Conferir: em miniatura, jogador e espiral continuam legíveis; o centro e a parte de baixo à direita ficam escuros;
-nada de texto, número ou escudo; a moldura no alto não pode ter rosto dentro nem parecer interface.
+Pronta: **`apps/bot/assets/art/anuncio-temporada-1.webp`** (2000×500). No script, `CAPA = "assets/art/anuncio-temporada-1.webp"`
+(caminho a partir de `apps/bot`): entra logo abaixo do título da primeira mensagem, também no modo `REST=1`.
