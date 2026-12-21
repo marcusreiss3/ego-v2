@@ -25,20 +25,20 @@ type Canal = keyof typeof CANAL;
 
 const url = (guild: string, canal: Canal) => `https://discord.com/channels/${guild}/${CANAL[canal]}`;
 
-/** Cada item cabe numa linha do celular: [canais], o que fazer ali. */
-type Item = [canais: [Canal, string][], desc: string];
+/** Cada item cabe numa linha do celular: ícone, [canais], o que fazer ali. */
+type Item = [icon: string, canais: [Canal, string][], desc: string];
 
-const FICHAS: Item = [[["fichas", "Fichas"]], "aprove ou recuse"];
+const FICHAS: Item = ["ficha-enviar", [["fichas", "Fichas"]], "aprove ou recuse"];
 const TRABALHO = {
-  ajudante: [FICHAS, [[["duvidas", "Dúvidas"], ["bugs", "Bugs"], ["sugestoes", "Sugestões"]], "responda"], [[["denuncias", "Denúncias"]], "confira as provas"]],
-  divulgador: [[[["parcerias", "Parcerias"]], "poste as que você fechar"], FICHAS],
+  ajudante: [FICHAS, ["guia", [["duvidas", "Dúvidas"], ["bugs", "Bugs"], ["sugestoes", "Sugestões"]], "responda"], ["cartao-vermelho", [["denuncias", "Denúncias"]], "confira as provas"]],
+  divulgador: [["presente", [["parcerias", "Parcerias"]], "poste as que você fechar"], FICHAS],
 } satisfies Record<string, Item[]>;
 const EQUIPE: Item[] = [
-  [[["chat", "Chat"]], "avisos e ajuda"],
-  [[["recompensas", "Recompensas"]], "quanto você ganha"],
-  [[["comandos", "Comandos"]], "para usar os bots"],
-  [[["ideias", "Ideias"]], "sugira melhorias"],
-  [[["escolas", "Escolas"]], "a história de cada uma"],
+  ["check-in", [["chat", "Chat"]], "avisos e ajuda"],
+  ["moeda-premium", [["recompensas", "Recompensas"]], "quanto você ganha"],
+  ["treino", [["comandos", "Comandos"]], "para usar os bots"],
+  ["despertar", [["ideias", "Ideias"]], "sugira melhorias"],
+  ["escola-kanau", [["escolas", "Escolas"]], "a história de cada uma"],
 ];
 export type CargoStaff = keyof typeof TRABALHO;
 
@@ -57,10 +57,10 @@ export async function staffDm(cargo: CargoStaff, nome: string, guild: string) {
       cenario: arte("bg-staff", "bg-vestiario"),
     });
   // link com nome curto: na DM, a menção <#canal> sai com o nome do servidor inteiro na frente e polui a tela
-  const lista = (itens: Item[]) => itens.map(([canais, desc]) => `${canais.map(([c, rotulo]) => `**[${rotulo}](${url(guild, c)})**`).join(", ")} · ${desc}`).join("\n");
+  const lista = (itens: Item[]) => itens.map(([icon, canais, desc]) => `${e(icon)} ${canais.map(([c, rotulo]) => `**[${rotulo}](${url(guild, c)})**`).join(", ")} · ${desc}`).join("\n");
   const c = await comArte("staff-aprovado", `Você foi aprovado na staff como ${nome}`, draw, (art) => [
     art ?? text(`## ${e("faixa")} Você foi aprovado na staff!`),
-    text(`Bem-vindo à equipe! Você agora é **${nome}**.\n-# Toque no nome do canal para abrir.`),
+    text(`${e("concluido")} Bem-vindo à equipe! Você agora é **${nome}**.\n-# Toque no nome do canal para abrir.`),
     sep(),
     text(`### ${e("missao")} Seu trabalho\n${lista(TRABALHO[cargo])}`),
     sep(),
