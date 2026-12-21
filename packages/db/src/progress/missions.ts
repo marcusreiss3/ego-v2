@@ -65,7 +65,8 @@ export function createMissions(ctx: Ctx, xp: XpService) {
   /** Paga a missão (uma vez: rewarded_at + chave no xp_ledger). */
   function pay(discordId: string, row: MissionRow): boolean {
     if (row.rewardedAt) return false;
-    const ref = `missao:${row.periodKey}:${row.missionId}`;
+    // a chave do xp_ledger vale para todos os jogadores: sem o id, só o primeiro a concluir no período receberia
+    const ref = `missao:${row.periodKey}:${row.missionId}:${discordId}`;
     const r = xp.award(discordId, row.xp, 'missao', ref, `missão ${row.def.name} (${row.missionId})`, { period: row.periodKey });
     if (r.applied && (row.coins || Object.keys(row.materials).length)) ctx.grantGoods(discordId, { coins: row.coins, materials: row.materials }, `missão ${row.missionId}`);
     setRewarded.run(ctx.now(), discordId, row.periodKey, row.missionId);
@@ -122,6 +123,36 @@ export function createMissions(ctx: Ctx, xp: XpService) {
           done.push(...refreshBonus(discordId, rows));
         }
         return done;
+      });
+    },
+
+    /**
+     * Paga as missões marcadas como pagas que não renderam nada: a chave antiga do xp_ledger não tinha o jogador, então
+     * só o primeiro a concluir no período recebia. Pula quem já tem o pagamento; rodar de novo não paga outra vez.
+     */
+    payMissed(): { missions: number; players: number; xp: number } {
+      return ctx.tx(() => {
+        const ledger = db.prepare("SELECT discord_id AS uid, ref FROM xp_ledger WHERE kind = 'char' AND source = 'missao'").all() as { uid: string; ref: string }[];
+        const paid = new Set(ledger.map((l) => `${l.uid}|${l.ref}`));
+        const rows = db
+          .prepare('SELECT discord_id AS uid, period_key AS periodKey, mission_id AS missionId, xp, coins, materials FROM mission_progress WHERE rewarded_at IS NOT NULL')
+          .all() as { uid: string; periodKey: string; missionId: string; xp: number; coins: number; materials: string }[];
+        const players = new Set<string>();
+        const out = { missions: 0, players: 0, xp: 0 };
+        for (const r of rows) {
+          const old = `missao:${r.periodKey}:${r.missionId}`;
+          if (paid.has(`${r.uid}|${old}`)) continue;
+          const name = getMission(r.missionId)?.name ?? r.missionId;
+          const a = xp.award(r.uid, r.xp, 'missao', `${old}:${r.uid}`, `missão ${name} (${r.missionId}), atrasada`, { period: r.periodKey });
+          if (!a.applied) continue;
+          const materials = JSON.parse(r.materials) as MissionRow['materials'];
+          if (r.coins || Object.keys(materials).length) ctx.grantGoods(r.uid, { coins: r.coins, materials }, `missão ${r.missionId} (atrasada)`);
+          players.add(r.uid);
+          out.missions++;
+          out.xp += a.delta;
+        }
+        out.players = players.size;
+        return out;
       });
     },
 

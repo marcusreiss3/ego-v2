@@ -259,6 +259,54 @@ describe('missões', () => {
     }
   });
 
+  it('a mesma missão no mesmo período paga cada jogador, não só o primeiro que concluir', () => {
+    const { db } = clockDb();
+    withChars(db, 'a', 'b');
+    for (const id of ['a', 'b']) {
+      const before = db.getCharacter(id)!;
+      db.progress.missions.applyEvent(id, `partida:1:${id}`, 'partida', { competitive: 1 });
+      const after = db.getCharacter(id)!;
+      expect(after.xpTotal - before.xpTotal).toBe(500);
+      expect(after.coins - before.coins).toBe(400);
+      expect((after.materials.essencia_rara ?? 0) - (before.materials.essencia_rara ?? 0)).toBe(1);
+      // zerar e concluir de novo não paga outra vez
+      db.progress.missions.reset(id, 'w_competitiva');
+      db.progress.missions.applyEvent(id, `partida:2:${id}`, 'partida', { competitive: 1 });
+      expect(db.getCharacter(id)!.xpTotal).toBe(after.xpTotal);
+    }
+  });
+
+  it('missões atrasadas: paga só quem não recebeu, uma vez, com moedas e materiais', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ego-atraso-'));
+    const file = join(dir, 'ego.db');
+    try {
+      const { db } = clockDb(file);
+      withChars(db, 'a', 'b', 'c');
+      const zero = db.getCharacter('b')!;
+      db.progress.missions.applyEvent('a', 'partida:1:a', 'partida', { competitive: 1 });
+      const a = db.getCharacter('a')!;
+      db.progress.missions.view('b');
+      db.progress.missions.applyEvent('c', 'partida:1:c', 'partida', { competitive: 1 }); // já paga com a chave nova
+      const c = db.getCharacter('c')!;
+      const raw = new DatabaseSync(file);
+      // como o erro deixava o banco: 'a' pago com a chave antiga, 'b' concluída e marcada sem pagamento
+      raw.exec("UPDATE xp_ledger SET ref = replace(ref, ':w_competitiva:a', ':w_competitiva') WHERE discord_id = 'a'");
+      raw.exec("UPDATE mission_progress SET progress = 1, completed_at = 1, rewarded_at = 1 WHERE discord_id = 'b' AND mission_id = 'w_competitiva'");
+      raw.close();
+      expect(db.progress.missions.payMissed()).toEqual({ missions: 1, players: 1, xp: 500 });
+      expect(db.progress.missions.payMissed()).toEqual({ missions: 0, players: 0, xp: 0 });
+      const b = db.getCharacter('b')!;
+      expect(b.xpTotal - zero.xpTotal).toBe(500);
+      expect(b.level).toBe(2);
+      expect(b.coins - zero.coins).toBe(400);
+      expect((b.materials.essencia_rara ?? 0) - (zero.materials.essencia_rara ?? 0)).toBe(1);
+      for (const x of [a, c]) expect(db.getCharacter(x.discordId)).toMatchObject({ xpTotal: x.xpTotal, coins: x.coins, materials: x.materials });
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('três diárias completas dão 500 XP no total com o bônus, uma vez só', () => {
     const { db } = clockDb();
     withChars(db, 'a');
