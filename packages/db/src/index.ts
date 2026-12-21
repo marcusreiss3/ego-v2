@@ -29,6 +29,7 @@ import {
   FLOW_UNLOCK_LEVEL,
   MAX_TRAIT_SLOTS,
   traitSlotCost,
+  TRAIT_REROLL_COST,
   getFlow,
   getTrait,
   rollFlow,
@@ -272,8 +273,9 @@ export interface Repo {
   grantShards(discordId: string, delta: number, reason: string): { ok: true; balance: number } | { ok: false; error: string };
   /** Sorteia o traço de um espaço vazio (fichas sem traço ganham o giro inicial de graça). Mítica fica pendente. */
   rollTrait(discordId: string, rng?: () => number): TraitResult;
-  /** Gasta um giro de traço grátis: sorteia de novo o traço do espaço `slot` e o novo entra no lugar (Mítico: no lugar dele, depois da escolha). */
-  rerollTrait(discordId: string, slot: number, rng?: () => number): TraitResult;
+  /** Regira o traço do espaço `slot`: o novo entra no lugar (Mítico: no lugar dele, depois da escolha).
+   *  Gasta um giro grátis, ou `TRAIT_REROLL_COST` Ego Shards com `paid`. */
+  rerollTrait(discordId: string, slot: number, rng?: () => number, paid?: boolean): TraitResult;
   /** Resgata um código (/codigo): uma vez por conta, ficha aprovada, só o último lançado. */
   redeemCode(discordId: string, input: string): { ok: true; code: RedeemCode; character: CharacterRow } | { ok: false; error: string };
   /** Escolhe o Traço Mítico entre as três opções pendentes. */
@@ -727,20 +729,24 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       });
     },
 
-    rerollTrait(discordId, slot, rng = Math.random) {
+    rerollTrait(discordId, slot, rng = Math.random, paid = false) {
       return tx(() => {
         const c = repo.getCharacter(discordId);
         if (!c) return { ok: false as const, error: 'Sem ficha' };
-        if (c.freeRolls.traco <= 0) return { ok: false as const, error: 'Você não tem giro de traço grátis.' };
+        if (!paid && c.freeRolls.traco <= 0) return { ok: false as const, error: 'Você não tem giro de traço grátis.' };
         if (c.traitPending) return { ok: false as const, error: 'Escolha primeiro o seu Traço Mítico.' };
         if (!Number.isInteger(slot) || !c.traits[slot]) return { ok: false as const, error: 'Esse espaço não tem traço para girar de novo.' };
-        c.freeRolls.traco--;
+        if (paid) {
+          const bal = shardBalance(discordId);
+          if (bal < TRAIT_REROLL_COST) return { ok: false as const, error: `Custa ${TRAIT_REROLL_COST} Ego Shards (você tem ${bal}).` };
+          ledgerStmt.run(discordId, 'shards', -TRAIT_REROLL_COST, bal - TRAIT_REROLL_COST, `regiro de traço (espaço ${slot + 1})`, Date.now());
+        } else c.freeRolls.traco--;
         const old = c.traits[slot];
         const roll = rollTrait(rng, c.traits);
         if (roll.rarity === 'mitica') c.traitPending = { choices: roll.choices, slot };
         else c.traits[slot] = roll.trait;
         repo.saveCharacter(c);
-        dropStmt.run(discordId, 'giro de traço grátis', JSON.stringify({ slot, old, roll }), Date.now());
+        dropStmt.run(discordId, paid ? 'regiro de traço (Shards)' : 'giro de traço grátis', JSON.stringify({ slot, old, roll }), Date.now());
         return { ok: true as const, roll, character: c };
       });
     },

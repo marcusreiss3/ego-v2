@@ -136,12 +136,12 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.progress.builds.swap(uid, Number(a.slot));
     case "dismantle":
       return repo.dismantle(uid, s(a.item));
-    // girar e escolher traço é só no Discord (/perfil); aqui só abre o espaço
+    // girar traço novo e escolher Mítico é só no Discord (/perfil); aqui abre o espaço e regira
     case "traitBuySlot":
       return repo.buyTraitSlot(uid);
-    // giro de traço grátis (código): o novo entra no lugar do traço do espaço; Mítico é escolhido no Discord
+    // regiro de traço (grátis de código, ou pago com Shards): o novo entra no lugar do traço do espaço; Mítico é escolhido no Discord
     case "traitReroll": {
-      const r = repo.rerollTrait(uid, Number(a.slot));
+      const r = repo.rerollTrait(uid, Number(a.slot), undefined, a.paid === true);
       return r.ok ? { ok: true, roll: r.roll } : r;
     }
     case "testTrait":

@@ -36,6 +36,8 @@ export interface TraitDef {
 export const TRAIT_ODDS: Record<Rarity, number> = { comum: 47, rara: 30, epica: 15, lendaria: 4, mitica: 0.5 };
 /** Preço de cada espaço de traço extra, em Ego Shards (site): o 2º e o 3º. */
 export const TRAIT_SLOT_COSTS = [250, 500] as const;
+/** Preço de um regiro de traço pago (site): sorteia de novo o traço de um espaço e o novo entra no lugar. */
+export const TRAIT_REROLL_COST = 150;
 /** Preço do espaço número `n` (2 ou 3). */
 export const traitSlotCost = (n: number): number => TRAIT_SLOT_COSTS[Math.max(0, Math.min(TRAIT_SLOT_COSTS.length - 1, n - 2))];
 /** Espaços de traço: 1 de graça na criação + até 2 comprados. */

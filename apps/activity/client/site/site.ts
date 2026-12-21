@@ -13,6 +13,7 @@ import {
   MAX_TRAIT_SLOTS,
   STAMINA,
   traitSlotCost,
+  TRAIT_REROLL_COST,
   flowBuffText,
   getFlow,
   getTrait,
@@ -151,6 +152,8 @@ let selItem: string | null = null;
 let selSlot: GearSlot | null = null;
 let selLin: string | null = null;
 let selTraco: string | null = null;
+/** Traço com o regiro pago esperando confirmação (substitui o traço atual). */
+let regiroAsk: string | null = null;
 /** Último traço no palco: só anima a entrada quando muda. */
 let tracoMostrado: string | null | undefined;
 let selFlow: string | null = null;
@@ -758,11 +761,15 @@ function tracosTab(c: Char) {
     : "";
   const troca = selTraco !== tracoMostrado;
   tracoMostrado = selTraco;
-  // giro de traço grátis (código): o novo entra no lugar deste
-  const regiro =
-    tem && c.freeRolls.traco > 0 && !c.traitPending
-      ? `<div class="row"><button class="btn ouro brilha" data-tact="reroll" data-slot="${c.traits.indexOf(t.id)}" ${busy ? "disabled" : ""}>Girar este traço ${icon("presente")}grátis · ${c.freeRolls.traco} ${c.freeRolls.traco === 1 ? "restante" : "restantes"}</button></div><small>O traço novo entra no lugar deste.</small>`
-      : "";
+  // regiro de traço: grátis (código) ou pago com Shards; o novo entra no lugar deste
+  if (regiroAsk && regiroAsk !== t.id) regiroAsk = null;
+  const slot = c.traits.indexOf(t.id);
+  const faltaRegiro = TRAIT_REROLL_COST - S!.shards.balance;
+  const regiro = !tem || c.traitPending
+    ? ""
+    : regiroAsk === t.id
+      ? `<div class="row"><button class="btn ouro brilha" data-tact="rerollpay" data-slot="${slot}" ${faltaRegiro > 0 || busy ? "disabled" : ""}>Confirmar ${icon("moeda-premium")}${num(TRAIT_REROLL_COST)}</button><button class="btn sm" data-tact="rerollno">Cancelar</button></div><small><b>${esc(t.name)}</b> sai e o traço sorteado entra no lugar. Pode sair um pior.</small>`
+      : `<div class="row">${c.freeRolls.traco > 0 ? `<button class="btn ouro brilha" data-tact="reroll" data-slot="${slot}" ${busy ? "disabled" : ""}>Girar este traço ${icon("presente")}grátis · ${c.freeRolls.traco} ${c.freeRolls.traco === 1 ? "restante" : "restantes"}</button>` : ""}<button class="btn ${c.freeRolls.traco > 0 ? "sm" : "ouro"}" data-tact="rerollask" data-id="${t.id}" ${faltaRegiro > 0 || busy ? "disabled" : ""} title="${faltaRegiro > 0 ? `Faltam ${num(faltaRegiro)} Shards` : "Sorteia de novo; o novo entra no lugar deste"}">Regirar ${icon("moeda-premium")}${num(TRAIT_REROLL_COST)}</button></div><small>O traço novo entra no lugar deste. <a href="#guias/giros">Chances</a></small>`;
   const aviso = c.traitPending
     ? `<p class="pal-av">${icon("raridade-mitica")}<span>Você tirou a raridade máxima! Escolha 1 de 3 no Discord: <b>/perfil</b>, botão Traços.</span></p>`
     : c.traits.length < c.traitSlots
@@ -852,7 +859,7 @@ function shardsTab() {
 function shardsOverview() {
   const p = S!.premium, ps = S!.pass, c = S!.char!;
   const temEspaco = c.traitSlots < MAX_TRAIT_SLOTS;
-  const alvos: Compra[] = [{ nome: "um giro de Flow", preco: FLOW_ROLL_COST }, ...(temEspaco ? [{ nome: "um espaço de traço", preco: traitSlotCost(c.traitSlots + 1) }] : []), ...(ps.canBuy && ps.season ? [{ nome: "o Passe Premium", preco: ps.season.premiumPrice }] : []), { nome: "10 giros de Flow", preco: FLOW_ROLL10_COST }];
+  const alvos: Compra[] = [{ nome: "um giro de Flow", preco: FLOW_ROLL_COST }, ...(temEspaco ? [{ nome: "um espaço de traço", preco: traitSlotCost(c.traitSlots + 1) }] : []), { nome: "um regiro de traço", preco: TRAIT_REROLL_COST }, ...(ps.canBuy && ps.season ? [{ nome: "o Passe Premium", preco: ps.season.premiumPrice }] : []), { nome: "10 giros de Flow", preco: FLOW_ROLL10_COST }];
   const active = p.sources.filter((s) => s.active);
   const later = p.sources.filter((s) => !s.active).map((s) => SHARD_SOURCES.find((x) => x.id === s.id)!.name);
   return `${lojaHero(p.balance, alvos, S!.weekly)}
@@ -1240,8 +1247,11 @@ document.addEventListener("click", (ev) => {
     if (d.shop === "unequip") return void act({ type: "premiumUnequip", kind: d.kind }, "Visual tirado");
     return;
   }
-  if (d.tact === "reroll")
-    return void guarded({ type: "traitReroll", slot: Number(d.slot) }, undefined, (j) => {
+  if (d.tact === "rerollask") { regiroAsk = d.id ?? null; render(); return; }
+  if (d.tact === "rerollno") { regiroAsk = null; render(); return; }
+  if (d.tact === "reroll" || d.tact === "rerollpay")
+    return void guarded({ type: "traitReroll", slot: Number(d.slot), paid: d.tact === "rerollpay" }, undefined, (j) => {
+      regiroAsk = null;
       if (j.roll?.rarity === "mitica") return toast("Traço Mítico! Escolha 1 de 3 no Discord: /perfil, botão Traços.");
       const t = getTrait(j.roll?.trait ?? "");
       if (t) {
