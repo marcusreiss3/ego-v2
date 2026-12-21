@@ -166,3 +166,5 @@
 - `visual-trilha.png` — visual da loja: rastro da chuteira.
 - `visual-entrada.png` — visual da loja: entrada em campo.
 - `visual-comemoracao.png` — visual da loja: comemoração de gol.
+- `cosmetico-moldura-desafiante.png` — Moldura Desafiante (exclusiva do Passe Premium, Temporada 1): moldura violeta e ciano com estrela dourada.
+- `cosmetico-aura-desafiante.png` — Aura do Desafiante (exclusiva do nível 50 do Passe Premium, Temporada 1): bola com faíscas violeta e ouro em espiral.
