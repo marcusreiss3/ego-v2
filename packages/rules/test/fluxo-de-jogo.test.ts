@@ -203,3 +203,29 @@ describe('acréscimos', () => {
     expect(s.half).toBe(2);
   });
 });
+
+describe('Flow de Velocidade', () => {
+  it('toda casa que a tela oferece na vez do jogador é aceita pelo motor, até o Flow acabar', () => {
+    const s = match('flow-vel');
+    const p = s.players.find((x) => !x.keeper)!;
+    p.flow = 'disparada';
+    p.flags.flowHalf = s.half;
+    p.flags.flowMove = 1;
+    p.flags.flowMoveTurns = 2;
+    const longe = [0, 0, 0].map(() => {
+      s.actor = p.id;
+      s.ball = { holder: null, pos: { x: 0, y: 0 } };
+      p.pos = { x: 8, y: 4 };
+      p.statuses = [];
+      p.folego = p.folegoMax;
+      const casas = moveCells(s, p.id);
+      const dist = (c: { x: number; y: number }) => Math.max(Math.abs(c.x - 8), Math.abs(c.y - 4));
+      const alvo = casas.reduce((a, b) => (dist(b) > dist(a) ? b : a));
+      applyTurn(s, { move: alvo, action: { kind: 'nada' } });
+      expect(p.pos).toEqual(alvo);
+      return dist(alvo);
+    });
+    expect(longe[1]).toBe(longe[0]);
+    expect(longe[2]).toBe(longe[0] - 1);
+  });
+});

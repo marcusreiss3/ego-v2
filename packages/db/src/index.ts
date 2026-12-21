@@ -119,7 +119,7 @@ export * from './pass';
 export * from './sales';
 export * from './weekly';
 export * from './character';
-export { aplicarLancamentos, LANCAMENTOS } from './lancamentos';
+export { aplicarLancamentos, BOOST_TRANSFER_NOTICE, LANCAMENTOS } from './lancamentos';
 export * from './time';
 export * from './progress/index';
 export * from './events';

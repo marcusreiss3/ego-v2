@@ -587,6 +587,7 @@ export const GUIDES: Guide[] = [
         '**Técnica de apoio** (opcional, 1 por turno).',
         '**Ação**: uma ação básica ou uma técnica de ação. A tela mostra a chance de cada uma antes de confirmar.',
         '**Reação** (opcional): arme uma técnica de reação para disparar no turno do adversário.',
+        'Confira o painel **Ao confirmar**, na lateral: ele lista a jogada na ordem em que ela acontece. O **X** cancela só aquela parte. No celular ele começa fechado: toque para abrir.',
         '**Confirmar**. O dado aparece com a conta completa.',
       ] },
       { t: 'list', items: [
@@ -844,7 +845,7 @@ export const GUIDES: Guide[] = [
       ] },
       { t: 'p', text: `Com o medidor em ${FLOW.max}, escolha um:` },
       { t: 'list', items: [
-        `**Estado de Fluxo**: zera o medidor e dá **vantagem** nas próximas ${FLOW.stateActions} ações.`,
+        `**Estado de Fluxo**: zera o medidor e dá **vantagem** (rola 2 dados e fica com o maior) nas próximas ${FLOW.stateActions} rolagens, inclusive as de defesa. A faixa acima da sua barra mostra quantas faltam (no celular, toque nela para ver os detalhes).`,
         '**Despertar**: a técnica máxima da linhagem, 1 vez por tempo, sem gastar a ação.',
       ] },
       { t: 'tip', text: 'Não confunda: **Fluxo** é o medidor de toda partida; **Flow** é a zona que liga sozinha por condição (nível 15).' },
