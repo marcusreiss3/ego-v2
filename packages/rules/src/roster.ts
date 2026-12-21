@@ -146,3 +146,64 @@ export function shootout(s: MatchState, seed: string): Record<Team, number> {
   if (score.A === score.B) score[rng() < 0.5 ? 'A' : 'B']++;
   return score;
 }
+
+/** Regra de tempo de uma partida do Blue Lock (ver BL_FORMAT). */
+export interface PlayFormat {
+  firstTo: number | null;
+  single: boolean;
+  sim: number;
+  knockout: boolean;
+}
+
+/** Aplica o formato numa partida recém-criada: gol que encerra e tempo único. */
+export function applyFormat(s: MatchState, f: PlayFormat): MatchState {
+  s.setup.firstTo = f.firstTo;
+  if (f.single) s.half = 2;
+  return s;
+}
+
+/** Empate no fim do tempo único: a partida volta e o próximo gol encerra. */
+export function startGolden(s: MatchState): void {
+  s.finished = false;
+  s.winner = null;
+  s.teamTurns = { A: 0, B: 0 };
+  s.setup.firstTo = Math.max(s.score.A, s.score.B) + 1;
+}
+
+/** Partida do Blue Lock só com a IA. `halftime` roda no intervalo (troca dos 6 na final). */
+export function simulateFormat(setup: MatchSetup, f: PlayFormat, halftime?: (s: MatchState) => void): MatchState {
+  const per = Math.max(3, Math.round((setup.turnsPerHalf ?? getMode(setup.mode).turnsPerHalf) * f.sim * (f.single ? 2 : 1)));
+  const s = applyFormat(createMatch({ ...setup, turnsPerHalf: per }), f);
+  let half = s.half;
+  const run = () => {
+    for (let i = 0; i < 2000 && !s.finished; i++) {
+      applyTurn(s, botTurn(s));
+      if (s.half !== half) (half = s.half), halftime?.(s);
+    }
+  };
+  run();
+  if (f.single && f.knockout && s.score.A === s.score.B) {
+    s.setup.turnsPerHalf = Math.max(2, Math.round(per / 3));
+    startGolden(s);
+    run();
+  }
+  return s;
+}
+
+/** Troca o time inteiro no intervalo (final do Blue Lock): fichas novas, fôlego cheio e estatísticas zeradas. Devolve quem saiu. */
+export function swapSide(s: MatchState, team: Team, slots: Record<string, RosterData | null | undefined>): PlayerState[] {
+  const gone: PlayerState[] = [];
+  for (const p of s.players.filter((x) => x.team === team)) {
+    const r = slots[p.id.slice(1)];
+    if (!r) continue;
+    gone.push({ ...p, stats: { ...p.stats } });
+    applyRosterLive(p, r);
+    p.folego = p.folegoMax;
+    p.fluxo = 0;
+    p.cooldowns = {};
+    p.awakenedHalf = 0;
+    p.human = null;
+    for (const k of Object.keys(p.stats) as (keyof typeof p.stats)[]) (p.stats[k] as number) = 0;
+  }
+  return gone;
+}

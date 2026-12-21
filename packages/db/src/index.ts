@@ -102,6 +102,7 @@ import { MASTERY_COLUMNS } from './progress/mastery';
 import type { Ctx } from './progress/ctx';
 import { dayKey } from './time';
 import { createEventStore, EVENT_MIGRATIONS, type EventStore } from './events';
+import { BLUELOCK_MIGRATIONS, createBlueLockStore, type BlueLockStore } from './bluelock';
 import { createTutorialStore, TUTORIAL_MIGRATIONS, type TutorialStore } from './tutorial';
 import { BOOST_MIGRATIONS, createBoostStore, type BoostStore } from './boost';
 import { createPremiumStore, PREMIUM_COLUMNS, PREMIUM_MIGRATIONS, type PremiumStore } from './premium';
@@ -123,6 +124,7 @@ export { aplicarLancamentos, BOOST_TRANSFER_NOTICE, LANCAMENTOS } from './lancam
 export * from './time';
 export * from './progress/index';
 export * from './events';
+export * from './bluelock';
 
 /** O que a ficha leva para o campo (mesmo formato do RosterData do motor). */
 export interface RosterData {
@@ -218,6 +220,7 @@ const MIGRATIONS = [
    )`,
   ...PROGRESS_MIGRATIONS,
   ...EVENT_MIGRATIONS,
+  ...BLUELOCK_MIGRATIONS,
   ...TUTORIAL_MIGRATIONS,
   ...PREMIUM_MIGRATIONS,
   ...PASS_MIGRATIONS,
@@ -351,6 +354,7 @@ export interface Repo {
   progress: ProgressService;
   /** Eventos competitivos (Jogos Regionais): inscrições, escalação, partidas, tabela e prêmios. */
   events: EventStore;
+  bluelock: BlueLockStore;
   /** Tutorial de jogador novo (/tutorial): etapas, exercícios e recompensa inicial (uma vez por conta). */
   tutorial: TutorialStore;
   /** Boost do servidor: contagem, recompensas pagas e bônus mensal. */
@@ -1268,6 +1272,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     fichas: null as unknown as FichaStore,
     progress: null as unknown as ProgressService,
     events: null as unknown as EventStore,
+    bluelock: null as unknown as BlueLockStore,
     tutorial: null as unknown as TutorialStore,
     boost: null as unknown as BoostStore,
     premium: null as unknown as PremiumStore,
@@ -1330,6 +1335,24 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     countOfficial: (id, ev) => void repo.progress.recordOfficialEvent(id, ev, 'sistema'),
     reachArea: (id, area) => repo.reachArea(id, area),
     roster: (id) => repo.rosterOf(id),
+    elsewhere: (id) => (repo.bluelock.playing(id) ? 'Você está inscrito no Blue Lock desta semana. Cada pessoa disputa uma competição por vez.' : null),
+  });
+
+  repo.bluelock = createBlueLockStore({
+    db,
+    tx,
+    now,
+    getChar: (id) => repo.getCharacter(id),
+    roster: (id) => repo.rosterOf(id),
+    grantGoods: (id, g, reason) => void repo.grant(id, { coins: g.coins, items: g.items, ...(g.ascensao ? { materials: { ascensao: g.ascensao } } : {}) }, reason),
+    grantXp: (id, xp, ref, reason) => void repo.grantXp(id, xp, { ref, reason, source: 'evento' }),
+    grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),
+    countOfficial: (id, ref) => void repo.progress.recordOfficialEvent(id, ref, 'sistema'),
+    reachArea: (id, area) => repo.reachArea(id, area),
+    inRegionais: (id) => {
+      const ev = repo.events.active();
+      return !!ev && !!repo.events.entryOf(ev.id, id);
+    },
   });
 
   repo.boost = createBoostStore({

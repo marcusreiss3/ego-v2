@@ -278,6 +278,8 @@ export interface EventDeps {
   countOfficial(discordId: string, eventRef: string): void;
   /** Sobe a área do jogador (nunca desce): disputar os Regionais até o fim abre o Blue Lock. */
   reachArea(discordId: string, area: Area): boolean;
+  /** Motivo para não entrar por já estar em outra competição (null = livre). */
+  elsewhere?(discordId: string): string | null;
   /** O que a ficha leva para o campo. */
   roster(discordId: string): RosterData | null;
 }
@@ -777,6 +779,8 @@ export function createEventStore(d: EventDeps) {
         const ev = get(eventId);
         if (!ev || ev.status !== 'inscricoes' || now() >= ev.closesAt) return { ok: false as const, error: 'As inscrições deste evento estão encerradas.' };
         if (!d.getChar(discordId)) return { ok: false as const, error: 'Você precisa de uma ficha aprovada para se inscrever.' };
+        const other = d.elsewhere?.(discordId);
+        if (other) return { ok: false as const, error: other };
         const team = getRegionalTeam(teamId);
         if (!team) return { ok: false as const, error: 'Equipe inválida.' };
         const cur = entryOf(eventId, discordId);

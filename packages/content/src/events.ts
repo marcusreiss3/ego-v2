@@ -181,8 +181,7 @@ const NOTE_BASE: Record<string, number[]> = {
 };
 
 /** Fração (0 a 1) dos jogos simulados daquela posição que ficam abaixo deste desempenho. */
-function baseRank(slot: string, score: number): number {
-  const q = NOTE_BASE[slot] ?? NOTE_BASE['4'];
+function baseRank(q: readonly number[], score: number): number {
   const below = q.filter((v) => v < score).length;
   const same = q.filter((v) => v === score).length;
   if (same) return (below + same / 2) / 10;
@@ -197,9 +196,14 @@ function baseRank(slot: string, score: number): number {
  * empate 3). `peers` = desempenho de todos daquela posição no campeonato; com poucos jogos, a tabela simulada pesa mais.
  */
 export function matchNote(slot: string, stats: EventStatLine, result: 'win' | 'draw' | 'loss', peers: number[] = []): number {
+  return noteAgainst(NOTE_BASE[slot] ?? NOTE_BASE['4'], stats, result, peers);
+}
+
+/** A mesma conta da `matchNote` com outra tabela de desempenho esperado (`base`: valores de 5%, 15%… 95%). */
+export function noteAgainst(base: readonly number[], stats: EventStatLine, result: 'win' | 'draw' | 'loss', peers: number[] = []): number {
   const score = performanceScore(stats);
   const below = peers.filter((v) => v < score).length + peers.filter((v) => v === score).length / 2;
-  const rank = (baseRank(slot, score) * 10 + below) / (10 + peers.length);
+  const rank = (baseRank(base, score) * 10 + below) / (10 + peers.length);
   return rank * 92 + (result === 'win' ? 8 : result === 'draw' ? 3 : 0);
 }
 

@@ -14,3 +14,5 @@ export * from './ai';
 export * from './drills';
 export * from './roster';
 export * from './lessons';
+export * from './prova';
+export * from './pega';
