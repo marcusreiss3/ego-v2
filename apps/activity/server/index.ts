@@ -218,6 +218,8 @@ type Room = {
   /** Turnos perdidos seguidos por jogador; ao chegar em EVENT_RULES.afkTurns a IA assume (AFK). */
   misses: Record<string, number>;
   afk: Set<string>;
+  /** Lugar escolhido no campo do saguão por jogador (ex.: "A2", "BG"). Vale para as próximas partidas da sala. */
+  seats: Map<string, string>;
   event?: EventRoom;
 };
 const rooms = new Map<string, Room>();
@@ -323,10 +325,24 @@ function sendLobby(room: Room, ws: WebSocket, c: Conn) {
     cfg: room.cfg,
     profile: profile(c),
     players: [...new Set([...room.sockets.values()].map((x) => x.name))],
+    seats: [...room.seats].map(([id, seat]) => ({ seat, name: nameIn(room, id), you: id === c.userId })),
     inMatch: !!room.match?.players.some((p) => p.human === c.userId),
     event: eventInfo(c.userId),
     now: Date.now(),
   });
+}
+
+const nameIn = (room: Room, uid: string) => [...room.sockets.values()].find((x) => x.userId === uid)?.name ?? "Jogador";
+
+/** Lugar pedido é válido para a ficha? Goleiro só no G; linha só de 1 até o número de jogadores de linha do modo. */
+function seatProblem(seat: string, c: Conn, mode: ModeId, kind: MatchKind): string | null {
+  const m = /^([AB])([1-9]|G)$/.exec(seat);
+  if (!m) return "Lugar inválido.";
+  if (kind === "bots" && m[1] === "B") return "Contra bots todo mundo joga no Azul.";
+  const keeper = c.char.position === "goleiro";
+  if (keeper !== (m[2] === "G")) return keeper ? "Goleiro só joga no gol." : "Só goleiro pode ficar no gol.";
+  if (m[2] !== "G" && Number(m[2]) > getMode(mode).outfield) return "Esse lugar não existe neste modo.";
+  return null;
 }
 
 function lobbyAll(room: Room) {
@@ -611,6 +627,9 @@ function assignSlot(room: Room, c: Conn) {
   }
   const keeper = c.char.position === "goleiro";
   const slots = keeper ? (room.cfg.kind === "bots" ? ["AG"] : ["AG", "BG"]) : humanSlots(room.cfg.mode, room.cfg.kind);
+  // lugar escolhido no campo do saguão vem antes da ordem de chegada (se ainda valer neste modo e estiver livre)
+  const seat = room.seats.get(c.userId);
+  if (seat && !seatProblem(seat, c, room.cfg.mode, room.cfg.kind)) slots.unshift(seat);
   const free = slots.map((id) => getPlayer(s, id)).find((p) => !p.human);
   if (!free) return; // sala cheia: assiste
   applyCharacter(free, c);
@@ -660,8 +679,10 @@ function newMatch(room: Room, cfg: MatchCfg) {
   room.match = createMatch(setup);
   room.matchRef = seed;
   room.startLineage = {};
+  // quem escolheu lugar entra primeiro, para a ordem automática não ocupar o lugar dele
   const seen = new Set<string>();
-  for (const c of conns) {
+  const chose = (c: Conn) => (room.seats.has(c.userId) ? 0 : 1);
+  for (const c of [...conns].sort((a, b) => chose(a) - chose(b))) {
     if (seen.has(c.userId)) continue;
     seen.add(c.userId);
     assignSlot(room, c);
@@ -695,7 +716,7 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
 // ---------- partida oficial de evento ----------
 
 function newRoom(id: string): Room {
-  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set() };
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map() };
 }
 
 /** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
@@ -1193,6 +1214,26 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         lobbyAll(r);
         return;
       }
+      case "seat": {
+        if (r.event) return;
+        // null = volta para o automático
+        if (msg.seat == null) {
+          r.seats.delete(c.userId);
+          lobbyAll(r);
+          return;
+        }
+        const seat = String(msg.seat);
+        const cfg = parseCfg(msg.cfg ?? {}, c, r.cfg);
+        const mode = typeof cfg === "string" ? r.cfg.mode : cfg.mode;
+        const kind = typeof cfg === "string" ? r.cfg.kind : cfg.kind;
+        const problem = seatProblem(seat, c, mode, kind);
+        if (problem) return err(problem);
+        const owner = [...r.seats].find(([id, s]) => s === seat && id !== c.userId);
+        if (owner) return err(`${nameIn(r, owner[0])} já escolheu esse lugar.`);
+        r.seats.set(c.userId, seat);
+        lobbyAll(r);
+        return;
+      }
       case "lobby": {
         // na sala oficial, "saguão" = voltar para a sala da instância (a partida segue com a IA)
         if (r.event) {
@@ -1287,6 +1328,7 @@ function leaveRoom(room: Room, ws: WebSocket, conn: Conn) {
     console.log(`[${room.id}] sala fechada`);
     return;
   }
+  if (![...room.sockets.values()].some((x) => x.userId === conn.userId)) room.seats.delete(conn.userId);
   releaseSlot(room, conn.userId);
   broadcast(room, null, null);
   lobbyAll(room);

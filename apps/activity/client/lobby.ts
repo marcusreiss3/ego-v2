@@ -28,6 +28,7 @@ import {
   type Item,
   type MaterialId,
   type ModeId,
+  getMode,
 } from "@ego/content";
 import type { RollView } from "@ego/rules";
 import { playRoll } from "./dice";
@@ -62,6 +63,8 @@ export interface LobbyMsg {
   cfg: { mode: ModeId; kind: "bots" | "jogadores"; difficulty: BotDifficulty; campo?: Area };
   profile: Profile;
   players: string[];
+  /** Lugares escolhidos no campo do saguão ("A2", "BG"…). */
+  seats?: { seat: string; name: string; you: boolean }[];
   inMatch: boolean;
   event?: EventInfo | null;
   now?: number;
@@ -267,6 +270,41 @@ function tutorialHtml(t: NonNullable<Profile["tutorial"]>, locked: boolean): str
   return `<div class="tut-card"><div><b>Primeira vez? Aprenda jogando</b><small>Lições curtas no campo, sem tempo e sem como perder.</small>${prize ? `<span class="tut-prize">${prize}</span>` : ""}</div><button class="play" data-aula ${locked ? "disabled" : ""}>Começar tutorial</button></div>`;
 }
 
+const ROLE_TAG: Record<string, string> = { atacante: "ATA", ponta: "PON", meia: "MEI", zagueiro: "ZAG", goleiro: "GOL" };
+
+/** Campo do saguão: cada lugar da formação vira um botão. Clicar ocupa; clicar no seu de novo volta ao automático. */
+function seatsHtml(msg: LobbyMsg): string {
+  const m = getMode(pick.mode);
+  const keeper = msg.profile.position === "goleiro";
+  const taken = new Map((msg.seats ?? []).map((x) => [x.seat, x]));
+  const mine = (msg.seats ?? []).find((x) => x.you)?.seat ?? null;
+  // margem nas bordas para o goleiro e as pontas não saírem do campo
+  const at = (x: number, y: number) => `left:${6 + ((x + 0.5) / m.width) * 88}%;top:${8 + ((y + 0.5) / m.height) * 84}%`;
+  const spots: { id: string; x: number; y: number; num: number; role: string }[] = [];
+  for (const team of ["A", "B"] as const) {
+    const flip = (x: number) => (team === "A" ? x : m.width - 1 - x);
+    for (const f of m.formation) spots.push({ id: team + f.slot, x: flip(f.pos.x), y: f.pos.y, num: f.number, role: f.role });
+    spots.push({ id: team + "G", x: flip(0), y: Math.floor(m.height / 2), num: 1, role: "goleiro" });
+  }
+  const btns = spots
+    .map((sp) => {
+      const team = sp.id[0];
+      const isG = sp.id.endsWith("G");
+      const t = taken.get(sp.id);
+      const botSide = pick.kind === "bots" && team === "B";
+      const you = sp.id === mine;
+      const wrongPos = keeper !== isG;
+      const off = botSide || (!!t && !you) || wrongPos;
+      const label = botSide ? "bot" : t ? esc(t.name) : "livre";
+      const title = botSide ? "Contra bots, o Vermelho é da IA" : wrongPos ? (keeper ? "Goleiro só joga no gol" : "Só goleiro fica no gol") : t && !you ? `${t.name} escolheu este lugar` : you ? "Seu lugar · clique para voltar ao automático" : `Jogar de ${sp.role}`;
+      return `<button class="seat t-${team}${you ? " you" : ""}${t && !you ? " taken" : ""}${botSide ? " botside" : ""}" style="${at(sp.x, sp.y)}" data-seat="${sp.id}" ${off ? "disabled" : ""} title="${esc(title)}"><b>${sp.num}</b><small>${ROLE_TAG[sp.role] ?? ""}</small><i>${you ? "você" : label}</i></button>`;
+    })
+    .join("");
+  const ms = mine ? spots.find((x) => x.id === mine) : null;
+  const hint = ms ? `Você escolheu <b>${mine![0] === "A" ? "Azul" : "Vermelho"} · ${ms.role[0].toUpperCase() + ms.role.slice(1)}, camisa ${ms.num}</b>. Clique de novo para voltar ao automático.` : mine ? "Seu lugar escolhido não existe neste modo: você entra no primeiro lugar livre." : "Clique num lugar livre para escolher seu time e posição. Sem escolha, você entra no primeiro lugar livre.";
+  return `<div class="pitch" style="aspect-ratio:${m.width}/${m.height}"><span class="pitch-mid"></span>${btns}</div><div class="note">${icon("chefe", "ico sm")}${hint}</div>`;
+}
+
 export function renderLobby(msg: LobbyMsg, send: Send) {
   lastLobby = msg;
   setSkew(msg.now);
@@ -304,7 +342,8 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
         <div class="campos">${AREAS.map(campoBtn).join("")}</div>
         <div class="segs">${kindBtn("bots", "Contra bots")}${kindBtn("jogadores", "Entre jogadores")}</div>
         <div class="segs">${modeBtn("3v3")}${modeBtn("4v4")}${modeBtn("5v5")}${modeBtn("6v6")}</div>
-        ${pick.kind === "bots" ? `<div class="diffs">${DIFFICULTIES.map(diffBtn).join("")}</div>` : `<div class="note">Humanos alternam entre Azul e Vermelho · sem equipamento, só moedas e XP</div>`}
+        ${pick.kind === "bots" ? `<div class="diffs">${DIFFICULTIES.map(diffBtn).join("")}</div>` : `<div class="note">Sem equipamento, só moedas e XP</div>`}
+        ${seatsHtml(msg)}
         <button class="play" id="lobbyPlay" ${busy ? "disabled" : ""}>${icon(ACTION_ICON.confirmar)}${busy ? (msg.inMatch ? "Partida em andamento" : "Partida em andamento (assistindo)") : "Jogar"}</button>
       </div>
       <div class="sec">
@@ -331,6 +370,10 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   root.querySelectorAll<HTMLButtonElement>("[data-lvl]").forEach((b) => (b.onclick = () => { pick.drillLevel = Number(b.dataset.lvl) as 1; renderLobby(msg, send); }));
   root.querySelectorAll<HTMLButtonElement>("[data-drill]").forEach((b) => (b.onclick = () => send({ type: "drill_start", drill: b.dataset.drill, level: pick.drillLevel })));
   root.querySelectorAll<HTMLButtonElement>("[data-aula]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "aula_start" }); }));
+  root.querySelectorAll<HTMLButtonElement>("[data-seat]").forEach((b) => (b.onclick = () => {
+    const mine = (msg.seats ?? []).find((x) => x.you)?.seat;
+    send({ type: "seat", seat: b.dataset.seat === mine ? null : b.dataset.seat, cfg: { mode: pick.mode, kind: pick.kind } });
+  }));
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
   root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));
