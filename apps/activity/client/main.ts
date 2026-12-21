@@ -33,6 +33,8 @@ import { playRoll } from "./dice";
 import { renderEfeitos } from "./efeitos";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
 import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
+import type { ProvaMsg } from "../server/bluelock";
+import { renderPega, renderProva, type PegaMsg } from "./bluelock";
 import { recolhivel } from "./recolher";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
@@ -67,7 +69,7 @@ onCampo((modo, campo) => { if (!s) stage.setMode(getMode(modo), campo); });
 const qs = new URLSearchParams(location.search);
 
 type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL; campo?: Area };
-type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number };
+type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number; single?: boolean; golden?: boolean };
 type EvView = { label: string; home: TeamInfo; away: TeamInfo; pens: { A: number; B: number } | null };
 type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null; aula?: AulaView | null };
 
@@ -696,7 +698,7 @@ function renderHud(msg: StateMsg) {
     corB: evView?.away.color ?? TEAM_COLOR.B,
     golsA: st.score.A,
     golsB: st.score.B,
-    tempo: st.finished ? "Fim de jogo" : `${st.half}º tempo`,
+    tempo: st.finished ? "Fim de jogo" : matchClock?.golden ? "Gol de ouro" : matchClock?.single ? "Tempo único" : `${st.half}º tempo`,
   });
   $("afk").classList.toggle("show", !!msg.afk && !st.finished);
   const actor = getPlayer(st, st.actor);
@@ -803,7 +805,7 @@ function drawClock() {
   if (!matchClock || !evView) { el.textContent = clockBase; el.classList.remove("live"); return; }
   const now = Date.now() + clockSkew;
   el.classList.add("live");
-  el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.half}º tempo · ${stoppageNow ? "Acréscimos" : mmss(matchClock.endsAt - now)}`;
+  el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.golden ? "Gol de ouro" : matchClock.single ? "Tempo único" : `${matchClock.half}º tempo`} · ${stoppageNow ? "Acréscimos" : mmss(matchClock.endsAt - now)}`;
 }
 setInterval(drawClock, 500);
 $("afkBack").addEventListener("click", () => { sendMsg({ type: "afk_back" }); $("afk").classList.remove("show"); });
@@ -924,7 +926,7 @@ function onLobby(msg: LobbyMsg) {
     $("me").classList.remove("show");
     if (s) { stage.resetTokens(); s = null; you = null; renderEfeitos(null, false); renderJogada(); }
   }
-  if ($("drill").classList.contains("show")) return;
+  if ($("drill").classList.contains("show") || $("pega").classList.contains("show")) return;
   renderLobby(msg, sendMsg);
   // atalho de teste: ?ev=<id da partida> entra direto no vestiário da partida oficial
   if (qs.get("ev") && !demoStarted) {
@@ -1019,6 +1021,12 @@ function connect(join: Record<string, unknown>) {
     } else if (msg.type === "evroom") {
       statusEl.classList.add("hide");
       onEvRoom(msg as EvRoomMsg);
+    } else if (msg.type === "pega") {
+      statusEl.classList.add("hide");
+      renderPega(msg as PegaMsg, sendMsg);
+    } else if (msg.type === "prova") {
+      statusEl.classList.add("hide");
+      drillChain = drillChain.then(() => renderProva(msg as ProvaMsg, sendMsg));
     } else if (msg.type === "drill") {
       statusEl.classList.add("hide");
       onDrill(msg as DrillMsg);

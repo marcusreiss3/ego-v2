@@ -8,8 +8,13 @@ import {
   DRILL_DEFS,
   DRILL_LEVEL_AREA,
   DRILLS,
+  BL_FORMAT,
+  BL_GOLDEN_MS,
   EVENT_RULES,
   acceptStatus,
+  getBlBot,
+  lineSlots,
+  slotRoleTag,
   HUMAN_TURN_MS,
   LINEUP_LABEL,
   LINEUP_ORDER,
@@ -42,9 +47,10 @@ import {
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, nomeDoBanco, openDb, paymentsConfigured, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
+import { dayKey, nomeDoBanco, openDb, paymentsConfigured, type BlMatch, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
+  applyFormat,
   applyRosterLive,
   applyTurn,
   botTurn,
@@ -62,6 +68,8 @@ import {
   quickSetup,
   rosterSetup,
   shootout,
+  startGolden,
+  swapSide,
   type DrillState,
   type LessonPlayer,
   type MatchEvent,
@@ -71,6 +79,7 @@ import {
   type TurnInput,
 } from "@ego/rules";
 import { eventsMs } from "../client/timing";
+import { blMatchLabel, blTeamInfo, blueLockInfo, blueLockRooms, provaView, type PegaRoom } from "./bluelock";
 import { staticServer } from "./estatico";
 import { startReconcile } from "./payments";
 import { handleSite, rememberPublicUrl } from "./site";
@@ -138,13 +147,23 @@ function readJson(req: IncomingMessage): Promise<any> {
 /** Aula do tutorial: só desta conexão, fora da partida da sala. `cleared` = lição atual já concluída. */
 type Aula = { player: LessonPlayer; plan: LessonId[]; i: number; state: MatchState; seq: number; readyAt: number; cleared: boolean; result: AulaResult | null };
 type AulaResult = { paid: TutorialReward | null; from: number; level: number };
-type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; aula?: Aula | null; drill: DrillState | null; drillLineage?: string; drillRef?: string; home: string };
+type Conn = { userId: string; name: string; char: CharacterRow; dev: boolean; aula?: Aula | null; drill: DrillState | null; /** No pega-pega do Blue Lock ou na Prova dos 100. */ pega?: PegaRoom | null; prova?: boolean; drillLineage?: string; drillRef?: string; home: string };
+
+/** Tempo e regra da partida oficial. `golden`: já está no gol de ouro. */
+type OfficialFormat = { mode: ModeId; halfMs: number; intervalMs: number; firstTo: number | null; single: boolean; knockout: boolean; golden: boolean };
 
 /**
  * Partida oficial de evento: sala global por partida (`ev:<id>`), não por instância — cada jogador pode abrir a
  * Activity num canal diferente. Antes do apito é o vestiário; depois, relógio de 2 × 10 min com intervalo.
  */
 type EventRoom = {
+  /** `ev`: Jogos Regionais · `bl`: Blue Lock. */
+  src: "ev" | "bl";
+  fmt: OfficialFormat;
+  /** Final do Blue Lock: quem jogou o 1º tempo (saiu no intervalo). */
+  first: PlayerState[];
+  /** Quem entra no 2º tempo (também aceita o começo). */
+  bench: string[];
   matchId: number;
   eventId: number;
   home: string;
@@ -159,7 +178,7 @@ type EventRoom = {
   /** Dono de cada lugar (A = mandante). */
   owners: { A: Lineup; B: Lineup };
   /** stoppage: o relógio zerou com ataque em andamento; o tempo acaba quando o lance termina (no applyTurn). */
-  clock: { half: 1 | 2; endsAt: number; intervalUntil: number; stoppage?: boolean } | null;
+  clock: { half: 1 | 2; endsAt: number; intervalUntil: number; stoppage?: boolean; /** Tempo único e gol de ouro (Batalha de Rivais). */ single?: boolean; golden?: boolean } | null;
   /** Quem esteve em campo (recebe as recompensas de partida oficial). */
   live: Set<string>;
   pens: { A: number; B: number } | null;
@@ -233,7 +252,7 @@ function send(ws: WebSocket, msg: unknown) {
 // ---------- perfil e liberações ----------
 
 /** Está no treino focado ou na aula: não joga nem recebe a partida da sala. */
-const busy = (c: Conn) => !!(c.drill || c.aula);
+const busy = (c: Conn) => !!(c.drill || c.aula || c.pega || c.prova);
 
 function unlocked(c: Conn) {
   const all = UNLOCK_ALL || c.dev;
@@ -279,7 +298,7 @@ function profile(c: Conn) {
 
 const teamInfo = (id: string) => {
   const t = getRegionalTeam(id);
-  return { id, name: t?.name ?? id, tag: t?.tag ?? id.slice(0, 3).toUpperCase(), color: `#${(t?.color ?? 0x3b6cff).toString(16).padStart(6, "0")}` };
+  return t ? { id, name: t.name, tag: t.tag, color: `#${t.color.toString(16).padStart(6, "0")}`, icon: `escola-${id}` } : blTeamInfo(id);
 };
 const matchLabel = (m: EventMatch) => `${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`;
 /** Dá para entrar: sala aberta ou partida rolando aqui. */
@@ -331,6 +350,7 @@ function sendLobby(room: Room, ws: WebSocket, c: Conn) {
     seats: [...room.seats].map(([id, seat]) => ({ seat, name: nameIn(room, id), you: id === c.userId })),
     inMatch: !!room.match?.players.some((p) => p.human === c.userId),
     event: eventInfo(c.userId),
+    bluelock: blueLockInfo(repo, c.userId, (m) => rooms.has(`bl:${m.id}`)),
     now: Date.now(),
   });
 }
@@ -350,14 +370,15 @@ function seatProblem(seat: string, c: Conn, mode: ModeId, kind: MatchKind): stri
 
 function lobbyAll(room: Room) {
   // quem está na aula só recebe o saguão ao sair dela
-  for (const [ws, c] of room.sockets) if (!c.aula) sendLobby(room, ws, c);
+  for (const [ws, c] of room.sockets) if (!c.aula && !c.pega && !c.prova) sendLobby(room, ws, c);
 }
 
 /** Aceites de um lado: só vale quem está escalado, na sala e aceitou. */
 function acceptOf(room: Room, side: "A" | "B") {
   const ev = room.event!;
   const here = new Set([...room.sockets.values()].map((c) => c.userId));
-  return acceptStatus(Object.values(ev.owners[side]).filter(Boolean) as string[], (id) => here.has(id) && ev.accepted.has(id));
+  const bench = side === "A" && !ev.started ? ev.bench : [];
+  return acceptStatus([...new Set([...(Object.values(ev.owners[side]).filter(Boolean) as string[]), ...bench])], (id) => here.has(id) && ev.accepted.has(id));
 }
 
 /** Vestiário da partida oficial: escalações com quem já chegou e a contagem para o apito. */
@@ -365,26 +386,33 @@ function sendEvRoom(room: Room, ws: WebSocket, c: Conn) {
   const ev = room.event!;
   const present = new Set([...room.sockets.values()].map((x) => x.userId));
   // nomes de quem joga (inscritos e bots da escola); "chegou" só vale para humanos
-  const full = repo.events.matchLineups(repo.events.match(ev.matchId)!);
+  const blm = ev.src === "bl" ? repo.bluelock.match(ev.matchId) : null;
+  const full = blm ? { home: blm.rosters.home, away: blm.rosters.away } : repo.events.matchLineups(repo.events.match(ev.matchId)!);
+  const size = getMode(ev.fmt.mode).outfield;
+  const order = blm ? ["G", ...[...lineSlots(size)].reverse()] : LINEUP_ORDER;
   const side = (team: "A" | "B") => {
     const l = ev.owners[team];
-    const names = team === "A" ? full.home : full.away;
-    return LINEUP_ORDER.map((slot) => {
+    const names: Record<string, string | null> = team === "A" ? full.home : full.away;
+    return order.map((slot) => {
       const id = l[slot] ?? null;
       const ref = names[slot] ?? null;
-      const bot = isBotRef(ref) ? getSchoolBot(botRefId(ref)) : null;
-      return { slot, tag: LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : bot ? bot.name : null, bot: !!bot, portrait: bot ? schoolBotPortrait(bot) : id ? repo.rosterOf(id)?.portrait ?? null : null, here: !!id && present.has(id), ready: !!id && present.has(id) && ev.accepted.has(id) };
+      const bot = isBotRef(ref) ? getBlBot(botRefId(ref)) : null;
+      return { slot, tag: blm && size < 5 ? slotRoleTag(size, slot) : LINEUP_TAG[slot], id, name: id ? repo.getCharacter(id)?.name ?? "?" : bot ? bot.name : null, bot: !!bot, portrait: bot ? schoolBotPortrait(bot) : id ? repo.rosterOf(id)?.portrait ?? null : null, here: !!id && present.has(id), ready: !!id && present.has(id) && ev.accepted.has(id) };
     });
   };
-  const mine = ev.owners.A && Object.values(ev.owners.A).includes(c.userId) ? "A" : Object.values(ev.owners.B).includes(c.userId) ? "B" : null;
+  const mine = Object.values(ev.owners.A).includes(c.userId) || ev.bench.includes(c.userId) ? "A" : Object.values(ev.owners.B).includes(c.userId) ? "B" : null;
   send(ws, {
     type: "evroom",
+    rules: ev.fmt.single
+      ? `${size} na linha + goleiro · ganha quem fizer ${ev.fmt.firstTo} gols ou estiver na frente em ${ev.fmt.halfMs / 60_000} min`
+      : `${size} na linha + goleiro · 2 × ${Math.round(ev.fmt.halfMs / 60_000)} min, intervalo de ${Math.round(ev.fmt.intervalMs / 60_000)}${blm?.phase === "final" ? " · os outros 6 convocados entram no 2º tempo" : ""}`,
     match: { id: ev.matchId, label: ev.label, home: teamInfo(ev.home), away: teamInfo(ev.away) },
     kickoffAt: ev.kickoffAt,
     accept: ev.window ? { A: acceptOf(room, "A"), B: acceptOf(room, "B"), you: ev.accepted.has(c.userId) } : null,
     lineups: { A: side("A"), B: side("B") },
     you: mine,
-    spectators: [...room.sockets.values()].filter((x) => !Object.values(ev.owners.A).includes(x.userId) && !Object.values(ev.owners.B).includes(x.userId)).map((x) => x.name),
+    bench: ev.bench.map((id) => ({ name: repo.getCharacter(id)?.name ?? "?", you: id === c.userId, here: present.has(id), ready: present.has(id) && ev.accepted.has(id) })),
+    spectators: [...room.sockets.values()].filter((x) => !ev.bench.includes(x.userId) && !Object.values(ev.owners.A).includes(x.userId) && !Object.values(ev.owners.B).includes(x.userId)).map((x) => x.name),
     gone: ev.gone,
     now: Date.now(),
   });
@@ -473,7 +501,8 @@ function dropsToGrant(drops: Drop[], coins = 0): Grant {
 function finishMatch(room: Room) {
   const s = room.match!;
   const record = { mode: room.cfg.mode, scoreA: s.score.A, scoreB: s.score.B, winner: s.winner ?? "draw", players: [] as { discordId: string; team: "A" | "B"; stats: object; xp: number }[] };
-  for (const p of s.players.filter((x) => x.human)) {
+  // na final do Blue Lock, quem jogou o 1º tempo e saiu também recebe
+  for (const p of [...(room.event?.first ?? []), ...s.players].filter((x) => x.human)) {
     const uid = p.human!;
     const result = s.winner === "draw" ? "draw" : s.winner === p.team ? "win" : "loss";
     const xp = matchXp(p.stats, result);
@@ -536,6 +565,7 @@ function finishMatch(room: Room) {
 function finishEventResult(room: Room) {
   const ev = room.event!;
   const s = room.match!;
+  if (ev.src === "bl") return finishBlueLock(room);
   const m = repo.events.match(ev.matchId);
   if (!m || m.status === "encerrada") return;
   const ko = m.stage === "semi" || m.stage === "final";
@@ -552,6 +582,47 @@ function finishEventResult(room: Room) {
   ev.clock = null;
 }
 
+/** Resultado de uma partida do Blue Lock. */
+function finishBlueLock(room: Room) {
+  const ev = room.event!;
+  const s = room.match!;
+  const m = repo.bluelock.match(ev.matchId);
+  if (!m || m.status === "encerrada") return;
+  ev.pens = ev.fmt.knockout && s.score.A === s.score.B ? shootout(s, `bl-penaltis-${m.id}`) : null;
+  if (ev.pens) room.feed = [`Pênaltis: ${teamInfo(ev.home).name} ${ev.pens.A} × ${ev.pens.B} ${teamInfo(ev.away).name}`, ...room.feed].slice(0, 6);
+  const r = repo.bluelock.finish(m.id, { scoreHome: s.score.A, scoreAway: s.score.B, pens: ev.pens ? { home: ev.pens.A, away: ev.pens.B } : null, lines: repo.bluelock.linesFrom(m, s.players, ev.live, ev.first), simulated: false });
+  if (!r.ok) console.error(`[${room.id}] resultado não gravado: ${r.error}`);
+  ev.clock = null;
+}
+
+/** Acabou o 1º tempo: intervalo no relógio e, na final do Blue Lock, troca dos seis. */
+function halftime(room: Room) {
+  const ev = room.event!;
+  ev.clock!.half = 2;
+  ev.clock!.intervalUntil = Date.now() + ev.fmt.intervalMs;
+  if (ev.src !== "bl" || ev.first.length) return;
+  const m = repo.bluelock.match(ev.matchId)!;
+  const second = repo.bluelock.sides(m).second;
+  if (!second) return;
+  ev.first = swapSide(room.match!, "A", second);
+  for (const p of ev.first) if (p.human) repo.progress.builds.setInMatch(p.human, null);
+  ev.owners = repo.bluelock.slotOwners(m, 2);
+  for (const c of room.sockets.values()) assignSlot(room, c);
+  room.feed = ["Intervalo: entram os outros seis convocados", ...room.feed].slice(0, 6);
+}
+
+/** Tempo único que acabou empatado: em vez de encerrar, começa o gol de ouro. */
+function toGolden(room: Room): boolean {
+  const ev = room.event;
+  const s = room.match!;
+  if (!ev?.clock || !ev.fmt.single || !ev.fmt.knockout || ev.fmt.golden || !s.finished || s.score.A !== s.score.B) return false;
+  ev.fmt.golden = true;
+  startGolden(s);
+  ev.clock = { ...ev.clock, stoppage: false, golden: true, endsAt: Date.now() + (Number(process.env.EVENT_GOLDEN_MS) || BL_GOLDEN_MS) };
+  room.feed = ["Gol de ouro: o próximo gol decide!", ...room.feed].slice(0, 6);
+  return true;
+}
+
 function play(room: Room, input: TurnInput) {
   if (!room.match) return;
   const r = applyTurn(room.match, input);
@@ -559,12 +630,9 @@ function play(room: Room, input: TurnInput) {
   const ck = room.event?.clock;
   if (ck?.stoppage && !room.match.stoppage) {
     ck.stoppage = false;
-    if (!room.match.finished) {
-      ck.half = 2;
-      ck.intervalUntil = Date.now() + INTERVAL_MS;
-    }
+    if (!room.match.finished) halftime(room);
   }
-  if (room.match.finished) finishMatch(room);
+  if (room.match.finished && !toGolden(room)) finishMatch(room);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
   room.readyAt = Date.now() + eventsMs(r.events);
   schedule(room);
@@ -735,6 +803,10 @@ function eventRoomFor(matchId: number): Room | string {
   const room = newRoom(`ev:${m.id}`);
   room.cfg = { mode: EVENT_RULES.mode, kind: "jogadores", difficulty: "normal", campo: "regional", official: true };
   room.event = {
+    src: "ev",
+    fmt: { mode: EVENT_RULES.mode, halfMs: HALF_MS, intervalMs: INTERVAL_MS, firstTo: null, single: false, knockout: m.stage === "semi" || m.stage === "final", golden: false },
+    first: [],
+    bench: [],
     matchId: m.id,
     eventId: m.eventId,
     home: m.home,
@@ -755,22 +827,64 @@ function eventRoomFor(matchId: number): Room | string {
   return room;
 }
 
+/** Sala de uma partida do Blue Lock. Recusa fora da janela, já encerrada ou com jogo anterior pendente. */
+function blueLockRoomFor(matchId: number): Room | string {
+  const B = repo.bluelock;
+  const m = B.match(matchId);
+  if (!m || m.phase === "wild") return "Partida não encontrada.";
+  const existing = rooms.get(`bl:${m.id}`);
+  if (existing) return existing;
+  if (m.status === "encerrada") return `Partida encerrada: ${teamInfo(m.home).name} ${m.scoreHome} × ${m.scoreAway} ${teamInfo(m.away).name}.`;
+  if (m.status === "jogando") return "Essa partida está sendo simulada agora.";
+  if (Date.now() < m.opensAt) return "A sala ainda não abriu.";
+  const before = B.waitingFor(m);
+  if (before) return `Antes falta terminar: ${blMatchLabel(before)}.`;
+  const f = BL_FORMAT[m.phase];
+  const room = newRoom(`bl:${m.id}`);
+  room.cfg = { mode: B.mode(m), kind: "jogadores", difficulty: "normal", campo: "bluelock", official: true };
+  room.event = {
+    src: "bl",
+    // EVENT_HALF_MS e EVENT_INTERVAL_MS (testes) valem aqui também
+    fmt: { mode: B.mode(m), halfMs: Number(process.env.EVENT_HALF_MS) || f.halfMs, intervalMs: Number(process.env.EVENT_INTERVAL_MS) || f.intervalMs, firstTo: f.firstTo, single: f.single, knockout: f.knockout, golden: false },
+    first: [],
+    bench: Object.values(m.rosters.home2 ?? {}).filter((x) => !isBotRef(x)),
+    matchId: m.id,
+    eventId: m.editionId,
+    home: m.home,
+    away: m.away,
+    label: `Blue Lock · ${blMatchLabel(m)}`,
+    kickoffAt: m.deadline,
+    window: true,
+    accepted: new Set(),
+    started: false,
+    owners: B.slotOwners(m),
+    clock: null,
+    live: new Set(),
+    pens: null,
+    gone: null,
+  };
+  rooms.set(room.id, room);
+  console.log(`[${room.id}] vestiário aberto: ${m.home} × ${m.away}`);
+  return room;
+}
+
 /** Apito inicial: reivindica a partida (o bot desiste de simular) e põe as fichas escaladas em campo. */
 function kickoffEvent(room: Room) {
   const ev = room.event!;
-  const m = repo.events.match(ev.matchId);
+  const store = ev.src === "bl" ? repo.bluelock : repo.events;
+  const m: BlMatch | EventMatch | null = store.match(ev.matchId);
   ev.started = true;
-  if (!m || m.status !== "agendada" || !repo.events.claim(m.id)) {
-    const done = m ? repo.events.match(m.id) : null;
+  if (!m || m.status !== "agendada" || !store.claim(m.id)) {
+    const done = m ? store.match(m.id) : null;
     ev.gone = done?.status === "encerrada" ? `Resultado: ${teamInfo(done.home).name} ${done.scoreHome} × ${done.scoreAway} ${teamInfo(done.away).name}` : "A partida já foi simulada pelo bot.";
     lobbyAll(room);
     return;
   }
   // escalação travada no apito (o capitão pode ter mexido no vestiário)
-  ev.owners = repo.events.slotOwners(m);
-  const sides = repo.events.sides(m);
-  const seed = `evento-${m.id}-${Date.now()}`;
-  room.match = createMatch(rosterSetup(EVENT_RULES.mode, { seed, home: sides.home, away: sides.away, turnsPerHalf: 999 }));
+  ev.owners = ev.src === "bl" ? repo.bluelock.slotOwners(m as BlMatch) : repo.events.slotOwners(m as EventMatch);
+  const sides = ev.src === "bl" ? repo.bluelock.sides(m as BlMatch) : repo.events.sides(m as EventMatch);
+  const seed = `${ev.src === "bl" ? "bluelock" : "evento"}-${m.id}-${Date.now()}`;
+  room.match = applyFormat(createMatch(rosterSetup(ev.fmt.mode, { seed, home: sides.home, away: sides.away, turnsPerHalf: 999 })), { ...ev.fmt, sim: 1 });
   room.matchRef = seed;
   room.phase = "match";
   room.progress = {};
@@ -780,7 +894,7 @@ function kickoffEvent(room: Room) {
   room.misses = {};
   for (const c of room.sockets.values()) assignSlot(room, c);
   const now = Date.now();
-  ev.clock = { half: 1, endsAt: now + HALF_MS, intervalUntil: 0 };
+  ev.clock = { half: ev.fmt.single ? 2 : 1, endsAt: now + ev.fmt.halfMs, intervalUntil: 0, ...(ev.fmt.single ? { single: true } : {}) };
   room.feed = [`Apito inicial! ${teamInfo(m.home).name} × ${teamInfo(m.away).name}`];
   room.readyAt = now + 900;
   schedule(room);
@@ -813,7 +927,7 @@ function eventTick() {
       const ck = ev.clock;
       if (ck.intervalUntil && now >= ck.intervalUntil) {
         ck.intervalUntil = 0;
-        ck.endsAt = now + HALF_MS;
+        ck.endsAt = now + ev.fmt.halfMs;
         room.feed = ["Começa o 2º tempo!", ...room.feed].slice(0, 6);
         room.readyAt = now + 600;
         schedule(room);
@@ -830,11 +944,8 @@ function eventTick() {
         if (room.timer) clearTimeout(room.timer);
         room.timer = null;
         room.feed = [r.summary, ...room.feed].slice(0, 6);
-        if (s.finished) finishMatch(room);
-        else {
-          ck.half = 2;
-          ck.intervalUntil = now + INTERVAL_MS;
-        }
+        if (!s.finished) halftime(room);
+        else if (!toGolden(room)) finishMatch(room);
         room.readyAt = now + eventsMs(r.events);
         schedule(room);
         broadcast(room, r.events, null);
@@ -849,6 +960,9 @@ function eventTick() {
   }
 }
 setInterval(eventTick, 1000);
+
+/** Pega-pega do Blue Lock (Teste de Entrada e Wild Card). */
+const blRooms = blueLockRooms(repo, send);
 
 // o saguão mostra as salas que abrem e as partidas ao vivo: atualiza quem está nele de vez em quando
 setInterval(() => {
@@ -1094,7 +1208,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           return ws.close();
         }
         // a instância nunca usa o prefixo das salas oficiais
-        const home = String(msg.instanceId).replace(/^ev:/, "inst:");
+        const home = String(msg.instanceId).replace(/^(ev|bl):/, "inst:");
         conn = { userId: u.id, name: display, char, dev, drill: null, home };
         room = rooms.get(home) ?? null;
         if (!room) {
@@ -1149,20 +1263,84 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
 
     // na aula só valem as mensagens dela
     if (c.aula && msg.type !== "turn" && !String(msg.type).startsWith("aula_")) return;
+    // no pega-pega e na Prova dos 100, só as mensagens deles
+    if (c.pega && !String(msg.type).startsWith("pega_")) return;
+    if (c.prova && !String(msg.type).startsWith("prova")) return;
+    const inMatchNow = () => r.phase === "match" && !!r.match && !r.match.finished && r.match.players.some((p) => p.human === c.userId);
 
     switch (msg.type) {
       case "ev_join": {
         if (c.drill) return err("Saia do treino primeiro.");
         if (r.phase === "match" && r.match && !r.match.finished && r.match.players.some((p) => p.human === c.userId)) return err("Termine (ou saia) da partida atual primeiro.");
-        const target = eventRoomFor(Number(msg.matchId));
+        const target = msg.src === "bl" ? blueLockRoomFor(Number(msg.matchId)) : eventRoomFor(Number(msg.matchId));
         if (typeof target === "string") return err(target);
         moveTo(target);
+        return;
+      }
+      case "pega_join": {
+        if (busy(c) && !c.pega) return err("Saia do treino primeiro.");
+        if (c.pega || r.event || inMatchNow()) return err("Termine (ou saia) da partida atual primeiro.");
+        const room = blRooms.join(c.userId, c.name, ws, msg.matchId ? Number(msg.matchId) : null);
+        if (typeof room === "string") return err(room);
+        c.pega = room;
+        releaseSlot(r, c.userId);
+        return;
+      }
+      case "pega_move":
+        if (c.pega) blRooms.move(c.pega, c.userId, msg.input ?? {});
+        return;
+      case "pega_accept":
+        if (c.pega) blRooms.accept(c.pega, c.userId, msg.on !== false);
+        return;
+      case "pega_exit": {
+        if (!c.pega) return;
+        blRooms.leave(c.pega, c.userId, ws);
+        c.pega = null;
+        if (r.phase === "match") assignSlot(r, c), broadcast(r, null, null);
+        sendLobby(r, ws, c);
+        return;
+      }
+      case "prova_start": {
+        if (busy(c) || r.event || inMatchNow()) return err("Termine (ou saia) da partida atual primeiro.");
+        const res = repo.bluelock.provaStart(c.userId, msg.drill as DrillId);
+        if (!res.ok) return err(res.error);
+        c.prova = true;
+        releaseSlot(r, c.userId);
+        send(ws, { type: "prova", view: provaView(res.state), roll: null });
+        return;
+      }
+      case "prova": {
+        if (!c.prova) return;
+        const res = repo.bluelock.provaShot(c.userId, Number(msg.option));
+        if (!res.ok) return err(res.error);
+        send(ws, { type: "prova", view: provaView(res.state), roll: { ...res.roll, who: c.name } });
+        return;
+      }
+      case "prova_exit": {
+        c.prova = false;
+        if (r.phase === "match") assignSlot(r, c), broadcast(r, null, null);
+        sendLobby(r, ws, c);
+        return;
+      }
+      case "bl_prefs":
+      case "bl_pair":
+      case "bl_vote": {
+        const ed = repo.bluelock.active();
+        if (!ed) return err("Não há Blue Lock em andamento.");
+        const res =
+          msg.type === "bl_prefs"
+            ? repo.bluelock.setPrefs(ed.id, c.userId, Array.isArray(msg.ids) ? msg.ids.map(String) : [])
+            : msg.type === "bl_pair"
+              ? repo.bluelock.setPair(ed.id, c.userId, String(msg.team))
+              : repo.bluelock.vote(ed.id, c.userId, Number(msg.matchId), String(msg.ref), !!msg.keeper);
+        if (!res.ok) return err(res.error);
+        sendLobby(r, ws, c);
         return;
       }
       case "ev_accept": {
         const ev = r.event;
         if (!ev || !ev.window || ev.started) return;
-        if (![...Object.values(ev.owners.A), ...Object.values(ev.owners.B)].includes(c.userId)) return err("Só quem está escalado aceita a partida.");
+        if (![...Object.values(ev.owners.A), ...Object.values(ev.owners.B), ...ev.bench].includes(c.userId)) return err("Só quem está escalado aceita a partida.");
         if (msg.on === false) ev.accepted.delete(c.userId);
         else ev.accepted.add(c.userId);
         lobbyAll(r);
@@ -1175,7 +1353,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         const res = repo.events.setLineup(ev.id, entry.team, String(msg.slot), msg.id ? String(msg.id) : null, c.userId);
         if (!res.ok) return err(res.error);
         // vestiário aberto da escola: escalação nova já aparece lá
-        for (const x of rooms.values()) if (x.event && !x.event.started && (x.event.home === entry.team || x.event.away === entry.team)) {
+        for (const x of rooms.values()) if (x.event?.src === "ev" && !x.event.started && (x.event.home === entry.team || x.event.away === entry.team)) {
           const m = repo.events.match(x.event.matchId);
           if (m) x.event.owners = repo.events.slotOwners(m);
           lobbyAll(x);
@@ -1328,6 +1506,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
 
   ws.on("close", () => {
     if (!room || !conn) return;
+    if (conn.pega) blRooms.leave(conn.pega, conn.userId, ws);
     leaveRoom(room, ws, conn);
   });
 });

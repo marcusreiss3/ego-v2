@@ -32,6 +32,8 @@ import {
   getMode,
 } from "@ego/content";
 import type { RollView } from "@ego/rules";
+import type { BlInfo } from "../server/bluelock";
+import { bindBlueLock, blueLockHtml } from "./bluelock";
 import { playRoll } from "./dice";
 import { ACTION_ICON, MATERIAL_ICON, RARITY_COLOR, RARITY_LABEL, dropIcon, icon, itemIcon, rarityIcon, slotIcon } from "./icons";
 
@@ -70,12 +72,13 @@ export interface LobbyMsg {
   pick?: { mode: ModeId; kind: "bots" | "jogadores" };
   inMatch: boolean;
   event?: EventInfo | null;
+  bluelock?: BlInfo | null;
   now?: number;
 }
 
 // ---------- eventos ----------
 
-export interface TeamInfo { id: string; name: string; tag: string; color: string }
+export interface TeamInfo { id: string; name: string; tag: string; color: string; icon?: string }
 export interface MatchCard { id: number; label: string; home: TeamInfo; away: TeamInfo; at: number; opensAt: number; deadline: number; window: boolean; status: "agendada" | "jogando" | "encerrada"; open: boolean; score: [number, number] | null }
 export interface EventInfo {
   id: number;
@@ -102,7 +105,11 @@ export interface EvRoomMsg {
   accept: ({ you: boolean } & Record<"A" | "B", { accepted: number; need: number; ok: boolean }>) | null;
   lineups: Record<"A" | "B", { slot: string; tag: string; id: string | null; name: string | null; bot: boolean; portrait: string | null; here: boolean; ready: boolean }[]>;
   you: "A" | "B" | null;
+  /** Formato em uma linha ("5 na linha + goleiro · 2 × 10 min…"). */
+  rules: string;
   spectators: string[];
+  /** Final do Blue Lock: quem entra no 2º tempo. */
+  bench?: { name: string; you: boolean; here: boolean; ready: boolean }[];
   gone: string | null;
   now: number;
 }
@@ -111,7 +118,9 @@ export interface EvRoomMsg {
 let skew = 0;
 export const setSkew = (serverNow: number | undefined) => { if (serverNow) skew = serverNow - Date.now(); };
 
-function countdown(at: number): string {
+export const serverNow = () => Date.now() + skew;
+
+export function countdown(at: number): string {
   const ms = at - (Date.now() + skew);
   if (ms <= 0) return "agora";
   const s = Math.ceil(ms / 1000);
@@ -124,9 +133,9 @@ function countdown(at: number): string {
 setInterval(() => document.querySelectorAll<HTMLElement>("[data-at]").forEach((el) => (el.textContent = countdown(Number(el.dataset.at)))), 1000);
 
 /** Brasão da escola (ícone próprio) com a sigla; sem o ícone, só a sigla na cor da escola. */
-const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${icon(`escola-${t.id}`, "crest-img")}${esc(t.tag)}</span>`;
+export const crest = (t: TeamInfo, big = false) => `<span class="crest${big ? " big" : ""}" style="--team:${t.color}">${icon(t.icon || `escola-${t.id}`, "crest-img")}${esc(t.tag)}</span>`;
 /** Horário da partida: com janela, "abre em…" e depois "começa até…"; sem janela, o apito. */
-const when = (m: MatchCard) => {
+export const when = (m: MatchCard) => {
   const open = m.opensAt <= Date.now() + skew;
   const [label, at] = !m.window ? ["apito", m.at] : open ? ["limite para começar", m.deadline] : ["sala abre", m.opensAt];
   return `${label} <b data-at="${at}">${countdown(at as number)}</b>`;
@@ -197,9 +206,10 @@ export function renderEvRoom(msg: EvRoomMsg, send: Send) {
   const root = $("lobby");
   const row = (team: "A" | "B") =>
     msg.lineups[team]
-      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}">${s.portrait ? `<img class="ev-face" src="${s.portrait}" alt="">` : ""}<b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.ready ? "aceitou" : s.here ? "chegou" : "IA joga com a ficha") : s.bot ? "bot da escola" : ""}</small></div>`)
+      .map((s) => `<div class="ev-slot ${s.id ? (s.here ? "here" : "away") : "bot"}">${s.portrait ? `<img class="ev-face" src="${s.portrait}" alt="">` : ""}<b>${s.tag}</b><span>${s.name ? esc(s.name) : "bot"}</span><small>${s.id ? (s.ready ? "aceitou" : s.here ? "chegou" : "IA joga com a ficha") : s.bot ? (msg.match.home.icon?.startsWith("escola") ? "bot da escola" : "bot") : ""}</small></div>`)
       .join("");
-  const you = msg.you ? `Você joga pela <b>${esc(msg.you === "A" ? msg.match.home.name : msg.match.away.name)}</b>` : "Você está assistindo";
+  const bench = msg.bench ?? [];
+  const you = bench.some((b) => b.you) && !msg.lineups.A.some((x) => x.id && x.name === bench.find((b) => b.you)!.name) ? "Você entra no <b>2º tempo</b>" : msg.you ? `Você joga pela <b>${esc(msg.you === "A" ? msg.match.home.name : msg.match.away.name)}</b>` : "Você está assistindo";
   const a = msg.accept;
   const side = (k: "A" | "B") => (a![k].need ? `${a![k].accepted}/${a![k].need} aceites` : "só bots, pronta");
   const accept = a
@@ -209,9 +219,10 @@ export function renderEvRoom(msg: EvRoomMsg, send: Send) {
     <div class="lobby-card panel evroom">
       <div class="note">${icon("trofeu-regional", "ico sm")}${esc(msg.match.label)}</div>
       <div class="ev-vs big">${crest(msg.match.home, true)}<b>${esc(msg.match.home.name)}</b><span class="x">×</span><b>${esc(msg.match.away.name)}</b>${crest(msg.match.away, true)}</div>
-      ${msg.gone ? `<div class="ev-gone">${esc(msg.gone)}</div>` : `<div class="ev-count">${icon("apito")}${msg.accept ? "Apito automático" : "Apito"} <b data-at="${msg.kickoffAt}">${countdown(msg.kickoffAt)}</b><small>${msg.accept ? "começa antes quando a maioria de cada escola aceitar" : "começa antes se as duas escalações chegarem"}</small></div>${accept}`}
+      ${msg.gone ? `<div class="ev-gone">${esc(msg.gone)}</div>` : `<div class="ev-count">${icon("apito")}${msg.accept ? "Apito automático" : "Apito"} <b data-at="${msg.kickoffAt}">${countdown(msg.kickoffAt)}</b><small>${msg.accept ? "começa antes quando a maioria de cada time aceitar" : "começa antes se as duas escalações chegarem"}</small></div>${accept}`}
       <div class="ev-cols"><div style="--team:${msg.match.home.color}">${row("A")}</div><div style="--team:${msg.match.away.color}">${row("B")}</div></div>
-      <div class="note">${you} · 5 na linha + goleiro · 2 × 10 min, intervalo de 2${msg.spectators.length ? ` · assistindo: ${msg.spectators.map(esc).join(", ")}` : ""}</div>
+      ${bench.length ? `<div class="ev-results"><span class="note">2º tempo:</span>${bench.map((b) => `<span class="badge${b.ready ? " on" : ""}">${esc(b.name)}</span>`).join("")}</div>` : ""}
+      <div class="note">${you} · ${esc(msg.rules)}${msg.spectators.length ? ` · assistindo: ${msg.spectators.map(esc).join(", ")}` : ""}</div>
       <button class="seg" data-evleave>Voltar ao saguão</button>
     </div>`;
   root.classList.add("show");
@@ -221,7 +232,7 @@ export function renderEvRoom(msg: EvRoomMsg, send: Send) {
   root.querySelector<HTMLButtonElement>("[data-evleave]")!.onclick = () => send({ type: "lobby" });
 }
 
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const num = (n: number) => n.toLocaleString("pt-BR");
 
 // escolha do saguão (fica entre mensagens)
@@ -341,6 +352,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
     <div class="lobby-card panel">
       ${p.tutorial && !p.tutorial.done ? tutorialHtml(p.tutorial, busy && msg.inMatch) : ""}
       <div class="prof">${profileHtml(p)}</div>
+      ${msg.bluelock ? blueLockHtml(msg.bluelock) : ""}
       ${msg.event ? eventHtml(msg.event) : ""}
       <div class="sec">
         <h3>${icon("apito")}Partida</h3>
@@ -381,6 +393,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   }));
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
+  if (msg.bluelock) bindBlueLock(root, msg.bluelock, send);
   root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));
 }
 
