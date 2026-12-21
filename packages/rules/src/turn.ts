@@ -505,7 +505,7 @@ function endHalf(s: MatchState, ctx: Ctx): void {
   finish(s, ctx);
 }
 
-/** Limite de turnos de acréscimos. */
+/** Limite de ações do time atacando nos acréscimos (os turnos da defesa não contam). */
 export const STOPPAGE_TURNS = 3;
 
 /** Ataque em andamento: o time está com a bola (fora do goleiro) no terço final do campo. */
@@ -627,8 +627,9 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
 
   const perHalf = s.setup.turnsPerHalf ?? m.turnsPerHalf;
   if (s.stoppage) {
-    // acréscimos: acaba quando o lance termina (gol, bola perdida, chute defendido…) ou no limite de turnos
-    s.stoppage.left--;
+    // acréscimos: acaba quando o lance termina (gol, bola perdida, chute defendido…) ou quando o time atacando
+    // usa as suas ações; os turnos da defesa não gastam o limite
+    if (p.team === s.stoppage.team) s.stoppage.left--;
     if (ctx.goal || s.stoppage.left <= 0 || !attackLive(s, s.stoppage.team)) {
       s.stoppage = null;
       endHalf(s, ctx);

@@ -580,7 +580,7 @@ export const GUIDES: Guide[] = [
         'Os times alternam a cada turno. Dentro do time, a vez segue um **rodízio** pelas posições.',
         'De tempos em tempos vem um **turno de foco** (★ na fila): no ataque, quem está com a bola joga (a cada 2 turnos do time); na defesa, o mais perto da bola (a cada 3).',
         'A fila embaixo do aviso de vez mostra os próximos a jogar, se nada mudar em campo. Se a bola trocar de time, a fila muda.',
-        '**Acréscimos**: se o tempo acabar com um ataque em andamento (time com a bola no terço final), o lance continua até terminar (gol, chute defendido, bola perdida), por até 3 turnos.',
+        '**Acréscimos**: se o tempo acabar com um ataque em andamento (time com a bola no terço final), o lance continua até terminar (gol, chute defendido, bola perdida). Quem está com a bola joga em todo turno do time atacando, até 3 ações; os turnos da defesa não contam.',
       ] },
       { t: 'example', title: 'Como ler a conta', text: '`d20 14 + Passe 8 + Apoio 1 = 23 vs 19` — rolou 14, somou o atributo e os bônus, e passou da dificuldade.' },
     ],

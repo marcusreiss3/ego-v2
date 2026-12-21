@@ -195,7 +195,9 @@ export function advanceActor(s: MatchState): void {
     if (!ready.length) continue;
     // turno de foco a cada FOCUS_EVERY turnos do time (e sempre na saída de bola)
     const every = holder && holder.team === team ? FOCUS_EVERY_WITH_BALL : FOCUS_EVERY;
-    if (s.focusNext[team] || s.rotSince[team] >= every - 1) {
+    // acréscimos: o lance continua com quem está com a bola, em todo turno do time atacando
+    const lance = !!s.stoppage && s.stoppage.team === team && holder?.team === team;
+    if (lance || s.focusNext[team] || s.rotSince[team] >= every - 1) {
       s.focusNext[team] = false;
       let focus: PlayerState | undefined;
       if (holder && holder.team === team) focus = ready.find((p) => p.id === holder.id);

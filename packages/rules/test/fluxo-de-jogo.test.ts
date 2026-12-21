@@ -108,7 +108,7 @@ describe('acréscimos', () => {
     s.ball = { holder: 'A1', pos: { x: m.width - 3, y: 1 } };
   }
 
-  it('tempo acaba com ataque no terço final: o lance continua (até 3 turnos)', () => {
+  it('tempo acaba com ataque no terço final: o lance continua (até 3 ações do ataque)', () => {
     const s = createMatch(quickSetup('5v5', { seed: 'acr', plain: true }));
     s.setup.turnsPerHalf = 1;
     atacando(s);
@@ -119,11 +119,18 @@ describe('acréscimos', () => {
     expect(s.half).toBe(1);
     expect(s.stoppage?.team).toBe('A');
     expect(r.events.some((e) => e.t === 'text' && /Acréscimos/.test(e.text))).toBe(true);
-    for (let i = 0; i < 5 && s.half === 1; i++) {
+    let acoesAtaque = 0;
+    for (let i = 0; i < 12 && s.half === 1; i++) {
       // ninguém mexe na bola: os acréscimos acabam no limite
       s.ball = { holder: 'A1', pos: { ...getPlayer(s, 'A1').pos } };
+      // o lance continua com quem está com a bola; a defesa joga no meio sem gastar o limite
+      if (getPlayer(s, s.actor).team === 'A') {
+        expect(s.actor).toBe('A1');
+        acoesAtaque++;
+      }
       applyTurn(s, { move: null, action: { kind: 'nada' } });
     }
+    expect(acoesAtaque).toBe(3);
     expect(s.half).toBe(2);
     expect(s.stoppage).toBeNull();
   });
