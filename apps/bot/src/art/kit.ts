@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { ATTR_LABEL, type AttrKey, type Rarity } from "@ego/content";
+import { naFila } from "../fila";
 
 const asset = (p: string) => fileURLToPath(new URL(`../../assets/${p}`, import.meta.url));
 const iconFile = (p: string) => fileURLToPath(new URL(`../../../../assets/icons/${p}.png`, import.meta.url));
@@ -402,7 +403,11 @@ export class Tela {
   }
 
   /** Um arquivo por bloco (um só, se a tela não tem cortes). */
-  async render(): Promise<Buffer[]> {
+  render(): Promise<Buffer[]> {
+    return naFila(() => this.desenhar());
+  }
+
+  private async desenhar(): Promise<Buffer[]> {
     const { w, h } = this;
     const W = Math.round(w * ESCALA), H = Math.round(h * ESCALA);
     const desenho = (dentro: string, altura: number, px: number) => Buffer.from(`<svg width="${W}" height="${px}" viewBox="0 0 ${w} ${altura}" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">${dentro}</svg>`);

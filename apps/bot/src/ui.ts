@@ -18,6 +18,7 @@ import {
   type APIMessageComponentEmoji,
   type ChatInputCommandInteraction,
   type Client,
+  type Message,
   type MessageActionRowComponentBuilder,
   type MessageComponentInteraction,
 } from "discord.js";
@@ -159,6 +160,8 @@ export function notice(md: string, color = BAD) {
 export interface Cena {
   parts: Part[];
   files: AttachmentBuilder[];
+  /** A imagem passou do prazo: a mesma tela com ela, quando ficar pronta (`null` se o desenho falhou). */
+  depois?: Promise<Cena | null>;
 }
 
 const PRAZO_MS = 9000;
@@ -170,18 +173,25 @@ export function imagem(url: string, alt: string): MediaGalleryBuilder {
 
 /**
  * Desenha a imagem e monta a tela com ela. Se o desenho falhar ou demorar, `montar` recebe `undefined` e devolve a
- * versão em texto: o jogador nunca fica sem a tela.
+ * versão em texto: o jogador nunca fica sem a tela. Se só demorou, a tela com imagem chega em `depois`.
  */
 export async function comArte(nome: string, alt: string, desenhar: () => Promise<Buffer | Buffer[]>, montar: (art?: Part) => Part[]): Promise<Cena> {
-  let prazo: NodeJS.Timeout | undefined;
-  try {
-    const pronto = await Promise.race([desenhar(), new Promise<never>((_, no) => (prazo = setTimeout(() => no(new Error("demorou demais")), PRAZO_MS)))]);
+  const comImagem = (pronto: Buffer | Buffer[]): Cena => {
     const files = (Array.isArray(pronto) ? pronto : [pronto]).map((b, i) => new AttachmentBuilder(b, { name: i ? `${nome}-${i + 1}.webp` : `${nome}.webp` }));
     const galerias = files.map((f, i) => imagem(`attachment://${f.name}`, i ? `${alt} (parte ${i + 1})` : alt));
     // a tela só conhece a primeira imagem; as outras entram logo abaixo dela
     return { parts: montar(galerias[0]).flatMap((p) => (p === galerias[0] ? galerias : [p])), files };
+  };
+  const falhou = (err: unknown) => console.error(`imagem ${nome}:`, err);
+  let prazo: NodeJS.Timeout | undefined;
+  try {
+    const desenho = desenhar();
+    const pronto = await Promise.race([desenho, new Promise<null>((ok) => (prazo = setTimeout(() => ok(null), PRAZO_MS)))]);
+    if (pronto) return comImagem(pronto);
+    console.warn(`imagem ${nome}: demorou demais, foi em texto`);
+    return { parts: montar(undefined), files: [], depois: desenho.then(comImagem).catch((err) => (falhou(err), null)) };
   } catch (err) {
-    console.error(`imagem ${nome}:`, err);
+    falhou(err);
     return { parts: montar(undefined), files: [] };
   } finally {
     clearTimeout(prazo);
@@ -194,6 +204,28 @@ export const cenaNova = (color: number, c: Cena, opts: { ephemeral?: boolean; ro
 /** Edição de mensagem com a cena (troca a imagem antiga). */
 export const cenaEdit = (color: number, c: Cena, rows: Linhas = []) => ({ ...edit(card(color, c.parts), rows), files: c.files });
 
+/** Textos e botões de uma mensagem: diz se ela ainda mostra a mesma tela (endereço de imagem muda sozinho e fica de fora). */
+function assinatura(m: Message): string {
+  const out: string[] = [];
+  JSON.stringify(m.components.map((c) => c.toJSON()), (k, v) => {
+    if (k === "content" || k === "custom_id") out.push(String(v));
+    return v;
+  });
+  return out.join("\n");
+}
+
+/** Edita a resposta (já adiada) com a cena. Se a imagem atrasou, troca o texto por ela depois, sem segurar quem chamou. */
+export async function responder(i: ChatInputCommandInteraction | MessageComponentInteraction, color: number, cena: Cena, rows?: Linhas) {
+  const msg = await i.editReply(cenaEdit(color, cena, rows));
+  void cena.depois
+    ?.then(async (pronta) => {
+      // o jogador pode ter ido para outra tela nesta mesma mensagem: aí fica como está
+      if (pronta && assinatura(await i.fetchReply()) === assinatura(msg)) await i.editReply(cenaEdit(color, pronta, rows));
+    })
+    .catch((err) => console.error("imagem atrasada:", err));
+  return msg;
+}
+
 /**
  * Responde com uma cena. Adia antes de desenhar, para nunca passar dos 3 s do Discord. Botão em painel privado
  * atualiza no lugar; em mensagem pública abre um painel só de quem clicou (`noLugar` força a atualização).
@@ -203,7 +235,7 @@ export async function mostrar(i: ChatInputCommandInteraction | MessageComponentI
     if (i.isMessageComponent() && (opts.noLugar || i.message.flags.has(MessageFlags.Ephemeral))) await i.deferUpdate();
     else await i.deferReply(opts.publico ? {} : { flags: MessageFlags.Ephemeral });
   }
-  return i.editReply(cenaEdit(color, await cena(), opts.rows));
+  return responder(i, color, await cena(), opts.rows);
 }
 
 export { ButtonStyle };
