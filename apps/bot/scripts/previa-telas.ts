@@ -91,7 +91,6 @@ for (let k = 6; k < 9; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
   const guarda = async (n: string, f: () => Promise<Buffer | Buffer[]>) => { if (n.includes(filtro) && EAx.escolasArt) { const b = await f(); telas[n] = async () => b; } };
   for (const l of allLineages()) telas[`carta-${l.id}`] = () => A.linhagemArt(l.id, { rotulo: "Sua coleção" });
   await guarda("banner-regional", () => EAx.posterRegionalArt({ faixa: "Inscrições abertas", quando: "Sexta-feira às 20:00" }));
-  await guarda("banner-bluelock", () => EAx.posterBlueLockArt(42));
   await guarda("banner-final", () => EAx.posterFinalArt("kanau", "akudo", Date.now()));
   await guarda("ev-escolas", () => EAx.escolasArt(repo.events.teams(id), "Inscrições abertas"));
   await guarda("ev-escalacao", () => EAx.escalacaoArt(repo, ev(), REGIONAL_TEAMS[0].id));

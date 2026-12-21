@@ -1,12 +1,12 @@
-# Blue Lock: planejamento da etapa 2
+# Blue Lock: etapa 2
 
-**Situação: proposta, nada implementado.** Os números são de partida e passam pelo simulador antes de ir ao ar. Este plano substitui
-as seções 10.2 e 10.3 do `PLANO.md`.
+**Situação: implementado em 21/12/2026.** Onde está cada parte: `PROGRESSO.md`, "Blue Lock no ar". Este documento substitui as seções 10.2 e
+10.3 do `PLANO.md`.
 
 ## Em resumo
 
 - Uma semana, de segunda a domingo, na mesma janela dos Regionais (15h às 20h).
-- Entra quem terminou um Regionais; quem nunca jogou um, ainda a decidir. Vaga sem jogador é de bot, e bot nunca tira vaga de classificação.
+- Entra quem terminou um Regionais **ou** chegou ao nível 10. Vaga sem jogador é de bot, e bot nunca tira vaga de classificação.
 - Cada um se inscreve com uma **função**: atacante, ponta esquerda, ponta direita, meia, zagueiro ou goleiro.
 - O que decide é a **Nota**, comparada só com quem joga na mesma função.
 - Quem é eliminado continua jogando até sábado, pelo Wild Card.
@@ -16,7 +16,7 @@ as seções 10.2 e 10.3 do `PLANO.md`.
 
 | Na obra | No servidor | Dia |
 | --- | --- | --- |
-| **Convite**: Ego chama 300 atacantes | Convite no fim dos Regionais (já existe). Inscrição com função principal e reserva | sábado a segunda, 15h |
+| **Convite**: Ego chama 300 atacantes | Convite no fim dos Regionais, com inscrição por função | sábado a segunda, 15h |
 | **Teste de Entrada**: pega-pega com bola, salas de 12, 136 segundos; quem está marcado no fim sai | O mesmo jogo, em 17 turnos de 8 segundos (136 s). O último não sai: vai para o fim do ranking e cai no Time Z | segunda |
 | **1ª Seleção**: blocos de 5 times (V a Z), todos contra todos; passam 2 times e o artilheiro de cada eliminado | Blocos de 5 times de 5 + goleiro. Passam os 2 primeiros; as outras vagas vão para as melhores Notas, de qualquer função | terça e quarta |
 | **2ª Seleção, etapa 1**: 100 gols em 90 minutos contra o Blue Lock Man, que endurece aos 30 e aos 60 | **Prova dos 100**: 100 pontos no treino da própria função, com os mesmos degraus | quinta |
@@ -41,7 +41,7 @@ Um bloco tem 30 vagas (25 de linha e 5 de goleiro). Passou de 30 inscritos, abre
 | Convocados | 10 + 2, contando o Wild Card | 10 + 2, contando o Wild Card |
 
 Com pouca gente, os bots completam os times e a vaga que seria de bot passa para o próximo humano na Nota. Assim a regra é a mesma
-com 12 ou com 60 pessoas. Abaixo de 12 inscritos, sugiro adiar.
+com 12 ou com 60 pessoas. Abaixo de 12 inscritos, sugiro adiar (`/bluelockadm status` avisa).
 
 ## Não é só para atacante
 
@@ -113,7 +113,7 @@ empate vai para gol de ouro (2 minutos) e depois pênaltis, que já existem.
 
 Os 6 melhores jogam o 1º tempo e os outros 6 jogam o 2º. Assim os 12 convocados entram em campo na final.
 
-## Prêmios (ponto de partida)
+## Prêmios
 
 Cada um recebe a linha da fase mais longe a que chegou.
 
@@ -126,42 +126,29 @@ Cada um recebe a linha da fase mais longe a que chegou.
 
 - Vencer o Sub-20: mais 1.500 moedas, 500 XP e 2 cristais de ascensão. Perder: mais 500 moedas.
 - Títulos no `/perfil`: Nº 1 do Blue Lock, melhor de cada função, Rei da Prova dos 100, Wild Card.
-- Todos que terminam chegam à área **Liga Neo**, que hoje não tem caminho.
+- Todos que terminam chegam à área **Liga Neo**.
 
 ## Clima para o RP
 
-- **Ranking do Ego** todo dia às 21h: um número por jogador, no `/perfil` e num painel do canal.
+- **Ranking do Ego** todo dia às 21h: um número por jogador, no canal e no `/bluelock`.
 - Uma fala do Ego às 10h abre o dia e explica a fase.
-- Cargo do time (V a Z), que troca quando o jogador é roubado. Os canais do Complexo Blue Lock já existem e já dão XP de RP.
+- **Ainda não feito**: cargo do time (V a Z), que trocaria quando o jogador é roubado. Precisa dos cargos criados no servidor.
 
-## O que já existe e o que falta
+## Como a staff conduz
 
-| Já existe | Falta |
+A semana anda sozinha: abre as salas, simula quem faltou, corta, publica e paga. A staff só precisa agir para ensaiar, adiar ou corrigir.
+
+| Comando | Para quê |
 | --- | --- |
-| Convite, pré-inscrição e pôster | Inscrição com função |
-| Nota por função, pausas no calendário | Dois eventos ao mesmo tempo |
-| Campos 3v3 a 6v6, simulação, pênaltis | Regra "primeiro a 2 gols" e gol de ouro |
-| Sala oficial, aceite, janela, ausência jogada pela IA | Várias rodadas no mesmo dia, cada uma com seu limite |
-| Tabela com desempate, prêmios, títulos | Grupo de 5 com folga, times que mudam de elenco |
-| 7 treinos focados | Prova dos 100 em cima deles |
-| Bots com nome e retrato | Elencos do Cinco do Mundo e do Sub-20 |
-| Troca de ficha com a partida em andamento | Troca dos 6 no intervalo da final |
-| | Pega-pega: o único modo novo, usado na segunda e no Wild Card (no lugar do Rei do Campo) |
+| `/bluelockadm criar ensaio:sim` | Abre um ensaio: qualquer ficha entra, sem prêmio, sem marcar ninguém |
+| `/bluelockadm abrir` | Traz a fase atual para agora, para jogar ao vivo |
+| `/bluelockadm avancar` | Joga com a IA o que falta e passa para a próxima fase |
+| `/bluelockadm simular` | Joga com a IA as partidas pendentes, sem mudar de fase |
+| `/bluelockadm data dia:04/01` | Muda o começo enquanto as inscrições estão abertas |
+| `/bluelockadm status` e `cancelar` | Situação da edição; encerrar sem prêmios |
 
-No banco, a tabela `event` já tem `kind`. Faltam: função, Nota e fase por inscrito; elenco de cada time da edição; campo e limite por
-partida. `repo.events.active()` só aceita um evento por vez e as equipes são fixas em `REGIONAL_TEAMS`: os dois pontos mudam primeiro.
-
-### Ordem de construção
-
-Cada passo se testa sozinho, e a semana inteira roda simulada antes do anúncio.
-
-1. Dois eventos ao mesmo tempo, cada pessoa em um só. A Nota por função já está pronta.
-2. Evento `bluelock` no banco: inscrição, blocos, 1ª Seleção, cortes. Tudo simulável, sem tela.
-3. Batalha de Rivais, 3ª Seleção, convocação e Sub-20, também simuláveis.
-4. Pega-pega: motor, bots e tela na Activity.
-5. Prova dos 100, telas do bot, anúncios, guia, ensaio com a staff.
-
-Se o prazo apertar, o passo 4 pode sair da primeira edição: o Teste de Entrada vira uma Prova dos 100 curta e o Wild Card, uma chave de 1 contra 1.
+**Ensaio**: criar → a staff se inscreve pelo menu do anúncio → `abrir` → jogar → `avancar` → `abrir` de novo, até a final. Para só ver as mensagens,
+use apenas `avancar`, dez vezes ou mais.
 
 ## Decidido pelo Marcus (21/12/2026)
 
@@ -171,6 +158,7 @@ Se o prazo apertar, o passo 4 pode sair da primeira edição: o Teste de Entrada
   escolhem o clube primeiro, na ordem do ranking; os outros ficam com as vagas que sobrarem, também na ordem.
 - **Ninguém é eliminado na segunda**: o último da sala vai para o fim do ranking.
 - **Começo em 28/12, com pausa de fim de ano**, se ficar pronto; senão, 4/1.
+- **Quem nunca jogou um Regionais** só entra a partir de um nível bom. Escolhido: **10** (6.480 XP, uns 8 ou 9 dias de missões; é quando abre a 2ª linhagem).
 
 ### Rotação
 
@@ -198,12 +186,8 @@ em andamento. A NEL precisa estar pronta em 11/1.
 
 A pausa já funciona nos Regionais: `EVENT_RULES.pauses` em `packages/content/src/events.ts`.
 
-**Trava para 28/12**: a semana inteira simulada sem erro e um ensaio da staff até domingo, 27/12. Sem isso, começa em 4/1.
-
-### Falta decidir
-
-**Quem nunca jogou um Regionais pode entrar no Blue Lock?** Com a rotação, recomendo que não: o novato entra no Regionais da mesma semana, senão
-ele esvazia. O convite de sábado, 26/12, ainda diz que vale para quem chegou agora.
+**Trava para 28/12**: um ensaio da staff levado até o fim **antes do convite de sábado, 26/12**. O bot confere sozinho: com ensaio, o convite sai para
+28/12; sem ensaio, para 4/1. Fez o ensaio só no domingo? `/bluelockadm data dia:28/12` antecipa. O convite cancela um ensaio que esteja aberto.
 
 ## Fontes das regras da obra
 

@@ -57,7 +57,7 @@ export const CAMPO_INFO: Record<Area, { nome: string; desc: string; lema: string
 export const AREA_HOW: Record<Area, string> = {
   regional: 'Área inicial',
   bluelock: 'Dispute um Jogos Regionais até o fim',
-  liganeo: 'Abre com a etapa Blue Lock, ainda em preparação',
+  liganeo: 'Abre quando você termina um Blue Lock',
   copa: 'Abre com a Liga Neo, ainda em preparação',
 };
 

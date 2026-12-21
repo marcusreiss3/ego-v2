@@ -4,6 +4,7 @@
 //
 // Texto: **negrito** e `código` (o site converte). Nada de HTML aqui.
 
+import { BL_RULES, PEGA, PROVA } from './bluelock';
 import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, SHOT, SITUATION, STAMINA, STATUS } from './rules';
 import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, FIELD_DAILY_POOL, FIELD_WEEKLY_POOL, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
@@ -105,9 +106,11 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/loja-premium', what: 'Ego Shards: saldo, Passe Premium, sua loja semanal, coleção de visuais (equipar) e pacotes. O mesmo do portal → Shards.', reqs: 'Nenhum (o saldo é da conta).', guide: 'ego-shards' },
   { name: '/passe', what: 'Passe de Batalha: temporada, nível, barra de XP, Premium, recompensas e resgate dos 50 níveis. O mesmo do portal → Perfil → Passe de Batalha.', reqs: 'Nenhum para ver; resgatar itens e XP pede ficha.', guide: 'passe-de-batalha' },
   { name: '/evento', what: 'Jogos Regionais: inscrição, próxima partida, escalação, tabela e agenda.', reqs: 'Ficha aprovada e um evento aberto.', guide: 'eventos' },
+  { name: '/bluelock', what: 'Blue Lock: inscrição com função, próxima partida, ranking, trio e votações.', reqs: `Regionais terminado ou nível ${BL_RULES.minLevel}.`, guide: 'blue-lock' },
   { name: '/admin', what: 'Ferramentas da staff: dar itens, XP e Ego Shards, canais de RP, consultas, missões, tutorial, modo teste e a Loja Premium (loja-item, loja-pacote, loja-semanal, loja-fonte, loja-bonus).', reqs: 'Staff.', guide: 'comandos', staff: true },
   { name: '/passeadm', what: 'Temporadas do Passe de Batalha: criar rascunho, recompensas por nível, importar JSON, publicar e XP por atividade.', reqs: 'Staff.', guide: 'passe-de-batalha', staff: true },
   { name: '/eventoadm', what: 'Cria, avança, simula e cancela os Jogos Regionais.', reqs: 'Staff.', guide: 'eventos', staff: true },
+  { name: '/bluelockadm', what: 'Cria o Blue Lock ou um ensaio sem prêmios, abre a fase na hora, avança, simula, muda a data e cancela.', reqs: 'Staff.', guide: 'blue-lock', staff: true },
   { name: '/resetar', what: 'Apaga a ficha de um jogador para recomeçar (testes).', reqs: 'Staff.', guide: 'comandos', staff: true },
 ];
 
@@ -794,9 +797,39 @@ export const GUIDES: Guide[] = [
         'O **MVP**, o Destaque da Final e o melhor em campo saem da nota da partida: cada um é comparado com quem joga na **mesma posição**, e a vitória soma um pouco. Zagueiro, meia e goleiro disputam de igual para igual com o atacante.',
         'No fim do campeonato, todo inscrito chega à **área Blue Lock**: abre o Difícil, o treino nível 2 e os drops épicos.',
       ] },
-      { t: 'tip', text: 'Próximas etapas (Blue Lock e NEL) ainda estão em definição: hoje só os Regionais têm partidas.' },
+      { t: 'tip', text: 'Quem termina os Regionais ganha vaga no **Blue Lock** da semana seguinte. Cada pessoa disputa uma competição por vez.' },
     ],
-    related: ['activity', 'missoes'],
+    related: ['blue-lock', 'activity', 'missoes'],
+  },
+  {
+    slug: 'blue-lock',
+    cat: 'partidas',
+    title: 'Blue Lock',
+    summary: 'Uma semana de seleção individual por função, do Teste de Entrada à final contra o Sub-20 do Japão.',
+    status: 'ativo',
+    where: '`/bluelock` · Activity → Blue Lock · anúncio no canal de eventos',
+    reqs: [`Ter terminado um Jogos Regionais **ou** estar no nível ${BL_RULES.minLevel}.`, 'Não estar em um Regionais na mesma semana.'],
+    tags: ['/bluelock', 'blue lock', 'pega-pega', 'prova dos 100', 'batalha de rivais', 'wild card', 'sub-20', 'ranking', 'ego'],
+    body: [
+      { t: 'p', text: 'Você se inscreve com uma **função** (atacante, ponta esquerda, ponta direita, meia, zagueiro ou goleiro). Tudo que você joga vira uma **Nota de 0 a 100**, comparada só com quem joga na mesma função, e a média decide o seu lugar no Ranking do Ego.' },
+      { t: 'table', head: ['Dia', 'Fase', 'O que acontece'], rows: [
+        ['1', 'Teste de Entrada', `Pega-pega com bola em salas de ${PEGA.size}, ${PEGA.turns} turnos; até 2 salas cada. Ninguém sai: o ranking monta os times V a Z.`],
+        ['2 e 3', '1ª Seleção', `5 times por bloco, todos contra todos. Passam os 2 primeiros times e as melhores Notas: ${BL_RULES.s1Line} na linha e ${BL_RULES.s1Keepers} goleiros.`],
+        ['4', 'Prova dos 100', `100 pontos no treino da sua função em até ${PROVA.attempts} tentativas. Fica mais difícil aos 30 e aos 60. Quem segue na disputa também marca com quem quer formar trio.`],
+        ['5', 'Batalha de Rivais', 'Trio contra trio, primeiro a 2 gols ou na frente em 6 minutos (depois, gol de ouro e pênaltis). O vencedor rouba um jogador. Passam o quinteto e o quarteto.'],
+        ['6', 'Cinco do Mundo e 3ª Seleção', 'Exibição contra os melhores do planeta e três jogos entre os times formados pelas melhores duplas.'],
+        ['6', 'Wild Card', `Pega-pega de sobrevivência entre os eliminados: o último em pé vai para a final. ${BL_RULES.lifeAt} pontos na Prova dos 100 valem uma vida extra.`],
+        ['7', 'Final', '12 convocados, 2 por função, contra o Sub-20 do Japão: seis jogam o 1º tempo e seis o 2º.'],
+      ] },
+      { t: 'list', items: [
+        'Os jogos abrem às 15h e cada rodada tem um limite até as 20h (horário de Brasília). A partida começa antes se a maioria dos dois times aceitar.',
+        `Faltou? A IA joga com a sua ficha, e a Nota daquele jogo para em ${BL_RULES.absentCap}.`,
+        '**No pega-pega**, quem está marcado escolhe a arma: Chute acerta de longe, Passe de média distância e Colado só na casa ao lado, mas é o mais forte. Quem foge escolhe a defesa: Esquiva é boa contra Chute, Corpo contra Colado e Bote contra Passe.',
+        'Vaga sem jogador é de bot, e bot nunca tira vaga de classificação de ninguém.',
+        'Todos que terminam ganham prêmio pela fase a que chegaram e abrem a área **Liga Neo**. Na próxima etapa, os convocados escolhem o clube primeiro.',
+      ] },
+    ],
+    related: ['eventos', 'activity', 'treino'],
   },
 
   // ===== Habilidades e Flow =====

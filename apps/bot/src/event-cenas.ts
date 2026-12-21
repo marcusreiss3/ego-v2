@@ -7,8 +7,8 @@ import { AttachmentBuilder } from "discord.js";
 import { fileURLToPath } from "node:url";
 import { hex } from "./art/kit";
 import { faixaArt, faixaFixa } from "./art/telas";
-import { escalacaoArt, escolasArt, gruposArt, posterBlueLockArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
-import { BANNER, announceScreen, groupsScreen, inviteScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, tableScreen, teamName } from "./event-screens";
+import { escalacaoArt, escolasArt, gruposArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
+import { BANNER, announceScreen, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, tableScreen, teamName } from "./event-screens";
 import { SEM_CLUBE } from "./cargos";
 import { comArte, text, type Cena } from "./ui";
 
@@ -85,12 +85,6 @@ export const joinCena = (uid: string, t: TeamView, cur: EntryRow | null, cap: bo
   comArte("escola", `Entrar na ${t.team.name}?`, () => faixaArt({ icone: `escola-${t.team.id}`, rotulo: cur ? "Trocar de escola" : "Confirmar inscrição", titulo: t.team.name, resumo: t.team.motto, cor: corDoTime(t.team.id), cenario: "bg-estadio", numero: `${t.members.length}/${EVENT_RULES.teamMax}` }), (art) => joinConfirm(uid, t, cur, cap, art));
 
 export const rulesCena = (): Promise<Cena> => comArte("regras", "Regras dos Jogos Regionais", () => faixaFixa("ev:regras", { icone: "apito", rotulo: "Jogos Regionais", titulo: "Regras e prêmios", resumo: "Tudo que vale do sorteio dos grupos até a taça.", cor: "#F5C542", cenario: "bg-estadio" }), (art) => (art ? [art, ...rulesScreen().slice(2)] : rulesScreen()));
-
-/** Convite da próxima etapa, com a entrada do Blue Lock. */
-export async function inviteCena(repo: Repo): Promise<Cena> {
-  const c = await comArte("bluelock", "Convite: Blue Lock", () => posterBlueLockArt(repo.events.interestCount("bluelock")), (art) => inviteScreen(repo, art));
-  return c.files.length ? c : { ...c, files: [asset(BANNER.bluelock)] };
-}
 
 /** Final definida: pôster com as duas escolas (as semifinais ficam só com o cronograma). */
 export async function phaseCena(repo: Repo, ev: EventRow, step: "semis" | "final") {

@@ -50,6 +50,7 @@ import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
 import { HONEYPOT_CHANNEL, setupHoneypot } from "./honeypot";
 import { setupVagas } from "./vagas";
+import { BLUELOCK_COMMANDS, setupBlueLock } from "./bluelock";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
 import { marcarCanaisRp } from "./canais-rp";
@@ -281,13 +282,14 @@ const client = new Client({
 });
 const cargos = setupCargos(repo, client, FICHA_CFG.channel);
 const ficha = setupFicha(repo, client, cargos);
-const events = setupEvents(repo, client, cargos);
+const blueLock = setupBlueLock(repo, client);
+const events = setupEvents(repo, client, cargos, blueLock);
 const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
 const honeypot = setupHoneypot(client);
 const vagas = setupVagas(client);
-COMMANDS.push(...EVENT_COMMANDS);
+COMMANDS.push(...EVENT_COMMANDS, ...BLUELOCK_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
 const premium = setupPremium(repo);
 const pass = setupPass(repo);
@@ -303,6 +305,7 @@ client.once(Events.ClientReady, async (c) => {
   startAnnouncements();
   startNotifications();
   events.start();
+  blueLock.start();
   metro.start();
   await ficha.cleanupThreads().catch((err) => console.error("limpeza de chats de ficha:", err));
   await welcome.ensurePin().catch((err) => console.error("mensagem fixa do canal de fichas:", err));
@@ -476,6 +479,9 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "evento":
     case "eventoadm":
       return events.onCommand(i);
+    case "bluelock":
+    case "bluelockadm":
+      return blueLock.onCommand(i);
     case "admin":
       if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
       return onAdmin(i);
@@ -653,6 +659,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "fc") return ficha.onComponent(i);
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
+  if (cmd === "bl" || cmd === "bla") return blueLock.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
   if (cmd === "vaga") return i.isButton() ? (owner === "ok" || owner === "nao" ? vagas.onDecision(i) : vagas.onButton(i)) : undefined;

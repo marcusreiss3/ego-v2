@@ -293,7 +293,7 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - **Fôlego no /perfil e no portal** agora conta equipamento e talentos, como o motor.
 - **Marcos de maestria** pagam materiais uma vez por linhagem; 5, 15 e 30 dão moldura na linhagem do `/perfil`. Ids antigos mantidos.
 - **Ressonância**: +5% de XP de maestria por nível, dentro dos tetos do dia. Toda repetida do giro rende 1 essência da raridade.
-- **Área**: quem disputa um Regionais até o fim chega ao Blue Lock (`reachArea`, nunca desce). Liga Neo e Copa continuam só por `/admin area` até essas etapas existirem.
+- **Área**: quem disputa um Regionais até o fim chega ao Blue Lock (`reachArea`, nunca desce). A Liga Neo abre no fim de um Blue Lock; a Copa continua só por `/admin area`.
 - **Missões semanais** Competitiva e de treino nível 2: na área Regional valem o Normal e o nível 1 (antes eram impossíveis lá).
 - **Lançamento** `materiais-e-areas`: paga os marcos já liberados e abre a área de quem já disputou Regionais, uma vez, quando o bot sobe.
 
@@ -301,3 +301,12 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - **MVP, Destaque da Final e melhor em campo** usam `matchNote` (`packages/content/src/events.ts`): cada um é comparado com quem jogou na mesma posição no campeonato, com uma tabela simulada como base para os primeiros jogos. O MVP é a média das partidas, puxada para 50 em quem jogou pouco. Em 210 campeonatos simulados, o atacante caiu de 98–100% dos MVPs para cerca de 30%.
 - **Pausas** (`EVENT_RULES.pauses`): sem rodada de 30/12 a 1/1; a que cairia ali vai para o próximo dia livre. Só vale para evento com janela.
+
+## Blue Lock no ar (21/12/2026)
+
+- **Regras** em `packages/content/src/bluelock.ts`; **motores** em `packages/rules/src/pega.ts` e `prova.ts`; **semana** em `packages/db/src/bluelock.ts` (tabelas `bl_*`, separadas dos Regionais: os dois rodam juntos).
+- **Activity**: partidas na sala oficial de sempre (`bl:<id>`), com `server/bluelock.ts` para o cartão, o pega-pega e a Prova dos 100.
+- **Bot**: `apps/bot/src/bluelock.ts` conduz tudo. Fim de um Regionais → abre a edição da segunda seguinte com o convite. Se outra edição ainda está no meio, o convite espera.
+- **Trava da estreia**: enquanto nenhuma edição (nem ensaio) foi até o fim, a primeira começa uma segunda-feira depois. Um ensaio completo com `/bluelockadm` libera a próxima segunda.
+- **Conferir** (de `apps/bot`): `node --import tsx scripts/check-bluelock.ts 34 <pasta>` roda convite, inscrição e semana inteira num relógio falso. `apps/activity/scripts/bluelock-e2e.ts` joga a semana ao vivo contra o servidor. `packages/rules/scripts/sim-bluelock.ts` mede o equilíbrio.
+- **Arte pendente**: `docs/codex/pedido-blue-lock.md`. Sem os arquivos, tudo usa a versão desenhada por código.

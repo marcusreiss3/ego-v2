@@ -250,15 +250,6 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.dueForSim(id, 'todas')).toHaveLength(12);
   });
 
-  it('pré-inscrição da próxima etapa liga e desliga', () => {
-    const { repo } = setup();
-    expect(repo.events.toggleInterest('bluelock', 'a')).toBe(true);
-    expect(repo.events.interestCount('bluelock')).toBe(1);
-    expect(repo.events.hasInterest('bluelock', 'a')).toBe(true);
-    expect(repo.events.toggleInterest('bluelock', 'a')).toBe(false);
-    expect(repo.events.interestCount('bluelock')).toBe(0);
-  });
-
   it('bots da escola: completam a escalação, o capitão escolhe quem joga onde, regras do gol valem', () => {
     const { repo, char } = setup();
     char('cap');

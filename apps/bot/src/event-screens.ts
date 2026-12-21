@@ -586,22 +586,6 @@ export function championScreen(repo: Repo, ev: EventRow, payout: PayoutLine[]): 
 const awardValue = (a: string, v: number) =>
   a === "artilheiro" ? `${v} gol${v === 1 ? "" : "s"}` : a === "garcom" ? `${v} assistência${v === 1 ? "" : "s"}` : a === "muralha" ? `nota defensiva ${v}` : `nota ${v}`;
 
-/** Convite da próxima etapa (Blue Lock: mecânica em desenvolvimento, por enquanto pré-inscrição). */
-export function inviteScreen(repo: Repo, art?: Part): Part[] {
-  const n = repo.events.interestCount("bluelock");
-  return [
-    art ?? gallery(`attachment://${BANNER.bluelock}`),
-    text(
-      `## ${e("trofeu-bluelock")} Convite: Blue Lock\n-# Etapa 2 da progressão · Jogos Regionais → **Blue Lock** → Neo Egoist League\n` +
-        `Os olheiros viram os Regionais. Agora vem o projeto que vai fabricar o maior egoísta do país, **em qualquer posição**: do gol ao ataque, com seleção, desafios, eliminações e minigames além das partidas.\n` +
-        `${e("check-in")} Vale para **todo mundo** — campeão, eliminado ou quem chegou agora.`,
-    ),
-    sep(),
-    text(`**${e("calendario-evento")} Pré-inscrição**\n**${n}** jogador(es) já confirmaram interesse.\n-# As regras e as datas saem num anúncio próprio. Enquanto isso: treinos, missões e maestria continuam valendo.`),
-    row(btn("ev|-|interesse", "Quero participar", { style: ButtonStyle.Success, icon: "trofeu-bluelock" })),
-  ];
-}
-
 // ---------- staff ----------
 
 export function adminStatusScreen(repo: Repo, ev: EventRow | null): Part[] {

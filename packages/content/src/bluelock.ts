@@ -292,7 +292,7 @@ export type BlAwardId = 'bl_numero1' | 'bl_sub20' | 'bl_wild' | 'bl_prova' | 'bl
 export const BL_AWARDS: Record<BlAwardId, { name: string; icon: string; desc: string; reward: EventReward }> = {
   bl_numero1: { name: 'Nº 1 do Blue Lock', icon: 'trofeu-bluelock', desc: 'Terminou em 1º no ranking', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
   bl_sub20: { name: 'Venceu o Sub-20', icon: 'trofeu-copa', desc: 'Derrotou a seleção na final', reward: { coins: 0, xp: 0 } },
-  bl_wild: { name: 'Wild Card', icon: 'despertar', desc: 'Voltou pela repescagem', reward: { coins: 600, xp: 250 } },
+  bl_wild: { name: 'Wild Card', icon: 'wild-card', desc: 'Voltou pela repescagem', reward: { coins: 600, xp: 250 } },
   bl_prova: { name: 'Rei da Prova dos 100', icon: 'treino', desc: 'Melhor marca na Prova dos 100', reward: { coins: 600, xp: 250 } },
   bl_melhor_G: { name: 'Muro do Blue Lock', icon: 'acao-defesa', desc: 'Melhor goleiro', reward: { coins: 500, xp: 200 } },
   bl_melhor_1: { name: 'Ego do Ataque', icon: 'acao-chute', desc: 'Melhor atacante', reward: { coins: 500, xp: 200 } },

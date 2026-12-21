@@ -331,7 +331,7 @@ export async function escalacaoArt(repo: Repo, ev: EventRow, time: string): Prom
 // ---------- banners de evento (pôster no alto do anúncio) ----------
 
 /** Rodapé do pôster: três informações com ícone. */
-function rodapePoster(t: Tela, y: number, itens: { icone: string; rotulo: string; valor: string }[], cor: string): void {
+export function rodapePoster(t: Tela, y: number, itens: { icone: string; rotulo: string; valor: string }[], cor: string): void {
   t.painel(MARG, y, LARG - MARG * 2, 104, { corte: 20, cor, op: 0.9 });
   const w = (LARG - MARG * 2) / itens.length;
   itens.forEach((it, i) => {
@@ -342,7 +342,7 @@ function rodapePoster(t: Tela, y: number, itens: { icone: string; rotulo: string
 }
 
 /** Arte do evento inteira no topo, sumindo no azul-noite de baixo (o título entra na transição). */
-function capa(t: Tela, nome: string): void {
+export function capa(t: Tela, nome: string): void {
   const h = Math.round((LARG * 2) / 3);
   t.cenario(null).arte(nome, 0, 0, LARG, h, { fit: "cover" });
   t.svg(`<defs><linearGradient id="cp" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="0.78" stop-color="${COR.noite}" stop-opacity="0.82"/><stop offset="1" stop-color="${COR.noite}"/></linearGradient></defs><rect width="${LARG}" height="${h + 1}" fill="url(#cp)"/><rect y="${h}" width="${LARG}" height="${t.h - h}" fill="${COR.noite}"/>`);
@@ -361,16 +361,6 @@ export async function posterRegionalArt(o: { faixa: string; quando: string }): P
   const w = (LARG - MARG * 2) / REGIONAL_TEAMS.length;
   REGIONAL_TEAMS.forEach((e, i) => brasao(t, e.id, MARG + w * (i + 0.5), 701, 112));
   rodapePoster(t, 771, [{ icone: "calendario-evento", rotulo: "Início", valor: o.quando }, { icone: "trofeu-regional", rotulo: "Formato", valor: "Grupos e mata-mata" }, { icone: "apito", rotulo: "Partidas", valor: "5 na linha + goleiro" }], COR.ouro);
-  return t.render();
-}
-
-/** Convite para a etapa Blue Lock: a entrada da instalação. */
-export async function posterBlueLockArt(inscritos: number): Promise<Buffer[]> {
-  const t = new Tela(LARG, 772, COR.neon).cortar(612);
-  capa(t, "banner-bluelock");
-  t.txt("ETAPA 2 · O CONVITE CHEGOU", LARG / 2, 418, 27, { a: "c", fonte: "rotulo", esp: 7, cor: COR.neon });
-  t.metal("Blue Lock", LARG / 2, 514, 166, { a: "c", tilt: 0.12, max: LARG - 100, tom: "gelo" });
-  rodapePoster(t, 640, [{ icone: "area-trancada", rotulo: "Regra", valor: "Só um vence" }, { icone: "trofeu-bluelock", rotulo: "Quem entra", valor: "Todo mundo" }, { icone: "check-in", rotulo: "Pré-inscritos", valor: String(inscritos) }], COR.neon);
   return t.render();
 }
 

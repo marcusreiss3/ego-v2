@@ -2,7 +2,7 @@
 
 import {
   ATTR_LABEL,
-  AWARDS,
+  AWARDS, BL_AWARDS, type BlAwardId,
   type AwardId,
   FOCUS_MATCHES_PER_DAY,
   GACHA_ODDS,
@@ -200,12 +200,14 @@ function traitsButtons(c: CharacterRow): Part[] {
   return out;
 }
 
-/** Títulos dos eventos (Campeão Regional, Artilheiro, MVP…), com a contagem de cada um. */
+/** Títulos dos eventos (Blue Lock, Campeão Regional, Artilheiro, MVP…), com a contagem de cada um. */
 function titlesLine(repo: Repo, discordId: string): string[] {
   const count = new Map<AwardId, number>();
   for (const a of repo.events.awardsOf(discordId)) count.set(a.award, (count.get(a.award) ?? 0) + 1);
-  if (!count.size) return [];
-  return [[...count].map(([a, n]) => `${e(AWARDS[a].icon)} **${AWARDS[a].name}**${n > 1 ? ` ×${n}` : ""}`).join("  ·  ")];
+  const bl = new Map<BlAwardId, number>();
+  for (const a of repo.bluelock.awardsOf(discordId)) bl.set(a.award, (bl.get(a.award) ?? 0) + 1);
+  const all = [...[...bl].map(([a, n]) => [BL_AWARDS[a], n] as const), ...[...count].map(([a, n]) => [AWARDS[a], n] as const)];
+  return all.length ? [all.map(([a, n]) => `${e(a.icon)} **${a.name}**${n > 1 ? ` ×${n}` : ""}`).join("  ·  ")] : [];
 }
 
 export function profile(repo: Repo, who: Who, self: boolean): Part[] {

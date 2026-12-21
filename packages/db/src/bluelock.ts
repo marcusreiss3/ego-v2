@@ -1230,6 +1230,8 @@ export function createBlueLockStore(d: BlDeps) {
     awardsOf(uid: string): { award: BlAwardId; createdAt: number }[] {
       return (db.prepare('SELECT award, created_at FROM bl_award WHERE discord_id = ? ORDER BY created_at DESC').all(uid) as Raw[]).map((r) => ({ award: r.award as BlAwardId, createdAt: Number(r.created_at) }));
     },
+    /** Alguma edição (ensaio incluído) já foi até o fim: a trava da primeira de verdade. */
+    rehearsed: (): boolean => !!db.prepare("SELECT id FROM bl_edition WHERE status = 'encerrado' LIMIT 1").get(),
     /** Quem terminou um Blue Lock (para a próxima etapa). */
     finishers(): string[] {
       return (db.prepare("SELECT data FROM bl_edition WHERE status = 'encerrado' ORDER BY id").all() as Raw[]).map((r) => JSON.parse(String(r.data)) as BlData).filter((x) => !x.test).flatMap((x) => x.ranking ?? []);

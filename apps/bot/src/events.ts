@@ -1,6 +1,6 @@
 // Eventos competitivos no bot: /evento (jogador), /eventoadm (staff), botões do anúncio e o relógio que conduz o
 // evento sozinho (fecha inscrições, chama as rodadas, simula ausências, publica resultados, cria semis e final,
-// paga os prêmios e solta o convite da próxima etapa). As partidas ao vivo rodam na Activity.
+// paga os prêmios). O convite do Blue Lock, no fim, sai por bluelock.ts. As partidas ao vivo rodam na Activity.
 
 import { EVENT_RULES, getRegionalTeam } from "@ego/content";
 import { atHourOn, dayKey, defaultSchedule, localClock, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
@@ -18,7 +18,6 @@ import {
 } from "discord.js";
 import {
   EVENT_COLOR,
-  INVITE_COLOR,
   LIVE_COLOR,
   adminStatusScreen,
   championScreen,
@@ -29,8 +28,9 @@ import {
   ts,
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
-import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
+import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
+import type { BlueLock } from "./bluelock";
 import { CARGO_ESCOLA, SEM_CLUBE, type Cargos } from "./cargos";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, responder, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
@@ -102,7 +102,7 @@ const duracao = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 
 
 type Comp = ButtonInteraction | StringSelectMenuInteraction;
 
-export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
+export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock?: Pick<BlueLock, "abrirPainel">) {
   const current = (): EventRow | null => repo.events.active() ?? repo.events.latest();
 
   // ---------- canal ----------
@@ -283,13 +283,6 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
           const adv = repo.events.advance(ev.id);
           if (adv.step) await onAdvance(ev, adv.step, adv.payout);
         }
-      }
-      // convite da próxima etapa (até 24h depois do fim)
-      const last = repo.events.latest();
-      if (last?.status === "encerrado" && !last.data.posted?.convite && (last.data.nextAt ?? 0) <= Date.now()) {
-        repo.events.patchData(last.id, (d) => (d.posted = { ...d.posted, convite: true }));
-        const c = await inviteCena(repo);
-        await post(last, c.parts, INVITE_COLOR, { anexos: c.files });
       }
     } finally {
       busy = false;
@@ -549,13 +542,9 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         return mostrar(i, LIVE_COLOR, () => scheduleCena(repo, ev));
       case "minha":
         return show(() => myEntryCena(repo, ev, uid));
-      case "interesse": {
-        if (!repo.getCharacter(uid)) return i.reply(notice("Você precisa de uma ficha aprovada para a próxima etapa. Use **/ficha**.", EVENT_COLOR));
-        const on = repo.events.toggleInterest("bluelock", uid);
-        await i.reply(notice(on ? `${e("trofeu-bluelock")} Pré-inscrição no **Blue Lock** confirmada. Você recebe o aviso quando as regras saírem.` : "Pré-inscrição retirada.", on ? OK : EVENT_COLOR));
-        await i.message.edit(cenaEdit(INVITE_COLOR, await inviteCena(repo))).catch(() => {});
-        return;
-      }
+      // convites antigos tinham o botão de pré-inscrição: agora ele abre o painel do Blue Lock
+      case "interesse":
+        return blueLock?.abrirPainel(i);
       case "pick": {
         if (!i.isStringSelectMenu()) return;
         if (ev.status !== "inscricoes") return i.reply(notice("As inscrições já fecharam."));

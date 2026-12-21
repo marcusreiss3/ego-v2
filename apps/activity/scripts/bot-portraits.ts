@@ -1,10 +1,10 @@
-// Retratos dos bots das escolas (Jogos Regionais): personagens originais em estilo anime de futebol, desenhados em
+// Retratos dos bots das escolas (Jogos Regionais), do Cinco do Mundo e do Sub-20 (Blue Lock): personagens originais em estilo anime de futebol, desenhados em
 // SVG a partir do `look` de cada bot (cabelo, pele, olhos, detalhe) com a camisa e a cor da escola.
 // Saem em client/public/bots/<id>.webp (256 px). Uso: node --import tsx scripts/bot-portraits.ts
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { SCHOOL_BOTS, getRegionalTeam, type SchoolBot } from "@ego/content";
+import { BL_BOTS, SCHOOL_BOTS, blTeam, getRegionalTeam, type SchoolBot } from "@ego/content";
 
 const OUT = fileURLToPath(new URL("../client/public/bots/", import.meta.url));
 mkdirSync(OUT, { recursive: true });
@@ -104,7 +104,7 @@ function extra(b: SchoolBot, team: string): string {
 }
 
 function portrait(b: SchoolBot): string {
-  const t = getRegionalTeam(b.school)!;
+  const t = getRegionalTeam(b.school) ?? blTeam(b.school);
   const team = b.school === "hakuho" ? "#C9D3E3" : hex(t.color);
   const skin = SKIN[b.look.skin] ?? SKIN[1];
   const skinShade = shade(skin, -0.14);
@@ -143,7 +143,8 @@ function portrait(b: SchoolBot): string {
 </svg>`;
 }
 
-for (const b of SCHOOL_BOTS) {
+const todos = [...SCHOOL_BOTS, ...BL_BOTS];
+for (const b of todos) {
   await sharp(Buffer.from(portrait(b))).webp({ quality: 90 }).toFile(`${OUT}${b.id}.webp`);
 }
-console.log(`${SCHOOL_BOTS.length} retratos → ${OUT}`);
+console.log(`${todos.length} retratos → ${OUT}`);

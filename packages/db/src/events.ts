@@ -1032,18 +1032,11 @@ export function createEventStore(d: EventDeps) {
     },
 
     /** Liga/desliga a pré-inscrição para a próxima etapa. Devolve se ficou inscrito. */
-    toggleInterest(stage: string, discordId: string): boolean {
-      return tx(() => {
-        const had = db.prepare('DELETE FROM event_interest WHERE stage = ? AND discord_id = ?').run(stage, discordId).changes > 0;
-        if (!had) db.prepare('INSERT INTO event_interest (stage, discord_id, created_at) VALUES (?, ?, ?)').run(stage, discordId, now());
-        return !had;
-      });
-    },
-    interestCount(stage: string): number {
-      return Number((db.prepare('SELECT COUNT(*) AS n FROM event_interest WHERE stage = ?').get(stage) as Raw).n);
-    },
-    hasInterest(stage: string, discordId: string): boolean {
-      return !!db.prepare('SELECT 1 FROM event_interest WHERE stage = ? AND discord_id = ?').get(stage, discordId);
+    /** Encerrados há menos de 15 dias cujo convite do Blue Lock ainda não saiu (o mais novo primeiro). */
+    awaitingInvite(): EventRow[] {
+      return (db.prepare("SELECT * FROM event WHERE status = 'encerrado' ORDER BY id DESC LIMIT 5").all() as Raw[])
+        .map(toEvent)
+        .filter((ev) => !ev.data.posted?.convite && (ev.data.nextAt ?? 0) <= now() && now() - (ev.data.nextAt ?? 0) < 15 * 24 * 3_600_000);
     },
 
     /** Evento ativo em que o jogador está inscrito, com a equipe. */

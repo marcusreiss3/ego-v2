@@ -150,7 +150,7 @@ await cena("dm-nivel", notificationScene("nivel", { level: 12, from: 11 }));
 await cena("dm-maestria", notificationScene("maestria", { lineage: "isagi", level: 5, rewards: ["m5_moldura"] }));
 await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 }));
 
-// evento completo: 40 inscritos (5 por escola, nomes longos), grupos, mata-mata, prêmios e convite
+// evento completo: 40 inscritos (5 por escola, nomes longos), grupos, mata-mata e prêmios
 {
   const ev0 = repo.events.create({ channelId: "1", registrationMin: 60 });
   const id = ev0.ok ? ev0.event.id : 0;
@@ -200,9 +200,7 @@ await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 
   screens["ev:agenda"] = EV.scheduleScreen(repo, ev());
   finishAll();
   const end = repo.events.advance(id);
-  await cena("ev:convite", EC.inviteCena(repo));
   screens["ev:campeao"] = EV.championScreen(repo, ev(), end.payout ?? []);
-  screens["ev:convite"] = EV.inviteScreen(repo);
   screens["ev:staff"] = EV.adminStatusScreen(repo, ev());
 }
 
