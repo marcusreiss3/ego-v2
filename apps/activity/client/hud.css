@@ -185,6 +185,18 @@ body:not(.com-efeito) #efeitos { display: none; }
 body.com-efeito #feed { display: none; }
 body.in-aula #efeitos { display: none; }
 
+/* ---------- celular: a placa recolhe com um toque e deixa só as duas barras ---------- */
+#meBtn { display: none; }
+@media (max-width: 640px) and (orientation: portrait), (max-height: 500px) and (pointer: coarse) {
+  #meBtn { display: block; position: absolute; inset: 0; padding: 0; border: 0; background: none; color: var(--claro); cursor: pointer; pointer-events: auto; }
+  #meBtn::after { content: ""; position: absolute; top: 9px; right: 17px; width: 6px; height: 6px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); opacity: .75; }
+  #meBtn:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+  #me #meName { padding-right: 14px; }
+  #me.fechado { width: 104px; height: 36px; padding: 0 34px 0 12px; gap: 5px; background: rgba(10, 19, 48, .92); clip-path: polygon(7px 0, 100% 0, 100% calc(100% - 7px), calc(100% - 7px) 100%, 0 100%, 0 7px); }
+  #me.fechado .foto, #me.fechado .row, #me.fechado ~ #efeitos { display: none; }
+  #me.fechado #meBtn::after { top: 16px; right: 13px; transform: rotate(-135deg); }
+}
+
 /* ---------- celular em pé ---------- */
 @media (max-width: 640px) and (orientation: portrait) {
   #top { top: max(0px, env(safe-area-inset-top)); }

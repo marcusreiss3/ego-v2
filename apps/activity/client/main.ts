@@ -542,6 +542,7 @@ function openZones(keeperRead = false) {
 
 recolhivel("jogada", "jogadaBtn");
 recolhivel("efeitos", "efeitosBtn");
+recolhivel("me", "meBtn", "aberto");
 $("zonesBack").addEventListener("click", backToPlan);
 
 // ---------- clique no campo ----------
