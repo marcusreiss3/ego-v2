@@ -45,7 +45,7 @@ import { animacaoScene, finalScene, temGiroAnimado, tocarAnimacao } from "./giro
 import { lineageBlock, spinningScene } from "./screens";
 import { BAD, BRAND, ButtonStyle, OK, RARITY_COLOR, RARITY_LABEL, bar, btn, card, comArte, e, emoOu, emojiUrl, gallery, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 import type { Cargos } from "./cargos";
-import { canReviewFicha } from "./staff";
+import { STAFF_ROLE, canReviewFicha } from "./staff";
 import { tutorialInvite } from "./tutorial";
 import { traitBlock, traitLine, traitOddsLine } from "./traits-ui";
 
@@ -359,6 +359,8 @@ export async function reviewCard(f: FichaRecord, image: FichaImage | null, rolls
   if (image && original) parts.push(gallery(`attachment://${image.name}`));
   if (f.status === "recusada" && f.reason) parts.push(text(`> **Motivo:** ${f.reason.replace(/\n/g, "\n> ")}`));
   if (mode === "analise") {
+    // aviso à Staff no topo enquanto a ficha espera análise (o ping só vale no envio: ver postReview)
+    if (f.status === "pendente") parts.unshift(text(`<@&${STAFF_ROLE}> nova ficha para analisar`));
     parts.push(text(`-# Giros iniciais usados: ${rollsUsed}/${FICHA_RULES.rolls}`));
     if (f.status === "pendente")
       parts.push(row(btn(`fr|${f.id}|aprovar`, "Aprovar", { style: ButtonStyle.Success }).setEmoji(emoOu("concluido", "✅")), btn(`fr|${f.id}|recusar`, "Recusar", { style: ButtonStyle.Danger }).setEmoji(emoOu("recusado", "❌"))));
@@ -749,7 +751,7 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
   async function postReview(f: FichaRecord) {
     const ch = await client.channels.fetch(FICHA_CFG.review).catch(() => null);
     if (!ch || !ch.isSendable()) return console.error("ficha: canal de análise indisponível");
-    const msg = await ch.send(msgOf(await reviewCard(f, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")));
+    const msg = await ch.send({ ...msgOf(await reviewCard(f, F.image(f.id), FICHA_RULES.rolls - F.rollsLeft(f.discordId), "analise")), allowedMentions: { roles: [STAFF_ROLE] } });
     F.setReviewMessage(f.id, ch.id, msg.id);
   }
 
