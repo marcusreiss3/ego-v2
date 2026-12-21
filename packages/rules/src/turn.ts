@@ -381,7 +381,6 @@ export function validateAction(s: MatchState, id: string, a: ActionInput): boole
 
 function startOfTurn(s: MatchState, p: PlayerState): void {
   p.folego = clampFolego(p, p.folego + folegoRegenOf(p));
-  if ((p.flags.flowMoveTurns ?? 0) > 0) p.flags.flowMoveTurns--;
   removeStatus(p, 'fora_posicao');
   removeStatus(p, 'protegendo');
   removeStatus(p, 'pedindo');
@@ -398,6 +397,8 @@ function startOfTurn(s: MatchState, p: PlayerState): void {
 }
 
 function endOfTurn(p: PlayerState): void {
+  // no fim da vez, e não no começo: as casas a mais que a tela oferece são as que o motor aceita
+  if ((p.flags.flowMoveTurns ?? 0) > 0) p.flags.flowMoveTurns--;
   const h = p.statuses.find((x) => x.id === 'humilhado');
   if (h) {
     h.turns -= 1;
