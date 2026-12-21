@@ -54,7 +54,7 @@ const telas: Record<string, () => Promise<Buffer | Buffer[]>> = {
   "ficha-etapas": () => A.etapasArt({ rotulo: "Criação de ficha · etapa 4 de 6", titulo: "Linhagem", icone: "ficha-linhagem", cenario: "bg-corredor", lado: "50%", etapas: [["Nome", "ficha-nome"], ["Idade", "ficha-idade"], ["Sexo", "ficha-sexo"], ["Linhagem", "ficha-linhagem"], ["Traço", "ficha-traco"], ["Aparência", "ficha-aparencia"]].map(([nome, icone], i) => ({ nome, icone, feita: i < 3, atual: i === 3 })) }),
   nivel: () => A.faixaArt({ icone: "xp", rotulo: "Subiu de nível", titulo: "Nível 24", resumo: "Você subiu do nível 23 para o 24.", numero: 24, cenario: "bg-estadio" }),
   drop: () => A.faixaArt({ icone: "raridade-lendaria", rotulo: "Drop lendário", titulo: "Kenji Mori", resumo: "Conseguiu Chuteira +3 · Lendária", cor: COR.ouro, pose: "pose-finalizacao", cenario: "bg-giro" }),
-  missao: () => A.faixaArt({ icone: "missao", rotulo: "Missão concluída", titulo: "Narrativa", resumo: "Mande 5 mensagens nos canais de RP.", cor: COR.ok, cenario: "bg-missoes", premios: [{ icone: "xp", texto: "+50 XP" }, { icone: "moeda-jogo", texto: "+80 moedas" }] }),
+  missao: () => A.faixaArt({ icone: "missao", rotulo: "Missão concluída", titulo: "Narrativa", resumo: "Mande 5 mensagens nos canais de RP.", cor: COR.ok, cenario: "bg-missoes", premios: [{ icone: "xp", texto: "+125 XP" }, { icone: "moeda-jogo", texto: "+80 moedas" }] }),
 };
 
 // loja e passe com dados

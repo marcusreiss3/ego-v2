@@ -228,7 +228,7 @@ describe('missões', () => {
     expect(db.progress.missions.view('a').weekly.missions.find((m) => m.def.category === 'narrativa')!.progress).toBe(13);
   });
 
-  it('três diárias completas dão 200 XP no total com o bônus, uma vez só', () => {
+  it('três diárias completas dão 500 XP no total com o bônus, uma vez só', () => {
     const { db } = clockDb();
     withChars(db, 'a');
     db.setSetting('missoes.campo_diaria', 'd_jogar3');
@@ -240,7 +240,7 @@ describe('missões', () => {
     expect(v.daily.done).toBe(3);
     expect(v.daily.bonus.completedAt).toBeTruthy();
     const daily = p.xp.history('a', { kind: 'char', limit: 50 }).filter((h) => h.ref.startsWith('missao:d:'));
-    expect(daily.reduce((s, h) => s + h.delta, 0)).toBe(200);
+    expect(daily.reduce((s, h) => s + h.delta, 0)).toBe(500);
     // repetir eventos não paga de novo
     p.missions.applyEvent('a', 'rp:x', 'rp-mensagem', { rpMessages: 5 });
     p.missions.applyEvent('a', 'rp:y', 'rp-mensagem', { rpMessages: 5 });
@@ -510,11 +510,11 @@ describe('builds e staff', () => {
     expect(db.progress.auditLog(10, 'a').filter((x) => x.action === 'xp').length).toBe(2);
     const r = db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 5);
     expect(r.ok).toBe(true);
-    expect(db.getCharacter('a')!.xpTotal).toBe(750);
+    expect(db.getCharacter('a')!.xpTotal).toBe(825);
     const reset = db.progress.adminMissionReset('staff', 'a', 'd_narrativa');
     expect(reset.ok && reset.wasPaid).toBe(true);
     db.progress.adminMissionAdjust('staff', 'a', 'd_narrativa', 5);
-    expect(db.getCharacter('a')!.xpTotal).toBe(750);
+    expect(db.getCharacter('a')!.xpTotal).toBe(825);
     expect(db.progress.adminMissionAdjust('staff', 'a', 'nao_existe', 1).ok).toBe(false);
   });
 
