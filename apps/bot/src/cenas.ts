@@ -1,9 +1,11 @@
 // Cada painel do jogador com a imagem: junta o desenho (src/art/telas.ts) com os textos e botões da tela
 // (src/screens.ts e src/progress-screens.ts). Se o desenho falhar, `comArte` monta a versão só em texto.
 
+import { createHash } from "node:crypto";
 import { ATTR_LABEL, getLineage, itemName, type AttrKey, type Item } from "@ego/content";
 import type { CharacterRow, Repo, SpinResult } from "@ego/db";
 import { atributosArt, buildsArt, giroArt, itemArt, linhagemArt, linhagensArt, missoesArt, mochilaArt, rankingArt, resultadoGiroArt, tracosDaFicha, treinoArt } from "./art/telas";
+import { criarMemoria } from "./fila";
 import { finalScene } from "./giro-linhagem";
 import { SILHOUETTE, photoOf } from "./profile-card";
 import { buildsScreen, missionsScreen, trainingScreen, type MissionTab } from "./progress-screens";
@@ -58,14 +60,24 @@ export const traitsScene = (c: CharacterRow, msg = ""): Promise<Cena> => comArte
 /** Avatar do Discord de alguém (null se não achar). */
 export type AvatarOf = (discordId: string) => Promise<string | null>;
 
+/** Rankings já desenhados. A chave leva tudo que aparece na imagem: mudou a lista ou uma foto, desenha de novo. */
+const rankings = criarMemoria<Buffer[]>(24);
+
 export function rankingScene(repo: Repo, kind: RankKind, viewer: string, avatarOf?: AvatarOf): Promise<Cena> {
   const lista = repo.ranking(kind, 10);
   // top 3: foto da ficha aprovada, senão o avatar do Discord (as três buscadas juntas); sem nenhuma, fica a gema
   const fotos = () =>
     Promise.all(lista.slice(0, 3).map(async (p) => {
-      const b = await photoOf(repo, p, (await avatarOf?.(p.discordId).catch(() => null)) ?? repo.getSetting(`avatar:${p.discordId}`));
+      const b = await photoOf(repo, p, async () => (await avatarOf?.(p.discordId).catch(() => null)) ?? repo.getSetting(`avatar:${p.discordId}`));
       return b === SILHOUETTE ? null : b;
     }));
   const un = (p: (typeof lista)[number]) => (kind === "nivel" ? `nível ${p.level}` : `${num(p.value)} ${kind === "gols" ? (p.value === 1 ? "gol" : "gols") : p.value === 1 ? "vitória" : "vitórias"}`);
-  return comArte("ranking", `Ranking de ${RANK_LABEL[kind]}: ${lista.map((p, i) => `${i + 1}º ${p.name} (${un(p)})`).join(", ")}`, async () => rankingArt(lista, RANK_LABEL[kind], un, viewer, await fotos()), (art) => ranking(repo, kind, viewer, art));
+  const desenhar = async () => {
+    const fs = await fotos();
+    // só quem está na lista aparece destacado; para os outros a imagem é a mesma
+    const quem = lista.some((p) => p.discordId === viewer) ? viewer : "";
+    const chave = JSON.stringify([kind, quem, lista, fs.map((f) => f && createHash("sha1").update(f).digest("hex"))]);
+    return rankings(chave, () => rankingArt(lista, RANK_LABEL[kind], un, quem, fs));
+  };
+  return comArte("ranking", `Ranking de ${RANK_LABEL[kind]}: ${lista.map((p, i) => `${i + 1}º ${p.name} (${un(p)})`).join(", ")}`, desenhar, (art) => ranking(repo, kind, viewer, art));
 }

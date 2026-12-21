@@ -4,6 +4,7 @@
 
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
+import { naFila } from "./fila";
 import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getRegionalTeam, getSchoolBot, isBotRef, performanceScore } from "@ego/content";
 import type { EventMatch, EventRow, Repo, TeamView } from "@ego/db";
 import { ALTURA_MAX, COR, Tela, chanfro, hexagono } from "./art/kit";
@@ -182,7 +183,7 @@ export async function scheduleArt(o: { title: string; subtitle: string; matches:
     parts.push({ input: t1.input, left: Math.round(cx - t1.w / 2), top: cy });
     if (!m.score) parts.push({ input: vs, left: Math.round(cx - (junto ? 25 : 39)), top: Math.min(y + rowH - (junto ? 52 : 84), cy + t1.h + 4) });
   }
-  return sharp(background(H, accent)).composite(parts).webp({ quality: 94, smartSubsample: true, effort: 3 }).toBuffer();
+  return naFila(() => sharp(background(H, accent)).composite(parts).webp({ quality: 94, smartSubsample: true, effort: 3 }).toBuffer());
 }
 
 /** Banner do campeão: brasão grande, nome da escola e o placar da final. */

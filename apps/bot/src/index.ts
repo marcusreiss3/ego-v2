@@ -63,7 +63,7 @@ import { startSalesNotices } from "./pagamentos";
 import { PASS_ADMIN_COMMAND, PASS_COMMAND, onPassAdmin, setupPass } from "./passe";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
-import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, cenaEdit, comArte, e, edit, emo, loadEmojis, mostrar, notice, row, section, text, view, emojiUrl } from "./ui";
+import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, cenaEdit, comArte, e, edit, emo, loadEmojis, mostrar, notice, responder, row, section, text, view, emojiUrl } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
@@ -719,7 +719,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         const [cena] = await Promise.all([gachaResultScene(r.character, r.results, animada), new Promise((ok) => setTimeout(ok, 2200))]);
         if (animada) await tocarAnimacao(animada, () => i.editReply(cenaEdit(RARITY_COLOR.lendaria, animacaoScene(animada))));
         const best = r.results.map((x) => x.rarity).sort((a, b) => ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(b) - ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(a))[0];
-        return i.editReply(cenaEdit(RARITY_COLOR[best], cena));
+        return responder(i, RARITY_COLOR[best], cena);
       }
       return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c!));
     }
