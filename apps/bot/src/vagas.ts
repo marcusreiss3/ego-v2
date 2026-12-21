@@ -1,8 +1,9 @@
 // Vagas da staff: o anúncio no canal de avisos tem o botão "Candidatar-se" (vaga|abrir), que abre um formulário com o
-// cargo de interesse e as informações do candidato. A candidatura vai para a DM de quem cuida do cargo (Divulgador →
-// hiroki, Ajudante → abe). Se a DM falhar, cai no chat dos administradores. Uma candidatura por pessoa a cada 12 h.
+// cargo de interesse e as informações do candidato. A candidatura vai para a DM de quem cuida do cargo (hoje
+// abe e hiroki, nos dois cargos). Se nenhuma DM chegar, cai no chat dos administradores. Uma candidatura por pessoa a cada 12 h.
 // Na candidatura, "Aceitar" (vaga|ok|<cargo>|<id>) entrega os cargos Staff e o da vaga e manda na DM o tutorial da staff;
-// "Recusar" (vaga|nao|<cargo>|<id>) só avisa. Só quem cuida do cargo e os administradores decidem.
+// "Recusar" (vaga|nao|<cargo>|<id>) só avisa. Só quem cuida do cargo e os administradores decidem; a
+// decisão de um tira os botões da cópia que está na DM do outro.
 
 import {
   ActionRowBuilder,
@@ -15,6 +16,7 @@ import {
   TextInputStyle,
   type ButtonInteraction,
   type Client,
+  type Message,
   type ModalSubmitInteraction,
 } from "discord.js";
 import { BAD, BRAND, OK, card, e, emo, notice, sep, text, view } from "./ui";
@@ -23,11 +25,17 @@ import { staffDm } from "./staff-boas-vindas";
 
 const GUILD = process.env.VAGA_GUILD ?? "1510360408484089987";
 
+/** IDs separados por vírgula na variável de ambiente. */
+const ids = (env: string | undefined, padrao: string[]) => (env ?? padrao.join(",")).split(",").map((s) => s.trim()).filter(Boolean);
+const HIROKI = "994267309264871564";
+const ABE = "935974318523961354";
+
 export const VAGAS = {
-  divulgador: { nome: "Divulgador", dono: process.env.VAGA_DIVULGADOR ?? "994267309264871564", cargo: "1511391942716686527", desc: "Fecha parcerias com outros servidores" },
-  ajudante: { nome: "Ajudante", dono: process.env.VAGA_AJUDANTE ?? "935974318523961354", cargo: "1511391773820457172", desc: "Tira dúvidas, analisa fichas e ajuda no suporte" },
+  divulgador: { nome: "Divulgador", donos: ids(process.env.VAGA_DIVULGADOR, [HIROKI, ABE]), cargo: "1511391942716686527", desc: "Fecha parcerias com outros servidores" },
+  ajudante: { nome: "Ajudante", donos: ids(process.env.VAGA_AJUDANTE, [ABE, HIROKI]), cargo: "1511391773820457172", desc: "Tira dúvidas, analisa fichas e ajuda no suporte" },
 } as const;
 type Vaga = keyof typeof VAGAS;
+const mencoes = (v: Vaga) => VAGAS[v].donos.map((id) => `<@${id}>`).join(" e ");
 
 const FALLBACK_CHANNEL = process.env.VAGA_FALLBACK_CHANNEL ?? "1513669757365260500";
 const ESPERA_MS = 12 * 60 * 60 * 1000;
@@ -52,6 +60,7 @@ export function botoes(vaga: Vaga, alvo: string) {
 
 export function setupVagas(client: Client) {
   const ultima = new Map<string, number>();
+  const decidindo = new Set<string>();
 
   async function onButton(i: ButtonInteraction) {
     const espera = (ultima.get(i.user.id) ?? 0) + ESPERA_MS - Date.now();
@@ -104,9 +113,13 @@ export function setupVagas(client: Client) {
       ]),
     );
     await i.deferReply({ ephemeral: true });
-    let ok = false;
-    const dono = await client.users.fetch(v.dono).catch(() => null);
-    if (dono) ok = await dono.send({ ...msg, allowedMentions: { parse: [] } } as never).then(() => true).catch(() => false);
+    const entregas = await Promise.all(
+      v.donos.map(async (id) => {
+        const dono = await client.users.fetch(id).catch(() => null);
+        return !!dono && (await dono.send({ ...msg, allowedMentions: { parse: [] } } as never).then(() => true).catch(() => false));
+      }),
+    );
+    let ok = entregas.includes(true);
     if (!ok) {
       const ch = await client.channels.fetch(FALLBACK_CHANNEL).catch(() => null);
       if (ch?.isSendable()) ok = await ch.send({ ...msg, allowedMentions: { parse: [] } } as never).then(() => true).catch(() => false);
@@ -116,7 +129,7 @@ export function setupVagas(client: Client) {
     return i.editReply(
       view(
         card(OK, [
-          text(`## ${e("concluido")} Candidatura enviada\nSua candidatura para **${v.nome}** chegou em <@${v.dono}>. Se for aprovada, você será chamado na DM.\n-# Deixe a DM aberta para membros do servidor.`),
+          text(`## ${e("concluido")} Candidatura enviada\nSua candidatura para **${v.nome}** chegou em ${mencoes(vaga)}. Se for aprovada, você será chamado na DM.\n-# Deixe a DM aberta para membros do servidor.`),
         ]),
         { ephemeral: true },
       ) as never,
@@ -128,8 +141,20 @@ export function setupVagas(client: Client) {
     const [, acao, vaga, alvo] = i.customId.split("|") as [string, string, Vaga, string];
     const v = VAGAS[vaga];
     if (!v || !alvo) return i.reply(notice("Candidatura inválida."));
-    if (i.user.id !== v.dono && !isStaff(i)) return i.reply(notice(`Só <@${v.dono}> decide as candidaturas de ${v.nome}.`));
-    const aceita = acao === "ok";
+    if (!v.donos.includes(i.user.id) && !isStaff(i)) return i.reply(notice(`Só ${mencoes(vaga)} decide as candidaturas de ${v.nome}.`));
+    // a mesma candidatura está na DM de mais de uma pessoa: os dois podem clicar juntos
+    const chave = `${vaga}|${alvo}`;
+    if (decidindo.has(chave)) return i.reply(notice("Outra pessoa está decidindo esta candidatura agora."));
+    decidindo.add(chave);
+    try {
+      await decidir(i, acao === "ok", vaga, alvo);
+    } finally {
+      decidindo.delete(chave);
+    }
+  }
+
+  async function decidir(i: ButtonInteraction, aceita: boolean, vaga: Vaga, alvo: string) {
+    const v = VAGAS[vaga];
     await i.deferUpdate();
     let falha = "";
     if (aceita) {
@@ -156,16 +181,36 @@ export function setupVagas(client: Client) {
           .then(() => true)
           .catch(() => false)
       : false;
-    // tira os botões e deixa o resultado no lugar
-    const json = i.message.components[0]?.toJSON() as { type: number; components: { type: number }[] } | undefined;
-    if (json?.components) {
-      json.components = json.components.filter((c) => c.type !== 1);
-      json.components.push({
-        type: 10,
-        content: `${aceita ? `${e("concluido")} **Aceita**` : `${e("recusado")} **Recusada**`} por <@${i.user.id}> <t:${Math.floor(Date.now() / 1000)}:R>${aceita ? ` · cargos Staff e ${v.nome} entregues` : ""}${avisada ? "" : "\n-# Não consegui avisar a pessoa na DM: avise você."}`,
-      } as never);
-      await i.editReply({ components: [json] } as never).catch(() => {});
-    }
+    const resultado = `${aceita ? `${e("concluido")} **Aceita**` : `${e("recusado")} **Recusada**`} por <@${i.user.id}> <t:${Math.floor(Date.now() / 1000)}:R>${aceita ? ` · cargos Staff e ${v.nome} entregues` : ""}`;
+    const json = semBotoes(i.message, resultado + (avisada ? "" : "\n-# Não consegui avisar a pessoa na DM: avise você."));
+    if (json) await i.editReply({ components: [json] } as never).catch(() => {});
+    await fecharCopias(vaga, alvo, i.message.id, resultado);
+  }
+
+  /** O container da candidatura sem os botões e com o resultado no lugar. */
+  function semBotoes(m: Pick<Message, "components">, resultado: string) {
+    const json = m.components[0]?.toJSON() as { type: number; components: { type: number }[] } | undefined;
+    if (!json?.components) return null;
+    return { ...json, components: [...json.components.filter((c) => c.type !== 1), { type: 10, content: resultado }] };
+  }
+
+  /** Fecha a mesma candidatura na DM de quem mais cuida do cargo. */
+  async function fecharCopias(vaga: Vaga, alvo: string, decidida: string, resultado: string) {
+    await Promise.all(
+      VAGAS[vaga].donos.map(async (id) => {
+        try {
+          const dm = await (await client.users.fetch(id)).createDM();
+          for (const m of (await dm.messages.fetch({ limit: 100 })).values()) {
+            if (m.id === decidida || m.author.id !== client.user?.id) continue;
+            if (!JSON.stringify(m.components.map((c) => c.toJSON())).includes(`"vaga|ok|${vaga}|${alvo}"`)) continue;
+            const json = semBotoes(m, resultado);
+            if (json) await m.edit({ components: [json] } as never);
+          }
+        } catch (err) {
+          console.warn(`vagas: não fechei a cópia na DM de ${id}:`, (err as Error)?.message ?? err);
+        }
+      }),
+    );
   }
 
   return { onButton, onModal, onDecision };
