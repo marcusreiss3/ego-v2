@@ -8,6 +8,7 @@ import {
   doPass,
   doShot,
   doTackle,
+  dropBall,
   dribbleDest,
   giveBall,
   holderOf,
@@ -16,7 +17,7 @@ import {
 } from './actions';
 import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
-import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, teammates } from './grid';
+import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, playerAt, teammates } from './grid';
 import { addStatus, advanceActor, baseMoveRange, expireBeaten, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
 import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, Team, TurnInput, TurnResult, Zone } from './types';
 
@@ -489,7 +490,22 @@ function keepersTrack(ctx: Ctx): void {
     if (eq(target, k.pos) || !isFree(ctx.s, target, m)) continue;
     k.pos = target;
     ctx.ev.push({ t: 'move', id: k.id, path: [target], withBall: false });
+    // deslizou para a casa da bola solta (rebote da espalmada): fica com ela
+    if (!ctx.s.ball.holder && eq(target, ctx.s.ball.pos) && !hasStatus(k, 'caido')) {
+      giveBall(ctx, k, target);
+      ctx.ev.push({ t: 'text', text: `${k.name} fica com o rebote`, tone: 'bad' });
+    }
   }
+}
+
+/**
+ * Rede de segurança: bola solta numa casa ocupada não pode existir (ninguém consegue pisar nela e a bola some sob o
+ * jogador). Quem está em cima domina; se estiver caído, ela escorre para o lado.
+ */
+function settleLooseBall(ctx: Ctx): void {
+  const s = ctx.s;
+  if (s.ball.holder || !playerAt(s, s.ball.pos)) return;
+  dropBall(ctx, s.ball.pos);
 }
 
 /** Fim do tempo: no 1º vai para o intervalo e a saída do Vermelho; no 2º encerra a partida. */
@@ -622,7 +638,10 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
     }
     afterGoal(ctx);
     for (const x of s.players) x.folego = clampFolego(x, x.folego + STAMINA.goalRecover);
-  } else keepersTrack(ctx);
+  } else {
+    keepersTrack(ctx);
+    settleLooseBall(ctx);
+  }
 
   const perHalf = s.setup.turnsPerHalf ?? m.turnsPerHalf;
   if (s.stoppage) {

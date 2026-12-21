@@ -45,10 +45,17 @@ export function gainFlow(ctx: Ctx, p: PlayerState, amount: number): void {
 }
 
 export function giveBall(ctx: Ctx, to: PlayerState | null, pos: Cell): void {
+  const lp = ctx.s.lastPass;
+  if (lp && lp.to === SPACE && to && to.id !== lp.from && to.team === getPlayer(ctx.s, lp.from).team) lp.to = to.id;
+  // a assistência vale enquanto quem recebeu fica com a bola até o gol; trocou de dono (ou soltou), acabou
+  else if (lp && lp.to !== to?.id) lp.broken = true;
   ctx.s.ball = { holder: to?.id ?? null, pos: { ...pos } };
   if (to) ctx.s.lastTouch = to.id;
   ctx.ev.push({ t: 'give', id: to?.id ?? null, pos: { ...pos } });
 }
+
+/** `lastPass.to` de um passe no espaço que ainda não tem dono: o primeiro companheiro que pegar vira o receptor. */
+const SPACE = '*';
 
 /** Bola cai numa casa: se tiver alguém lá, ele fica com ela. */
 export function dropBall(ctx: Ctx, cell: Cell): void {
@@ -286,6 +293,9 @@ export function doPass(ctx: Ctx, p: PlayerState, style: 'rasteiro' | 'alto' | 'e
   ctx.ev.push({ t: 'ball', from: p.pos, to, arc: style === 'alto' ? 1.6 : 0.3, kind: 'passe' });
   if (style === 'espaco') {
     dropBall(ctx, to);
+    const got = ctx.s.ball.holder ? getPlayer(ctx.s, ctx.s.ball.holder) : null;
+    if (got && got.team === p.team) notePass(ctx, p, got);
+    else if (!got) ctx.s.lastPass = { from: p.id, to: SPACE, turn: ctx.s.turn };
     ctx.ev.push({ t: 'text', text: 'Bola lançada no espaço', tone: 'info' });
     return `${p.name}: passe no espaço`;
   }
@@ -519,7 +529,7 @@ function scoreGoal(ctx: Ctx, scorer: PlayerState): void {
   scorer.stats.goals++;
   gainFlow(ctx, scorer, FLOW.gol);
   const lp = s.lastPass;
-  const assist = lp && lp.to === scorer.id && s.turn - lp.turn <= 2 ? getPlayer(s, lp.from) : null;
+  const assist = lp && !lp.broken && lp.to === scorer.id && lp.from !== scorer.id ? getPlayer(s, lp.from) : null;
   if (assist && assist.team === scorer.team) {
     assist.stats.assists++;
     gainFlow(ctx, assist, FLOW.assistencia);
@@ -620,6 +630,12 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
     for (const st of o.statuses) ctx.ev.push({ t: 'status', id: o.id, status: st.id, on: true });
     gainFlow(ctx, p, crit ? FLOW.critico : FLOW.acerto);
     ctx.ev.push({ t: 'text', text: type === 'giro' ? `${p.name} gira e protege` : `${info.label}! ${p.name} passa por ${o.name}`, tone: 'good' });
+    // passou pelo goleiro: empurra para o gol vazio na mesma jogada (o goleiro batido não reage; quem estiver na
+    // linha ainda pode bloquear)
+    if (o.keeper && type !== 'giro' && goalDistance(p.pos, p.team, ctx.m) <= ctx.m.shotMax) {
+      ctx.ev.push({ t: 'text', text: `${p.name} só empurra pro gol vazio!`, tone: 'good' });
+      return doShot(ctx, p, 1, false, [{ source: 'situacao', value: 5, label: 'Gol vazio' }]);
+    }
     return `${p.name}: ${info.label.toLowerCase()} em ${o.name}`;
   }
   p.flags.ritmo = 0;

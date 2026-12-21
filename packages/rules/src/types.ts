@@ -174,7 +174,7 @@ export interface MatchState {
   rotSince: Record<Team, number>;
   lastFocus: Record<Team, string | null>;
   kickoffTeam: Team;
-  lastPass: { from: string; to: string; turn: number } | null;
+  lastPass: { from: string; to: string; turn: number; /** A bola trocou de dono depois do passe: não vale mais assistência. */ broken?: boolean } | null;
   /** Último a tocar na bola de cada time (para assistência). */
   lastTouch: string | null;
   finished: boolean;
