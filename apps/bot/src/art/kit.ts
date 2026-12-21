@@ -205,6 +205,14 @@ export const hexagono = (cx: number, cy: number, r: number) =>
     return `${(cx + r * Math.cos(a)).toFixed(1)},${(cy + r * Math.sin(a)).toFixed(1)}`;
   }).join(" ");
 
+/** Foto recortada num hexágono de ponta para cima (raio r, em medidas da tela); devolve o quadrado 2r × 2r. */
+export async function fotoHexagono(src: Buffer, r: number): Promise<Buffer> {
+  const l = Math.round(2 * r * ESCALA), c = l / 2;
+  const mask = Buffer.from(`<svg width="${l}" height="${l}" xmlns="http://www.w3.org/2000/svg"><polygon points="${hexagono(c, c, c)}" fill="#fff"/></svg>`);
+  const pic = await sharp(src).rotate().resize(l, l, { fit: "cover", position: "attention" }).ensureAlpha().png().toBuffer();
+  return sharp(pic).composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+}
+
 /** Foto recortada no chanfro. */
 export async function fotoChanfrada(src: Buffer, lw: number, lh: number, lc: number): Promise<Buffer> {
   const w = Math.round(lw * ESCALA), h = Math.round(lh * ESCALA), c = lc * ESCALA;

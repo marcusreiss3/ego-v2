@@ -614,7 +614,7 @@ export const GUIDES: Guide[] = [
         ['Ficar parado', 'Sem mover e sem ação: descansa.', `recupera ${STAMINA.restBonus}`],
         ['Corrida', `+${STAMINA.sprintCells} casas de movimento.`, String(STAMINA.sprintCost)],
       ] },
-      { t: 'tip', text: '**Batido**: quem acabou de ser driblado ou de perder a bola não desarma nem corta passe até o próximo turno do time dele passar. Ele ainda pode se mexer e marcar. Fim do pingue-pongue de desarmes: depois de roubar, você tem pelo menos um turno para jogar.' },
+      { t: 'tip', text: '**Batido**: quem acabou de ser driblado ou de perder a bola fica para trás. Não anda, não desarma e não corta passe até quem passou por ele (ou tomou a bola) jogar de novo, por no máximo 3 turnos do time dele. Ainda pode marcar quem estiver colado. Driblou? O marcador ficou parado: agora é um companheiro dele que precisa fazer a cobertura.' },
       { t: 'h', text: 'Movimento' },
       { t: 'list', items: fieldMove },
     ],

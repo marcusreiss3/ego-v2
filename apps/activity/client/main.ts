@@ -267,7 +267,7 @@ function renderPlan() {
   } else {
     const tk = o.tackle[0];
     const batido = hasStatus(p, "batido");
-    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : batido ? "Batido: espere um turno" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
     list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
     list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }

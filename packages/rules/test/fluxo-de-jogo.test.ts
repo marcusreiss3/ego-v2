@@ -3,6 +3,7 @@ import { getMode } from '@ego/content';
 import { describe, expect, it } from 'vitest';
 import {
   actionOptions,
+  advanceActor,
   applyTurn,
   attackLive,
   createMatch,
@@ -12,6 +13,7 @@ import {
   getPlayer,
   hasStatus,
   modeOf,
+  moveCells,
   quickSetup,
   upcomingActors,
   type Ctx,
@@ -62,10 +64,53 @@ describe('batido', () => {
     expect(hasStatus(getPlayer(t, 'B1'), 'batido')).toBe(false);
   });
 
-  it('some quando o próximo turno do time dele termina', () => {
+  it('driblado não anda até o driblador jogar de novo', () => {
+    const s = match('parado');
+    place(s, { A1: [6, 5], B1: [7, 5] });
+    s.ball = { holder: 'A1', pos: { x: 6, y: 5 } };
+    doDribble(ctxOf(s, [0.97, 0.01]), getPlayer(s, 'A1'), 'arrancada', 'B1');
+    const b1 = getPlayer(s, 'B1');
+    expect(moveCells(s, 'B1')).toEqual([]);
+    // um turno de outro jogador do time do driblador não solta o batido
+    s.actor = 'A2';
+    applyTurn(s, { move: null, action: { kind: 'nada' } });
+    expect(hasStatus(b1, 'batido')).toBe(true);
+    // o turno do driblador solta
+    s.actor = 'A1';
+    applyTurn(s, { move: null, action: { kind: 'nada' } });
+    expect(hasStatus(b1, 'batido')).toBe(false);
+    expect(moveCells(s, 'B1').length).toBeGreaterThan(0);
+  });
+
+  it('tem teto: some depois de 3 turnos do time do batido mesmo sem o driblador jogar', () => {
+    const s = match('teto');
+    place(s, { A1: [6, 5], B1: [7, 5] });
+    s.ball = { holder: 'A1', pos: { x: 6, y: 5 } };
+    doDribble(ctxOf(s, [0.97, 0.01]), getPlayer(s, 'A1'), 'arrancada', 'B1');
+    const b1 = getPlayer(s, 'B1');
+    s.turn++; // o drible fecha o turno do A1
+    for (let i = 0; i < 3; i++) {
+      expect(hasStatus(b1, 'batido')).toBe(true);
+      s.actor = 'B2';
+      applyTurn(s, { move: null, action: { kind: 'nada' } });
+    }
+    expect(hasStatus(b1, 'batido')).toBe(false);
+  });
+
+  it('na defesa, o foco vai para quem não está batido', () => {
+    const s = match('cobertura');
+    place(s, { A1: [6, 5], B1: [7, 5], B2: [9, 5] });
+    s.ball = { holder: 'A1', pos: { x: 6, y: 5 } };
+    doDribble(ctxOf(s, [0.97, 0.01]), getPlayer(s, 'A1'), 'arrancada', 'B1');
+    s.nextTeam = 'B';
+    s.focusNext.B = true;
+    advanceActor(s);
+    expect(s.actor).not.toBe('B1');
+  });
+
+  it('sem autor (estado antigo) some quando o próximo turno do time dele termina', () => {
     const s = match();
     const b1 = getPlayer(s, 'B1');
-    // aplicado no turno atual a um jogador do time que joga a seguir
     s.actor = s.players.find((p) => p.team === 'A' && !p.keeper)!.id;
     b1.statuses.push({ id: 'batido', turns: 0, uses: 0, since: s.turn });
     applyTurn(s, { move: null, action: { kind: 'nada' } });

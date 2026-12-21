@@ -26,7 +26,7 @@ export interface Status {
   turns: number;
   /** Usos restantes (em_fluxo); 0 = ilimitado dentro da duração. */
   uses: number;
-  /** Quem aplicou (marcado). */
+  /** Quem aplicou (marcado; batido: quem passou por ele ou tomou a bola). */
   by?: string;
   /** Turno da partida em que foi aplicado (batido). */
   since?: number;

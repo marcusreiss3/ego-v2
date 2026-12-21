@@ -40,7 +40,7 @@ import {
 import { capsOf, dayKey, lineageSlotsAt, type CharacterRow, type MissionRow, type PassView, type Repo, type SpinResult, type TutorialView } from "@ego/db";
 import { photoOf } from "../profile-card";
 import { staminaOf } from "../traits-ui";
-import { ALTURA_MAX, ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, fotoChanfrada, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
+import { ALTURA_MAX, ATTR_ICONE, COR, RAR, RAR_NOME, Tela, carta, chanfro, recorteCarta, fotoChanfrada, fotoHexagono, hexagono, limpo, mil, quadro, quebrar, selo } from "./kit";
 
 const W = 1000;
 const M = 36;
@@ -475,7 +475,8 @@ export async function buildsArt(repo: Repo, c: CharacterRow): Promise<Buffer[]> 
 
 export type Posicao = { discordId: string; name: string; value: number; level: number; lineage: string };
 
-export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: Posicao) => string, quem: string): Promise<Buffer[]> {
+/** Ranking. `fotos` traz a foto (ficha ou avatar) dos 3 primeiros; sem ela, o pódio mostra a gema da linhagem. */
+export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: Posicao) => string, quem: string, fotos: (Buffer | null)[] = []): Promise<Buffer[]> {
   const resto = lista.slice(3);
   const t = new Tela(W, 612 + (resto.length ? resto.length * 70 + 46 : 0), COR.ouro).cortar(...(resto.length ? [612] : [])).cenario("bg-ranking", { escuro: 0.4 }).cabecalho("ranking", "EGO · Os melhores do servidor", `Ranking · ${titulo}`);
   // pódio: 1º no meio, 2º à esquerda, 3º à direita
@@ -488,8 +489,17 @@ export async function rankingArt(lista: Posicao[], titulo: string, unidade: (p: 
   lugar.forEach((p, i) => {
     const j = lista[i];
     if (!j) return;
-    const l = getLineage(j.lineage), topo = p.y - p.d / 2;
-    t.svg(`<polygon points="${hexagono(p.x, topo, p.d / 2 + 8)}" fill="${COR.painel}" stroke="${p.cor}" stroke-width="5"/>`).icone(`raridade-${l?.rarity ?? "comum"}`, p.x, topo, p.d - 26);
+    const l = getLineage(j.lineage), topo = p.y - p.d / 2, r = p.d / 2 + 8, gema = `raridade-${l?.rarity ?? "comum"}`;
+    t.svg(`<polygon points="${hexagono(p.x, topo, r)}" fill="${COR.painel}" stroke="${p.cor}" stroke-width="5"/>`);
+    const foto = fotos[i];
+    if (foto) {
+      // foto do jogador dentro do hexágono; a gema da linhagem vira um selo no canto
+      const rf = r - 4;
+      t.buf(fotoHexagono(foto, rf), p.x - rf, topo - rf);
+      t.svg(`<polygon points="${hexagono(p.x, topo, r)}" fill="none" stroke="${p.cor}" stroke-width="5"/>`);
+      const sx = p.x + r * 0.78, sy = topo + r * 0.5, sr = i ? 22 : 26;
+      t.svg(`<circle cx="${sx}" cy="${sy}" r="${sr}" fill="${COR.painel}" stroke="${p.cor}" stroke-width="3"/>`).icone(gema, sx, sy, sr * 1.5);
+    } else t.icone(gema, p.x, topo, p.d - 26);
     t.txt(j.name, p.x, topo - p.d / 2 - 66, i ? 30 : 36, { a: "c", max: 236, min: 20, cor: j.discordId === quem ? COR.neon : COR.texto });
     t.txt(i + 1, p.x, [486, 546, 549][i], i ? 64 : 104, { a: "c", fonte: "titulo", tilt: 0.1, cor: p.cor });
     t.txt(unidade(j), p.x, topo - p.d / 2 - 30, 26, { a: "c", cor: p.cor, max: 236 });

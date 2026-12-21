@@ -157,10 +157,26 @@ export function baseMoveRange(p: PlayerState): number {
 export const FOCUS_EVERY = 3;
 export const FOCUS_EVERY_WITH_BALL = 2;
 
-/** Batido: driblado ou acabou de perder a bola. Sai quando o próximo turno do time dele termina. */
-export function beat(s: MatchState, p: PlayerState): void {
-  addStatus(p, 'batido');
+/** Teto do Batido: turnos do time do batido (cobre quem bateu e perde a vez, cai ou sai do lance). */
+export const BEATEN_MAX_TEAM_TURNS = 3;
+
+/**
+ * Batido: driblado ou acabou de perder a bola para `by`. Fica parado (não anda, não desarma, não reage)
+ * até o próximo turno de `by` terminar, ou no máximo BEATEN_MAX_TEAM_TURNS turnos do próprio time.
+ */
+export function beat(s: MatchState, p: PlayerState, by?: string): void {
+  addStatus(p, 'batido', BEATEN_MAX_TEAM_TURNS, 0, by);
   getStatus(p, 'batido')!.since = s.turn;
+}
+
+/** Fim do turno de `actor`: tira o Batido de quem já pode voltar ao lance. */
+export function expireBeaten(s: MatchState, actor: PlayerState): void {
+  for (const x of s.players) {
+    const b = getStatus(x, 'batido');
+    if (!b || (b.since ?? -1) >= s.turn) continue;
+    if (b.by && b.by === actor.id) removeStatus(x, 'batido');
+    else if (x.team === actor.team && --b.turns <= 0) removeStatus(x, 'batido');
+  }
 }
 
 /** Jogadores que entram no rodízio do time (goleiro só se for humano). */
@@ -203,7 +219,9 @@ export function advanceActor(s: MatchState): void {
       if (holder && holder.team === team) focus = ready.find((p) => p.id === holder.id);
       else {
         // defesa: o mais perto da bola, alternando com o segundo mais perto para não repetir sempre o mesmo
-        const near = [...ready].filter((p) => !p.keeper).sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos));
+        // quem está Batido não anda: o foco vai para quem pode fazer a cobertura
+        const free = ready.filter((p) => !p.keeper && !hasStatus(p, 'batido'));
+        const near = (free.length ? free : ready.filter((p) => !p.keeper)).sort((a, b) => cheb(a.pos, s.ball.pos) - cheb(b.pos, s.ball.pos));
         focus = near[0]?.id === s.lastFocus[team] && near[1] && cheb(near[1].pos, s.ball.pos) <= cheb(near[0].pos, s.ball.pos) + 1 ? near[1] : near[0];
       }
       if (focus) {

@@ -615,8 +615,8 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
     if (type === 'caneta' || crit) knockDown(ctx, o);
     if (type === 'chapeu') { addStatus(o, 'humilhado', 1); gainFlow(ctx, p, FLOW.chapeu); }
     if (type === 'giro') addStatus(p, 'embalado');
-    // quem foi driblado fica para trás: não desarma nem reage no próximo turno do time dele
-    else beat(ctx.s, o);
+    // quem foi driblado fica para trás: parado, sem desarmar nem reagir, até o driblador jogar de novo
+    else beat(ctx.s, o, p.id);
     for (const st of o.statuses) ctx.ev.push({ t: 'status', id: o.id, status: st.id, on: true });
     gainFlow(ctx, p, crit ? FLOW.critico : FLOW.acerto);
     ctx.ev.push({ t: 'text', text: type === 'giro' ? `${p.name} gira e protege` : `${info.label}! ${p.name} passa por ${o.name}`, tone: 'good' });
@@ -629,8 +629,8 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
   }
   giveBall(ctx, o, o.pos);
   gainFlow(ctx, o, FLOW.desarme);
-  // perdeu a bola no drible: não pode tentar roubar de volta logo em seguida
-  beat(ctx.s, p);
+  // perdeu a bola no drible: fica parado até quem desarmou jogar de novo
+  beat(ctx.s, p, o.id);
   ctx.ev.push({ t: 'status', id: p.id, status: 'batido', on: true });
   if (type === 'caneta') addStatus(p, 'desequilibrado');
   ctx.ev.push({ t: 'text', text: `${o.name} desarma ${p.name}`, tone: 'bad' });
@@ -651,7 +651,7 @@ export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[
     giveBall(ctx, p, p.pos);
     o.flags.ritmo = 0;
     // quem perdeu a bola não pode tentar o desarme de volta logo em seguida
-    beat(ctx.s, o);
+    beat(ctx.s, o, p.id);
     ctx.ev.push({ t: 'status', id: o.id, status: 'batido', on: true });
     if (r.atk.die.crit) {
       const step = { x: p.pos.x + attackDir(p.team), y: p.pos.y };
