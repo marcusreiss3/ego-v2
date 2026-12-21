@@ -33,7 +33,7 @@ import { announceCena, groupsCena, inviteCena, joinCena, lineupCena, myEntryCena
 import type { ArtSpec } from "./event-screens";
 import { CARGO_ESCOLA, SEM_CLUBE, type Cargos } from "./cargos";
 import { isStaff } from "./staff";
-import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
+import { BAD, ButtonStyle, OK, btn, card, cenaEdit, responder, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
 
 export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
@@ -377,7 +377,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
       if (!ev) return i.reply(notice(`${e("calendario-evento")} Nenhum evento agora. Fique de olho no canal de anúncios: os Jogos Regionais abrem a progressão.`, EVENT_COLOR));
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       const s = await myEntryCena(repo, ev, i.user.id);
-      return i.editReply(cenaEdit(s.color, s.cena));
+      return responder(i, s.color, s.cena);
     }
     if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
     return onAdmin(i);
@@ -535,7 +535,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     const show = async (p: () => Promise<{ cena: Cena; color: number }>) => {
       await (ephemeral ? i.deferUpdate() : i.deferReply({ flags: MessageFlags.Ephemeral }));
       const s = await p();
-      return i.editReply(cenaEdit(s.color, s.cena));
+      return responder(i, s.color, s.cena);
     };
 
     switch (action) {

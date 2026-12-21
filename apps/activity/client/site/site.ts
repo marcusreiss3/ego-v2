@@ -61,7 +61,8 @@ import { contar, faiscas, festa } from "./festa";
 import { irNivel, ligarTrilha, passTab, premio, rolarTrilha } from "./passe";
 import { missoesTela, poseDe, type MissionPeriodView } from "./missoes";
 import { bindTryOn, hideTryOn } from "./tryon";
-import { cartazes, collectionSection, flipCard, hiddenCount, left, lojaHero, packModal, packsSection, passBuyModal, resetModal, weeklyBuyModal, weeklyTab, type Compra, type PassView, type StorePremium, type WeeklyView } from "./store";
+import { ligarVitrine } from "./vitrine";
+import { cartazes, collectionSection, flipAll, flipCard, hiddenCount, left, lojaHero, packModal, packsSection, passBuyModal, resetModal, weeklyBuyModal, weeklyTab, type Compra, type PassView, type StorePremium, type WeeklyView } from "./store";
 
 type Char = {
   discordId: string;
@@ -491,6 +492,7 @@ function render() {
   // a tela é redesenhada inteira: devolve o foco ao mesmo botão (teclado e leitor de tela)
   if (focado !== "{}") [...app.querySelectorAll<HTMLElement>("button,a,input")].find((x) => assina(x) === focado)?.focus({ preventScroll: true });
   if (tab === "mochila") ligarSetas();
+  if (tab === "shards" && shardSub === "semanal") ligarVitrine(app, getCosmetic, { photo: photoUrl(), name: c.name, mulher: mulher() });
   if (tab === "linhagens") girarFila();
   if (tab === "passe") {
     ligarTrilha();
@@ -1188,7 +1190,7 @@ function cartaPeca(c: Char, it: Item) {
 // ---------- cliques ----------
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-reforge],[data-dismantle]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
@@ -1219,6 +1221,14 @@ document.addEventListener("click", (ev) => {
   }
   if (d.pir) { irNivel(Number(d.pir)); return; }
   if (d.prola) { rolarTrilha(Number(d.prola)); return; }
+  if (d.wkflipall) {
+    flipAll(S!.weekly, () => {
+      menu();
+      const n = hiddenCount(S!.weekly), sb = document.querySelector(".subtabs .badge");
+      if (sb) { if (n) sb.textContent = String(n); else sb.remove(); }
+    });
+    return;
+  }
   if (d.wkflip) {
     flipCard(d.wkflip, S.weekly);
     // o que falta revelar baixa na hora no menu e na sub-aba

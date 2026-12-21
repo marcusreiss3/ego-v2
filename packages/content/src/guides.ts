@@ -6,7 +6,7 @@
 
 import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, SHOT, SITUATION, STAMINA, STATUS } from './rules';
 import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
-import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
+import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, FIELD_DAILY_POOL, FIELD_WEEKLY_POOL, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
 import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_REROLL_COST, TRAIT_SLOT_COSTS } from './traits';
 import { MASTERY_FARM, MASTERY_MAX, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
@@ -461,10 +461,10 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Período', 'Missão', 'Recompensa'], rows: [
         ['Diária', `${DAILY_NARRATIVE.name}: ${DAILY_NARRATIVE.desc}`, reward(DAILY_NARRATIVE)],
         ['Diária', `${DAILY_TRAINING.name}: ${DAILY_TRAINING.desc}`, reward(DAILY_TRAINING)],
-        ['Diária', 'Campo: um objetivo de partida sorteado para você (jogar, vencer, gols, passes…).', '50 XP · 60–100 moedas'],
+        ['Diária', 'Campo: um objetivo de partida sorteado para você (jogar, vencer, gols, passes…).', `${FIELD_DAILY_POOL[0].xp} XP · 60–100 moedas`],
         ['Diária', `${DAILY_BONUS.name}: ${DAILY_BONUS.desc}`, reward(DAILY_BONUS)],
         ['Semanal', `${WEEKLY_NARRATIVE.name}: ${WEEKLY_NARRATIVE.desc}`, reward(WEEKLY_NARRATIVE)],
-        ['Semanal', 'Campo: objetivo semanal de partida ou treino.', '150 XP · 300–400 moedas'],
+        ['Semanal', 'Campo: objetivo semanal de partida ou treino.', `${FIELD_WEEKLY_POOL[0].xp} XP · 300–400 moedas`],
         ['Semanal', `${WEEKLY_COMPETITIVE.name}: ${WEEKLY_COMPETITIVE.desc}`, reward(WEEKLY_COMPETITIVE)],
         ['Semanal', `${WEEKLY_BONUS.name}: ${WEEKLY_BONUS.desc}`, reward(WEEKLY_BONUS)],
       ] },

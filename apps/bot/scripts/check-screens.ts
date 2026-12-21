@@ -120,7 +120,7 @@ const screens: Record<string, Part[]> = {
   adminMissions: adminMissionsScreen(repo, c),
   adminMastery: adminMasteryScreen(repo, c),
   adminTraining: adminTrainingScreen(repo, c),
-  dmMissao: notificationCard("missao", { id: "d_narrativa", name: "Narrativa", desc: "Mande 5 mensagens nos canais de RP.", xp: 50, coins: 80 })!,
+  dmMissao: notificationCard("missao", { id: "d_narrativa", name: "Narrativa", desc: "Mande 5 mensagens nos canais de RP.", xp: 125, coins: 80 })!,
   dmNivel: notificationCard("nivel", { level: 12, from: 11 })!,
   dmMaestria: notificationCard("maestria", { lineage: "isagi", level: 5, rewards: ["m5_moldura"] })!,
   dmTreino: notificationCard("treino", { attr: "passe", trained: 1 })!,
@@ -143,7 +143,7 @@ await cena("builds", CE.buildsScene(repo, c, "msg"));
 await cena("tracos", CE.traitsScene(c, "msg"));
 await cena("ranking", CE.rankingScene(repo, "nivel", uid));
 await cena("drop", announceScene("Nome", ["Chuteira"], "lendaria"));
-await cena("dm-missao", notificationScene("missao", { id: "d_narrativa", name: "Narrativa", desc: "Mande 5 mensagens nos canais de RP.", xp: 50, coins: 80 }));
+await cena("dm-missao", notificationScene("missao", { id: "d_narrativa", name: "Narrativa", desc: "Mande 5 mensagens nos canais de RP.", xp: 125, coins: 80 }));
 await cena("dm-nivel", notificationScene("nivel", { level: 12, from: 11 }));
 await cena("dm-maestria", notificationScene("maestria", { lineage: "isagi", level: 5, rewards: ["m5_moldura"] }));
 await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 }));

@@ -4,6 +4,7 @@ import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { Arena, type Placar } from "./arena";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
+import { Fita, Particulas, ajustarEscala, coroa, decalque, feixe, placa, texturas } from "./fx3d";
 
 const S = 2; // tamanho de uma casa em unidades do mundo
 
@@ -264,6 +265,10 @@ export class Token {
   }
   aura: THREE.Group | null = null;
   auraKey = "";
+  /** Contadores de emissão da aura (fração que sobra de um quadro para o outro). */
+  fxA = { acc: 0 };
+  fxB = { acc: 0 };
+  fxS: { acc: number }[] = [];
 
   /** Efeito do Flow ativo (cores fixas; não depende da Aura). */
   setFlow(on: boolean) {
@@ -275,9 +280,9 @@ export class Token {
   flowFx: THREE.Group | null = null;
 
   /** Anima Aura e Flow (chamado a cada quadro). */
-  tick(now: number) {
+  tick(now: number, cam: THREE.Vector3 | null = null) {
     const t = now / 1000;
-    if (this.aura) animateAura(this.aura, this.auraKey, t);
+    if (this.aura) animateAura(this.aura, t, this.group.position, cam);
     if (this.flowFx) {
       const g = this.flowFx;
       g.children[0].rotation.y = t * 1.6;
@@ -322,116 +327,79 @@ function disposeTree(o: THREE.Object3D) {
 const glowMat = (color: THREE.ColorRepresentation, opacity: number) =>
   new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
 
-function flatRing(r1: number, r2: number, mat: THREE.Material, y = 0.05) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(r1, r2, 64), mat);
-  m.rotation.x = -Math.PI / 2;
-  m.position.y = y;
-  return m;
-}
-
 /** Estilo do efeito de um visual (o desenho); as cores vêm do item. */
 const fxOf = (id: string | null | undefined) => getCosmetic(id)?.fx;
 const colorsOf = (id: string): [string, string] => getCosmetic(id)?.preview.colors ?? ["#ffffff", "#ffffff"];
 
-/** Cada estilo de aura tem desenho e movimento próprios; as cores são as do item. */
+/** Cor misturada com branco (0 = a cor, 1 = branco): núcleo quente das chamas, brilho das gotas. */
+const claro = (c: string, k: number) => "#" + new THREE.Color(c).lerp(new THREE.Color("#ffffff"), k).getHexString();
+/** Cor viva para brilho (um preto do item vira a outra cor). */
+const viva = (a: string, b: string) => { const c = new THREE.Color(a); return c.r + c.g + c.b < 0.5 ? b : a; };
+
+/**
+ * Peças fixas de cada aura (brilho e desenhos no gramado, coluna de luz, eclipse). As partículas saem a cada quadro
+ * em Stage.auraEmit, no mundo, e por isso ficam para trás quando o jogador corre.
+ */
 function buildAura(id: string): THREE.Group {
   const [c1, c2] = auraColors(id)!;
   const fx = fxOf(id);
+  const tx = texturas();
   const g = new THREE.Group();
   g.renderOrder = 4;
+  // acima das linhas e do escudo pintados no gramado
+  g.position.y = 0.03;
+  const forte = viva(c1, c2);
+  // sombra suave embaixo: no gramado claro a luz somada viraria amarelo; no escuro a cor do item aparece
+  g.add(decalque(tx.halo, 4.8, "#000000", 0.8, 0.048, false));
   if (fx === "chamas") {
-    // chamas vermelhas e laranja
-    g.add(flatRing(0.86, 1.22, glowMat(c1, 0.45)));
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      const f = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.7, 8, 1, true), glowMat(i % 2 ? c1 : c2, 0.8));
-      f.position.set(Math.cos(a) * 1.04, 0.38, Math.sin(a) * 1.04);
-      f.userData.phase = i * 1.7;
-      g.add(f);
-    }
+    g.add(decalque(tx.halo, 3.4, forte, 0.5), decalque(tx.anel, 2.5, c2, 0.45, 0.055));
   } else if (fx === "agua") {
-    // azul profundo com brilho ciano, como água em movimento
-    g.add(flatRing(0.84, 1.3, glowMat(c1, 0.55)));
-    for (let i = 0; i < 18; i++) {
-      const d = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), glowMat(i % 3 ? c2 : "#f0fbff", 0.85));
-      d.userData.a = (i / 18) * Math.PI * 2;
-      g.add(d);
-    }
+    g.add(decalque(tx.halo, 3.2, c2, 0.35));
+    for (let i = 0; i < 3; i++) { const o = decalque(tx.anel, 2.2, c2, 0.6, 0.055 + i * 0.002); o.userData.onda = i / 3; g.add(o); }
   } else if (fx === "faiscas-ouro") {
-    // brilho dourado pulsando e faíscas subindo
-    g.add(flatRing(0.8, 1.26, glowMat(c1, 0.5)));
-    g.add(flatRing(1.26, 1.36, glowMat(c2, 0.7), 0.06));
-    for (let i = 0; i < 10; i++) {
-      const sp = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), glowMat(i % 2 ? c1 : c2, 0.9));
-      sp.userData.a = (i / 10) * Math.PI * 2;
-      sp.userData.phase = i / 10;
-      g.add(sp);
-    }
+    const r = decalque(tx.raios, 4.6, c1, 0.4, 0.05);
+    r.userData.gira = 0.25;
+    const col = feixe(0.95, 0.7, 2.8, c1, c2);
+    col.userData.coluna = true;
+    (col.material as THREE.ShaderMaterial).uniforms.uOp.value = 0.32;
+    g.add(r, decalque(tx.halo, 3.2, c1, 0.4, 0.052), col);
   } else if (fx === "vortice") {
-    // singularidade: disco escuro no centro, anel claro e partículas em espiral subindo
-    const core = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.2, 64), new THREE.MeshBasicMaterial({ color: "#05010f", transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
-    core.rotation.x = -Math.PI / 2;
-    core.position.y = 0.04;
-    g.add(core, flatRing(1.18, 1.28, glowMat(c2, 0.9), 0.05));
-    for (let i = 0; i < 24; i++) {
-      const pt = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), glowMat(i % 2 ? c1 : c2, 0.95));
-      pt.userData.a = (i / 24) * Math.PI * 2;
-      pt.userData.phase = (i % 6) / 6;
-      g.add(pt);
-    }
+    const anel = decalque(tx.anel, 2.8, c2, 0.95, 0.056);
+    anel.userData.pulsa = true;
+    g.add(decalque(tx.halo, 3.8, c1, 0.35), decalque(tx.eclipse, 2.7, "#ffffff", 0.95, 0.054, false), anel);
   } else {
-    // eclipse: violeta escuro com borda clara
-    const dark = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.24, 64), new THREE.MeshBasicMaterial({ color: c1, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
-    dark.rotation.x = -Math.PI / 2;
-    dark.position.y = 0.045;
-    g.add(dark, flatRing(1.24, 1.32, glowMat(c2, 0.95), 0.05));
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.035, 8, 64, Math.PI * 1.2), glowMat(c2, 0.9));
-    arc.rotation.x = -Math.PI / 2;
-    arc.position.y = 0.42;
-    g.add(arc);
+    // eclipse: disco escuro no chão, coroa clara girando e um eclipse em pé atrás do jogador
+    const chao = decalque(tx.coroa, 3.8, c2, 0.85, 0.056);
+    chao.userData.gira = -0.2;
+    const atras = new THREE.Group();
+    atras.userData.atras = true;
+    const brilho = placa(tx.coroa, 3, c2, 0.75);
+    brilho.userData.gira = 0.3;
+    atras.add(brilho);
+    g.add(decalque(tx.eclipse, 3, "#ffffff", 0.9, 0.054, false), chao, atras);
   }
   return g;
 }
 
-function animateAura(g: THREE.Group, id: string, t: number) {
-  const mat = (o: THREE.Object3D) => (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
-  const fx = fxOf(id);
-  if (fx === "chamas") {
-    g.children.forEach((m, i) => {
-      if (!i) { mat(m).opacity = 0.4 + Math.sin(t * 7) * 0.08; return; }
-      const k = 0.75 + Math.abs(Math.sin(t * 6 + m.userData.phase)) * 0.55;
-      m.scale.set(1, k, 1);
-      m.position.y = 0.35 * k;
-    });
-  } else if (fx === "agua") {
-    g.children.forEach((m, i) => {
-      if (!i) { m.rotation.z = t * 0.4; return; }
-      const a = m.userData.a + t * 0.9;
-      m.position.set(Math.cos(a) * 1.08, 0.18 + Math.sin(a * 3 + t * 3) * 0.14, Math.sin(a) * 1.08);
-    });
-  } else if (fx === "faiscas-ouro") {
-    g.children.forEach((m, i) => {
-      if (i < 2) { mat(m).opacity = (i ? 0.6 : 0.4) + Math.sin(t * 3) * 0.15; return; }
-      const k = (t * 0.6 + m.userData.phase) % 1;
-      const a = m.userData.a + t * 0.5;
-      m.position.set(Math.cos(a) * 1.05, 0.1 + k * 1.3, Math.sin(a) * 1.05);
-      m.rotation.y = t * 4;
-      mat(m).opacity = 0.95 * (1 - k);
-    });
-  } else if (fx === "vortice") {
-    mat(g.children[1]).opacity = 0.7 + Math.sin(t * 4) * 0.25;
-    g.children.forEach((m, i) => {
-      if (i < 2) return;
-      // espiral: sobe e fecha em direção ao centro, depois recomeça embaixo
-      const k = (t * 0.45 + m.userData.phase) % 1;
-      const a = m.userData.a + t * 2.2 + k * 4;
-      const r = 1.15 - k * 0.75;
-      m.position.set(Math.cos(a) * r, 0.08 + k * 1.5, Math.sin(a) * r);
-      mat(m).opacity = 0.95 * Math.sin(k * Math.PI);
-    });
-  } else {
-    if (g.children[2]) g.children[2].rotation.z = t * 0.8;
-    mat(g.children[1]).opacity = 0.75 + Math.sin(t * 2.5) * 0.2;
+function animateAura(g: THREE.Group, t: number, onde: THREE.Vector3, cam: THREE.Vector3 | null) {
+  for (const m of g.children) {
+    const u = m.userData;
+    const mat = (m as THREE.Mesh).material as THREE.MeshBasicMaterial | undefined;
+    if (u.gira) m.rotation.z = t * u.gira;
+    if (u.onda !== undefined && mat) {
+      const k = (t * 0.6 + u.onda) % 1;
+      m.scale.setScalar(0.7 + k * 1.1);
+      mat.opacity = 0.65 * (1 - k);
+    }
+    if (u.pulsa && mat) mat.opacity = 0.75 + Math.sin(t * 5) * 0.2;
+    if (u.coluna) ((m as THREE.Mesh).material as THREE.ShaderMaterial).uniforms.uT.value = t;
+    if (u.atras && cam) {
+      // fica sempre atrás do jogador, do ponto de vista da câmera
+      const d = onde.clone().sub(cam).setY(0);
+      if (d.lengthSq() > 1e-6) d.normalize();
+      m.position.set(d.x * 0.9, 1.15, d.z * 0.9);
+      for (const s of m.children) if (s.userData.gira) ((s as THREE.Sprite).material as THREE.SpriteMaterial).rotation = t * s.userData.gira;
+    }
   }
 }
 
@@ -527,7 +495,7 @@ export class Stage {
     const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 4), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
     arrow.rotation.x = Math.PI;
     this.activeArrow = arrow;
-    sc.add(this.activeRing, this.activeArrow, this.markers);
+    sc.add(this.activeRing, this.activeArrow, this.markers, this.luz.pontos, this.brilho.pontos, this.poeira.pontos);
 
     this.resize();
     addEventListener("resize", () => this.resize());
@@ -563,6 +531,7 @@ export class Stage {
     this.camera.fov = this.portrait ? 62 : 52;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    ajustarEscala(h * this.renderer.getPixelRatio(), this.camera.fov);
   }
 
   // ---------- estado ----------
@@ -571,6 +540,11 @@ export class Stage {
   resetTokens() {
     for (const f of this.fx) { this.scene.remove(f.obj); disposeTree(f.obj); }
     this.fx = [];
+    for (const r of this.rastros.values()) if (r.fita) { this.scene.remove(r.fita.malha); r.fita.descartar(); }
+    this.rastros.clear();
+    this.luz.limpar();
+    this.brilho.limpar();
+    this.poeira.limpar();
     for (const t of this.tokens.values()) this.scene.remove(t.group);
     this.tokens.clear();
     this.activeId = null;
@@ -636,16 +610,12 @@ export class Stage {
     const t = this.tokens.get(id);
     if (!t) return;
     if (withBall) this.ballHolder = id;
-    const trail = t.p.cosmetics?.trilha ?? null;
-    let lastDrop = 0;
     for (const c of path) {
       const from = t.group.position.clone();
       const to = cellToWorld(c);
       t.face(to.clone().sub(from));
       await tween(stepMs, (k) => {
         t.group.position.lerpVectors(from, to, k);
-        const nowMs = performance.now();
-        if (trail && nowMs - lastDrop > 45) { lastDrop = nowMs; this.dropTrail(trail, t.group.position, t.facing); }
         t.figure.position.y = t.down ? 0.45 : Math.sin(k * Math.PI) * 0.04;
         if (this.activeId === id) this.focusTarget.copy(t.group.position);
       });
@@ -687,7 +657,7 @@ export class Stage {
     t.down = true;
   }
 
-  // ---------- efeitos de visual (trilha, entrada, comemoração) ----------
+  // ---------- efeitos de visual (aura, trilha, entrada, comemoração) ----------
 
   private fx: { obj: THREE.Object3D; born: number; life: number; step: (k: number, obj: THREE.Object3D) => void }[] = [];
   private addFx(obj: THREE.Object3D, life: number, step: (k: number, obj: THREE.Object3D) => void) {
@@ -695,91 +665,284 @@ export class Stage {
     this.fx.push({ obj, born: performance.now(), life, step });
   }
 
-  /** Rastro atrás do jogador durante a corrida. */
-  private dropTrail(id: string, pos: THREE.Vector3, facing: THREE.Vector3) {
-    const back = pos.clone().sub(facing.clone().multiplyScalar(0.7));
-    const fx = fxOf(id);
+  /** Partículas do mundo: luz (aditiva), estrelas (aditiva) e poeira (normal). Um desenho cada. */
+  luz = new Particulas(4000, texturas().luz);
+  brilho = new Particulas(1600, texturas().estrela);
+  poeira = new Particulas(500, texturas().fumaca, false);
+
+  /** Rastro de cada jogador com Trilha: onde passou, fita do cometa e tempo do próximo raio. */
+  private rastros = new Map<string, { ultimo: THREE.Vector3; hist: { p: THREE.Vector3; t: number }[]; fita: Fita | null; raio: number; acc: number; vel: number }>();
+
+  /** Quantas partículas soltar neste quadro para uma taxa por segundo (sem perder a fração). */
+  private quantas(o: { acc: number }, taxa: number, dt: number) {
+    o.acc += taxa * dt;
+    const n = Math.floor(o.acc);
+    o.acc -= n;
+    return n;
+  }
+
+  /** Partículas da Aura: saem em volta do jogador a cada quadro. */
+  private auraEmit(t: Token, dt: number, tempo: number) {
+    const id = t.auraKey;
+    if (!id) return;
     const [c1, c2] = colorsOf(id);
-    if (fx === "raio") {
-      // raio: linha em zigue-zague azul que pisca e some
-      const pts: THREE.Vector3[] = [];
-      const side = new THREE.Vector3(-facing.z, 0, facing.x);
-      for (let i = 0; i < 5; i++) pts.push(back.clone().add(facing.clone().multiplyScalar(-i * 0.22)).add(side.clone().multiplyScalar((Math.random() - 0.5) * 0.5)).setY(0.25 + Math.random() * 0.35));
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: Math.random() < 0.5 ? c1 : c2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-      this.addFx(line, 380, (k, o) => (((o as THREE.Line).material as THREE.LineBasicMaterial).opacity = (1 - k) * (k < 0.5 ? 1 : 0.6 + Math.random() * 0.4)));
-    } else if (fx === "faiscas") {
-      // faíscas laranja que sobem e apagam
-      for (let i = 0; i < 3; i++) {
-        const sp = new THREE.Mesh(new THREE.SphereGeometry(0.05 + Math.random() * 0.04, 6, 5), glowMat(Math.random() < 0.5 ? c1 : c2, 1));
-        sp.position.copy(back).add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 0.15 + Math.random() * 0.2, (Math.random() - 0.5) * 0.6));
-        const vy = 0.6 + Math.random() * 0.8;
-        const y0 = sp.position.y;
-        this.addFx(sp, 650, (k, o) => { o.position.y = y0 + vy * k; ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - k; });
+    const fx = fxOf(id);
+    const c = t.group.position;
+    const R = Math.random;
+    if (fx === "chamas") {
+      for (let i = this.quantas(t.fxA, 95, dt); i > 0; i--) {
+        const a = R() * Math.PI * 2, r = 0.78 + R() * 0.2;
+        this.luz.emitir({ x: c.x + Math.cos(a) * r, y: 0.12 + R() * 0.15, z: c.z + Math.sin(a) * r, vx: -Math.cos(a) * 0.3, vy: 1.6 + R() * 1.6, vz: -Math.sin(a) * 0.3, vida: 0.5 + R() * 0.45, tam: [0.85 + R() * 0.35, 0.18], cor: [claro(c2, 0.2), c1], alfa: 0.6, grav: -2.2, arrasto: 0.7 });
       }
-    } else if (fx === "cometa") {
-      // cauda contínua: esferas que encolhem e apagam, com um brilho mais forte no centro
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), glowMat(c2, 0.9));
-      head.position.copy(back).setY(0.45);
-      this.addFx(head, 520, (k, o) => { o.scale.setScalar(Math.max(0.01, 1 - k)); ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k); });
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), glowMat(c1, 0.35));
-      halo.position.copy(head.position);
-      this.addFx(halo, 700, (k, o) => { o.scale.setScalar(Math.max(0.01, 1 - k * 0.8)); ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 0.35 * (1 - k); });
+      for (let i = this.quantas(t.fxB, 9, dt); i > 0; i--) {
+        const a = R() * Math.PI * 2;
+        this.brilho.emitir({ x: c.x + Math.cos(a) * 0.8, y: 0.3, z: c.z + Math.sin(a) * 0.8, vx: (R() - 0.5) * 0.6, vy: 1.8 + R() * 1.4, vz: (R() - 0.5) * 0.6, vida: 1 + R() * 0.5, tam: [0.16, 0.06], cor: [claro(c2, 0.6), c1], giro: 4 });
+      }
+    } else if (fx === "agua") {
+      // três correntes de água em órbitas inclinadas, deixando rastro
+      for (let s = 0; s < 3; s++) {
+        const o = t.fxS[s] ?? (t.fxS[s] = { acc: 0 });
+        const va = (s % 2 ? -1 : 1) * (2 + s * 0.35);
+        const a = tempo * va + s * 2.1;
+        const r = 1.02 + s * 0.08;
+        for (let i = this.quantas(o, 55, dt); i > 0; i--)
+          this.luz.emitir({ x: c.x + Math.cos(a) * r, y: 0.42 + Math.sin(a + s) * 0.3 + s * 0.12, z: c.z + Math.sin(a) * r, vy: 0.05, vida: 0.55, tam: [0.4, 0.06], cor: [claro(c2, 0.55), c1], alfa: 0.85 });
+      }
+      for (let i = this.quantas(t.fxB, 6, dt); i > 0; i--) {
+        const a = R() * Math.PI * 2;
+        this.brilho.emitir({ x: c.x + Math.cos(a) * 1.05, y: 0.7, z: c.z + Math.sin(a) * 1.05, vx: Math.cos(a) * 0.4, vy: 0.9, vz: Math.sin(a) * 0.4, vida: 0.8, tam: [0.12, 0.05], cor: ["#ffffff", c2], grav: 3, quica: true });
+      }
+    } else if (fx === "faiscas-ouro") {
+      for (let i = this.quantas(t.fxA, 16, dt); i > 0; i--) {
+        const a = R() * Math.PI * 2, r = R() * 1.05;
+        this.brilho.emitir({ x: c.x + Math.cos(a) * r, y: 0.1 + R() * 0.5, z: c.z + Math.sin(a) * r, vx: (R() - 0.5) * 0.2, vy: 0.45 + R() * 0.5, vz: (R() - 0.5) * 0.2, vida: 1.4 + R() * 0.8, tam: [0.45, 0.16], cor: ["#fffbe8", c1], pisca: true, giro: 1.2 });
+      }
+      for (let i = this.quantas(t.fxB, 22, dt); i > 0; i--) {
+        const a = R() * Math.PI * 2, r = 0.9 + R() * 0.2;
+        this.luz.emitir({ x: c.x + Math.cos(a) * r, y: 0.08, z: c.z + Math.sin(a) * r, vy: 0.9 + R() * 0.8, vida: 1.1, tam: [0.22, 0.05], cor: [c2, c1], alfa: 0.7 });
+      }
+    } else if (fx === "vortice") {
+      for (let i = this.quantas(t.fxA, 75, dt); i > 0; i--) {
+        const s = R() < 0.5;
+        this.luz.emitir({ x: c.x, y: 0.06, z: c.z, vida: 1.5, tam: [0.32, 0.08], cor: s ? [claro(c2, 0.35), c1] : [claro(c1, 0.35), c2], alfa: 0.95, orbita: { centro: c, r: 1.25 + R() * 0.1, a: R() * Math.PI * 2, va: 3.4, vr: -0.62, vy: 1.15 } });
+      }
+      for (let i = this.quantas(t.fxB, 5, dt); i > 0; i--)
+        this.brilho.emitir({ x: c.x, y: 0.1, z: c.z, vida: 1.2, tam: [0.2, 0.08], cor: ["#ffffff", c2], orbita: { centro: c, r: 1.1, a: R() * Math.PI * 2, va: 4, vr: -0.7, vy: 1.4 } });
+    } else {
+      // eclipse: poeira de luz puxada para o anel
+      for (let i = this.quantas(t.fxA, 30, dt); i > 0; i--)
+        this.luz.emitir({ x: c.x, y: 0.1 + R() * 0.3, z: c.z, vida: 1.6, tam: [0.26, 0.06], cor: [claro(c2, 0.45), c1], alfa: 0.9, orbita: { centro: c, r: 1.6 + R() * 0.3, a: R() * Math.PI * 2, va: 1.3, vr: -0.25, vy: 0.3 } });
     }
   }
 
-  /** Entrada "pilar": coluna de fogo que sobe do gramado, com brasas subindo, e apaga. */
-  private firePillar(t: { group: THREE.Group }, c1: string, c2: string) {
-    const g = new THREE.Group();
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.05, 6, 32, 1, true), glowMat(c1, 0.4));
-    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, 6, 24, 1, true), glowMat(c2, 0.55));
-    const base = new THREE.Mesh(new THREE.RingGeometry(0.6, 1.4, 48), glowMat(c1, 0.8));
-    base.rotation.x = -Math.PI / 2;
-    base.position.y = 0.06;
-    const embers: THREE.Mesh[] = [];
-    for (let i = 0; i < 16; i++) {
-      const e = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), glowMat(i % 2 ? c1 : c2, 1));
-      e.userData.a = Math.random() * Math.PI * 2;
-      e.userData.r = 0.3 + Math.random() * 0.8;
-      e.userData.phase = Math.random();
-      embers.push(e);
-    }
-    g.add(col, inner, base, ...embers);
-    g.position.copy(t.group.position);
-    this.addFx(g, 2600, (k) => {
-      const grow = Math.min(1, k * 3.5);
-      const fade = k < 0.7 ? 1 : (1 - k) / 0.3;
-      for (const m of [col, inner]) { m.scale.set(1, grow, 1); m.position.y = 3 * grow; m.rotation.y = k * 6; }
-      (col.material as THREE.MeshBasicMaterial).opacity = 0.4 * fade * (0.85 + Math.sin(k * 60) * 0.15);
-      (inner.material as THREE.MeshBasicMaterial).opacity = 0.55 * fade;
-      base.scale.setScalar(1 + k * 1.2);
-      (base.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - k);
-      for (const e of embers) {
-        const q = (k * 1.8 + e.userData.phase) % 1;
-        e.position.set(Math.cos(e.userData.a + k * 5) * e.userData.r, q * 5, Math.sin(e.userData.a + k * 5) * e.userData.r);
-        (e.material as THREE.MeshBasicMaterial).opacity = fade * (1 - q);
+  /** Trilha: segue o jogador e solta o efeito enquanto ele se move (qualquer movimento, não só a corrida). */
+  private trilhaTick(t: Token, dt: number, tempo: number) {
+    const id = t.p.cosmetics?.trilha;
+    if (!id || !getCosmetic(id)) return;
+    const fx = fxOf(id);
+    const [c1, c2] = colorsOf(id);
+    let r = this.rastros.get(t.p.id);
+    if (!r) this.rastros.set(t.p.id, (r = { ultimo: t.group.position.clone(), hist: [], fita: null, raio: 0, acc: 0, vel: 0 }));
+    const p = t.group.position;
+    const d = p.distanceTo(r.ultimo);
+    const v = d / Math.max(dt, 1e-3);
+    r.vel += (v - r.vel) * Math.min(1, dt * 12);
+    r.ultimo.copy(p);
+    const corre = r.vel > 1.2;
+    const atras = p.clone().sub(t.facing.clone().multiplyScalar(0.62));
+    const lado = new THREE.Vector3(-t.facing.z, 0, t.facing.x);
+    const R = Math.random;
+    // um ponto a cada 12 cm andados (independe dos quadros por segundo)
+    if (!r.hist.length || r.hist[0].p.distanceTo(p) > 0.12) r.hist.unshift({ p: p.clone(), t: tempo });
+    while (r.hist.length && tempo - r.hist[r.hist.length - 1].t > 0.75) r.hist.pop();
+
+    if (fx === "cometa") {
+      if (!r.fita) { r.fita = new Fita(48, c1, "#ffffff"); this.scene.add(r.fita.malha); }
+      const pts = r.hist.map((h) => h.p.clone().setY(0.48));
+      if (pts.length) pts[0] = atras.clone().setY(0.48);
+      r.fita.desenhar(pts, (k) => 0.62 * Math.pow(1 - k, 0.9), (k) => Math.pow(1 - k, 1.2));
+      if (corre) {
+        this.luz.emitir({ x: atras.x, y: 0.48, z: atras.z, vida: 0.12, tam: [1.6, 1.2], cor: [c1, c1], alfa: 0.7 });
+        for (let i = this.quantas(r, 30, dt); i > 0; i--) {
+          const h = r.hist[Math.floor(R() * r.hist.length)];
+          if (h) this.brilho.emitir({ x: h.p.x + (R() - 0.5) * 0.3, y: 0.4 + R() * 0.2, z: h.p.z + (R() - 0.5) * 0.3, vy: -0.25, vida: 0.6 + R() * 0.5, tam: [0.32, 0.08], cor: ["#ffffff", c1], pisca: true });
+        }
       }
-      g.position.copy(t.group.position);
+      return;
+    }
+    if (!corre) return;
+    if (fx === "raio") {
+      this.luz.emitir({ x: atras.x, y: 0.4, z: atras.z, vida: 0.1, tam: [1, 0.8], cor: [c2, c2], alfa: 0.5 });
+      r.raio -= dt;
+      if (r.raio <= 0 && r.hist.length > 3) {
+        r.raio = 0.055 + R() * 0.04;
+        // um raio novo, quebrado, pelo caminho recente; apaga em 0,18 s piscando
+        const pts: THREE.Vector3[] = [atras.clone().setY(0.42)];
+        const passo = Math.max(1, Math.floor(r.hist.length / 9));
+        for (let i = passo; i < r.hist.length; i += passo) {
+          const h = r.hist[i].p;
+          const j = (R() - 0.5) * 0.55;
+          pts.push(new THREE.Vector3(h.x + lado.x * j, 0.3 + R() * 0.35, h.z + lado.z * j));
+        }
+        const cor = R() < 0.5 ? c1 : c2;
+        for (const [largura, nucleo] of [[0.34, cor], [0.1, "#ffffff"]] as const) {
+          const f = new Fita(pts.length, cor, nucleo);
+          f.desenhar(pts, () => largura, (k) => 1 - k * 0.5);
+          this.addFx(f.malha, 180, (k) => (f.material.uniforms.uOp.value = (1 - k) * (0.6 + R() * 0.4)));
+        }
+        const fim = pts[pts.length - 1];
+        for (let i = 0; i < 4; i++) this.brilho.emitir({ x: fim.x, y: fim.y, z: fim.z, vx: (R() - 0.5) * 3, vy: R() * 2, vz: (R() - 0.5) * 3, vida: 0.25, tam: [0.2, 0.05], cor: ["#ffffff", cor], grav: 6 });
+      }
+      return;
+    }
+    // faíscas: brasas que voam para trás e quicam, e a poeira do gramado
+    for (let i = this.quantas(r, 120, dt); i > 0; i--) {
+      const s = (R() - 0.5) * 2;
+      this.luz.emitir({ x: atras.x + lado.x * s * 0.3, y: 0.12, z: atras.z + lado.z * s * 0.3, vx: -t.facing.x * (1 + R() * 2) + lado.x * s * 0.8, vy: 1 + R() * 2.4, vz: -t.facing.z * (1 + R() * 2) + lado.z * s * 0.8, vida: 0.55 + R() * 0.5, tam: [0.34, 0.08], cor: [claro(c1, 0.5), c2], grav: 7, quica: true });
+    }
+    for (let i = this.quantas(t.fxB, 40, dt); i > 0; i--) this.poeira.emitir({ x: atras.x + (R() - 0.5) * 0.4, y: 0.15, z: atras.z + (R() - 0.5) * 0.4, vx: -t.facing.x * 0.8, vy: 0.4, vz: -t.facing.z * 0.8, vida: 0.9, tam: [0.6, 1.7], cor: [c2, c1], alfa: 0.65, arrasto: 1.5, giro: 1 });
+  }
+
+  /** Entrada "pilar": o gramado racha de luz, uma coluna de fogo sobe com brasas e se desfaz. */
+  private firePillar(t: { group: THREE.Group }, c1: string, c2: string) {
+    const tx = texturas();
+    const g = new THREE.Group();
+    const col = feixe(1.05, 0.75, 7.5, c1, claro(c2, 0.4));
+    const nucleo = feixe(0.5, 0.35, 7.5, c2, claro(c2, 0.4));
+    const sombra = decalque(tx.halo, 5.5, "#000000", 0.75, 0.05, false);
+    const chao = decalque(tx.halo, 3.6, c1, 0.6, 0.055);
+    const ondas = [decalque(tx.anel, 2.4, c2, 1, 0.06), decalque(tx.anel, 2.4, c1, 1, 0.062)];
+    g.add(sombra, col, nucleo, chao, ...ondas);
+    g.position.copy(t.group.position);
+    let antes = 0;
+    const R = Math.random;
+    g.userData.acc = 0;
+    this.addFx(g, 2700, (k) => {
+      const dt = (k - antes) * 2.7;
+      antes = k;
+      const c = t.group.position;
+      g.position.copy(c);
+      const sobe = 1 - Math.pow(1 - Math.min(1, k / 0.16), 3);
+      const apaga = k < 0.55 ? 1 : Math.max(0, 1 - (k - 0.55) / 0.35);
+      for (const m of [col, nucleo]) {
+        m.scale.set(1 + (1 - sobe) * 0.6, sobe, 1 + (1 - sobe) * 0.6);
+        const u = (m.material as THREE.ShaderMaterial).uniforms;
+        u.uT.value = k * 6;
+        u.uOp.value = apaga * (m === col ? 0.7 : 0.55);
+      }
+      (chao.material as THREE.MeshBasicMaterial).opacity = apaga * 0.6;
+      (sombra.material as THREE.MeshBasicMaterial).opacity = apaga * 0.75;
+      ondas.forEach((o, i) => {
+        const q = Math.max(0, Math.min(1, (k - i * 0.08) / 0.4));
+        o.scale.setScalar(0.6 + q * 2.8);
+        (o.material as THREE.MeshBasicMaterial).opacity = q > 0 ? 1 - q : 0;
+      });
+      if (k < 0.5)
+        for (let i = this.quantas(g.userData as { acc: number }, 220, dt); i > 0; i--) {
+          const a = R() * Math.PI * 2, r = R() * 0.75;
+          this.luz.emitir({ x: c.x + Math.cos(a) * r, y: 0.1, z: c.z + Math.sin(a) * r, vx: Math.cos(a) * 0.4, vy: 5 + R() * 5, vz: Math.sin(a) * 0.4, vida: 0.55 + R() * 0.4, tam: [0.8 + R() * 0.35, 0.2], cor: [c2, c1], alfa: 0.42, arrasto: 1.2 });
+        }
+      if (k < 0.8 && R() < dt * 60) {
+        const a = R() * Math.PI * 2;
+        this.brilho.emitir({ x: c.x + Math.cos(a) * 0.6, y: 0.5 + R() * 2, z: c.z + Math.sin(a) * 0.6, vx: Math.cos(a) * 1.5, vy: 2 + R() * 2, vz: Math.sin(a) * 1.5, vida: 1.2, tam: [0.2, 0.06], cor: [claro(c2, 0.6), c1], grav: 2.5, giro: 5 });
+      }
     });
   }
 
-  /** Comemoração "confete": chuva de papeizinhos nas cores do item caindo em volta do jogador. */
+  /** Entrada "holofote": o feixe entra varrendo de lado, trava no jogador, o chão acende e estoura em estrelas. */
+  private spotlight(t: { group: THREE.Group }, c1: string, c2: string) {
+    const tx = texturas();
+    const g = new THREE.Group();
+    const H = 9;
+    const pivo = new THREE.Group();
+    pivo.position.y = H;
+    const cone = feixe(1.5, 0.1, H, claro(c1, 0.2), c2);
+    cone.position.y = -H;
+    (cone.material as THREE.ShaderMaterial).uniforms.uFaixas.value = 0.4;
+    pivo.add(cone);
+    const sombra = decalque(tx.halo, 7, "#000000", 0, 0.05, false);
+    const poca = decalque(tx.halo, 3.6, claro(c1, 0.3), 0, 0.055);
+    const onda = decalque(tx.anel, 2.4, c2, 0, 0.06);
+    g.add(sombra, pivo, poca, onda);
+    let antes = 0, estourou = false;
+    const R = Math.random;
+    this.addFx(g, 2900, (k) => {
+      const dt = (k - antes) * 2.9;
+      antes = k;
+      const c = t.group.position;
+      g.position.copy(c);
+      const varre = Math.min(1, k / 0.26);
+      const e = 1 - Math.pow(1 - varre, 3);
+      pivo.rotation.z = (1 - e) * 0.75;
+      pivo.rotation.x = (1 - e) * -0.2;
+      const apaga = k < 0.72 ? 1 : Math.max(0, 1 - (k - 0.72) / 0.28);
+      const u = (cone.material as THREE.ShaderMaterial).uniforms;
+      u.uOp.value = Math.min(1, k * 8) * apaga * 1.6;
+      (sombra.material as THREE.MeshBasicMaterial).opacity = Math.min(1, k * 6) * apaga * 0.6;
+      u.uT.value = k * 3;
+      (poca.material as THREE.MeshBasicMaterial).opacity = e * apaga * 0.75;
+      const q = Math.max(0, (k - 0.26) / 0.35);
+      onda.scale.setScalar(0.5 + Math.min(1, q) * 3);
+      (onda.material as THREE.MeshBasicMaterial).opacity = q > 0 && q < 1 ? 1 - q : 0;
+      if (!estourou && k > 0.26) {
+        estourou = true;
+        for (let i = 0; i < 36; i++) {
+          const a = (i / 36) * Math.PI * 2;
+          this.brilho.emitir({ x: c.x, y: 0.4, z: c.z, vx: Math.cos(a) * (2 + R() * 2), vy: 1.5 + R() * 2.5, vz: Math.sin(a) * (2 + R() * 2), vida: 0.9, tam: [0.28, 0.06], cor: ["#ffffff", c2], grav: 4, arrasto: 1.5, giro: 3 });
+        }
+        this.luz.emitir({ x: c.x, y: 0.5, z: c.z, vida: 0.35, tam: [4, 5], cor: [claro(c1, 0.5), c1], alfa: 0.8 });
+      }
+      // poeira de luz dentro do feixe
+      if (k > 0.2 && k < 0.8 && R() < dt * 40) {
+        const a = R() * Math.PI * 2, r = R() * 1.1, y = R() * 3.5;
+        this.luz.emitir({ x: c.x + Math.cos(a) * r * (1 - y / H), y, z: c.z + Math.sin(a) * r * (1 - y / H), vx: (R() - 0.5) * 0.2, vy: (R() - 0.5) * 0.2, vz: (R() - 0.5) * 0.2, vida: 1.2, tam: [0.1, 0.1], cor: ["#ffffff", c1], alfa: 0.9 });
+      }
+    });
+  }
+
+  /** Comemoração "confete": um canhão de papéis nas cores do item, que sobem, viram e caem flutuando. */
   private confettiCelebration(t: { group: THREE.Group }, c1: string, c2: string) {
-    const cols = [c1, c2, "#ffffff", "#ff4d5e", "#4ade80"];
-    for (let i = 0; i < 46; i++) {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.2), new THREE.MeshBasicMaterial({ color: cols[i % cols.length], transparent: true, side: THREE.DoubleSide, depthWrite: false }));
-      const a = Math.random() * Math.PI * 2;
-      const r = Math.random() * 1.4;
-      const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
-      const y0 = 3 + Math.random() * 1.5;
-      const spin = (Math.random() - 0.5) * 18;
-      const delay = Math.random() * 0.25;
-      this.addFx(m, 2400, (k, o) => {
-        const q = Math.max(0, (k - delay) / (1 - delay));
-        o.position.copy(t.group.position).add(new THREE.Vector3(x0 + Math.sin(q * 9 + a) * 0.25, Math.max(0.05, y0 - q * y0), z0));
-        o.rotation.set(q * spin, q * spin * 0.7, 0);
-        ((o as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = q === 0 ? 0 : k > 0.8 ? (1 - k) / 0.2 : 1;
-      });
+    const N = 150;
+    const cols = [c1, c2, "#ffffff", "#ff4d5e", "#4ade80", "#f5c542"].map((c) => new THREE.Color(c));
+    const m = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.11, 0.2), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, toneMapped: false }), N);
+    m.frustumCulled = false;
+    m.renderOrder = 8;
+    const R = Math.random;
+    const ps = Array.from({ length: N }, (_, i) => {
+      m.setColorAt(i, cols[i % cols.length]);
+      const a = R() * Math.PI * 2, v = 1.2 + R() * 2.6;
+      return { p: new THREE.Vector3(0, 0.6, 0), v: new THREE.Vector3(Math.cos(a) * v, 6.5 + R() * 4, Math.sin(a) * v), r: new THREE.Euler(R() * 6, R() * 6, R() * 6), w: new THREE.Vector3((R() - 0.5) * 16, (R() - 0.5) * 16, (R() - 0.5) * 6), f: R() * 6 };
+    });
+    const c0 = t.group.position.clone();
+    const mx = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(1, 1, 1);
+    let antes = 0;
+    this.luz.emitir({ x: c0.x, y: 0.6, z: c0.z, vida: 0.4, tam: [3.5, 5], cor: ["#ffffff", c1], alfa: 0.9 });
+    for (let i = 0; i < 30; i++) {
+      const a = R() * Math.PI * 2;
+      this.brilho.emitir({ x: c0.x, y: 0.7, z: c0.z, vx: Math.cos(a) * 3, vy: 3 + R() * 3, vz: Math.sin(a) * 3, vida: 0.9, tam: [0.3, 0.06], cor: ["#ffffff", c2], grav: 6, arrasto: 1.2 });
     }
+    this.addFx(m, 3000, (k) => {
+      const dt = Math.min(0.05, (k - antes) * 3);
+      antes = k;
+      const fade = k > 0.82 ? (1 - k) / 0.18 : 1;
+      (m.material as THREE.MeshBasicMaterial).opacity = fade;
+      ps.forEach((x, i) => {
+        x.v.y -= 9 * dt;
+        // caindo, o papel plana: velocidade limitada e balanço de lado
+        if (x.v.y < -1.1) x.v.y = -1.1;
+        x.v.x *= 1 - dt * 1.2;
+        x.v.z *= 1 - dt * 1.2;
+        x.p.addScaledVector(x.v, dt);
+        if (x.v.y < 0) { x.p.x += Math.sin(k * 14 + x.f) * dt * 0.8; x.p.z += Math.cos(k * 12 + x.f) * dt * 0.8; }
+        if (x.p.y < 0.03) { x.p.y = 0.03; x.v.set(0, 0, 0); x.w.multiplyScalar(0.9); }
+        x.r.x += x.w.x * dt; x.r.y += x.w.y * dt; x.r.z += x.w.z * dt;
+        q.setFromEuler(x.r);
+        mx.compose(new THREE.Vector3(c0.x + x.p.x, x.p.y, c0.z + x.p.z), q, s);
+        m.setMatrixAt(i, mx);
+      });
+      m.instanceMatrix.needsUpdate = true;
+    });
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
   }
 
   /** Animação de entrada no início da partida (para quem tem uma equipada). */
@@ -788,29 +951,8 @@ export class Stage {
       const id = t.p.cosmetics?.entrada;
       if (!id || !getCosmetic(id)) continue;
       const [c1, c2] = colorsOf(id);
-      if (fxOf(id) === "pilar") { this.firePillar(t, c1, c2); continue; }
-      // holofote: cone de luz descendo sobre o jogador e anel que abre no chão
-      const g = new THREE.Group();
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(1.25, 7, 40, 1, true), glowMat(c1, 0.32));
-      cone.position.y = 3.5;
-      const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 48), glowMat(c2, 0.9));
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.06;
-      const spot = new THREE.Mesh(new THREE.CircleGeometry(1.2, 48), glowMat(c1, 0.45));
-      spot.rotation.x = -Math.PI / 2;
-      spot.position.y = 0.04;
-      g.add(cone, ring, spot);
-      g.position.copy(t.group.position);
-      this.addFx(g, 2600, (k) => {
-        const appear = Math.min(1, k * 4);
-        cone.scale.set(1, appear, 1);
-        cone.position.y = 7 - 3.5 * appear;
-        (cone.material as THREE.MeshBasicMaterial).opacity = 0.34 * (k < 0.75 ? 1 : (1 - k) / 0.25);
-        ring.scale.setScalar(1 + k * 1.6);
-        (ring.material as THREE.MeshBasicMaterial).opacity = 0.9 * (1 - k);
-        (spot.material as THREE.MeshBasicMaterial).opacity = 0.45 * (1 - k);
-        g.position.copy(t.group.position);
-      });
+      if (fxOf(id) === "pilar") this.firePillar(t, c1, c2);
+      else this.spotlight(t, c1, c2);
     }
   }
 
@@ -821,28 +963,55 @@ export class Stage {
     if (!t || !cid || !getCosmetic(cid)) return;
     const [k1, k2] = colorsOf(cid);
     if (fxOf(cid) === "confete") { this.confettiCelebration(t, k1, k2); return; }
-    // coroa dourada com gemas violeta surgindo sobre o jogador
-    const crown = new THREE.Group();
-    const gold = new THREE.MeshStandardMaterial({ color: k1, metalness: 0.85, roughness: 0.25, emissive: k1, emissiveIntensity: 0.25 });
-    crown.add(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.2, 32, 1, true), gold));
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.34, 8), gold);
-      spike.position.set(Math.cos(a) * 0.42, 0.25, Math.sin(a) * 0.42);
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06), new THREE.MeshBasicMaterial({ color: k2 }));
-      gem.position.set(Math.cos(a) * 0.45, 0.02, Math.sin(a) * 0.45);
-      crown.add(spike, gem);
-    }
-    const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.75, 40), glowMat(k2, 0.7));
-    halo.rotation.x = -Math.PI / 2;
-    halo.position.y = -0.1;
-    crown.add(halo);
-    this.addFx(crown, 2800, (k) => {
-      const s = k < 0.15 ? (k / 0.15) * 1.15 : k > 0.85 ? (1 - k) / 0.15 : 1 + Math.sin(k * 20) * 0.03;
-      crown.scale.setScalar(Math.max(0.001, s));
-      crown.position.copy(t.group.position).setY(2.25 + Math.sin(k * Math.PI * 4) * 0.08);
-      crown.rotation.y = k * Math.PI * 3;
-      (halo.material as THREE.MeshBasicMaterial).opacity = 0.7 * (1 - k);
+    // coroa: cai do alto, quica, assenta brilhando com raios atrás e estrelas em volta, e some
+    const tx = texturas();
+    const g = new THREE.Group();
+    const cr = coroa(k1, k2);
+    cr.scale.setScalar(1.3);
+    const raios = placa(tx.raios, 3.6, k1, 0.8);
+    raios.position.y = 0.25;
+    const halo = placa(tx.luz, 2.6, k1, 0.7);
+    halo.position.y = 0.25;
+    // fundo escuro atrás dos raios: sem ele o dourado some no gramado
+    const fundo = placa(tx.halo, 3.2, "#000000", 0.55, false);
+    fundo.renderOrder = 5;
+    g.add(fundo, raios, halo, cr);
+    const onda = decalque(tx.anel, 2.4, k1, 0, 0.06);
+    g.add(onda);
+    let pousou = false, antes = 0;
+    const R = Math.random;
+    const ALTO = 2.15;
+    this.addFx(g, 3200, (k) => {
+      const dt = (k - antes) * 3.2;
+      antes = k;
+      const c = t.group.position;
+      g.position.set(c.x, 0, c.z);
+      // queda com mola (amortecida): passa um pouco do ponto, volta e assenta
+      const q = Math.min(1, k / 0.32);
+      const mola = 1 - Math.cos(q * Math.PI * 2.4) * Math.exp(-q * 5.5);
+      const y = ALTO + (1 - mola) * 2.6;
+      const some = k > 0.86 ? (1 - k) / 0.14 : 1;
+      cr.position.y = y + (q >= 1 ? Math.sin(k * 14) * 0.04 : 0);
+      cr.rotation.y = k * Math.PI * 1.6;
+      cr.scale.setScalar(1.3 * Math.max(0.001, some));
+      raios.position.y = halo.position.y = fundo.position.y = y + 0.25;
+      (fundo.material as THREE.SpriteMaterial).opacity = 0.55 * some * Math.min(1, q * 1.5);
+      (raios.material as THREE.SpriteMaterial).rotation = k * 2;
+      (raios.material as THREE.SpriteMaterial).opacity = 0.75 * some * Math.min(1, q * 1.5);
+      (halo.material as THREE.SpriteMaterial).opacity = 0.6 * some;
+      onda.position.y = 0.06;
+      if (!pousou && q > 0.42) {
+        pousou = true;
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * Math.PI * 2;
+          this.brilho.emitir({ x: c.x + Math.cos(a) * 0.5, y: ALTO + 0.2, z: c.z + Math.sin(a) * 0.5, vx: Math.cos(a) * 2.2, vy: R() * 1.5, vz: Math.sin(a) * 2.2, vida: 0.8, tam: [0.3, 0.05], cor: ["#ffffff", k1], arrasto: 2, giro: 4 });
+        }
+      }
+      const oq = pousou ? Math.min(1, (k - 0.15) / 0.4) : 0;
+      onda.scale.setScalar(0.5 + oq * 2.6);
+      (onda.material as THREE.MeshBasicMaterial).opacity = pousou ? (1 - oq) * 0.9 : 0;
+      if (q >= 1 && k < 0.86 && R() < dt * 22)
+        this.brilho.emitir({ x: c.x, y: ALTO + 0.3, z: c.z, vida: 1, tam: [0.22, 0.08], cor: ["#fffbe8", k2], pisca: true, orbita: { centro: g.position.clone().setY(0), r: 0.75 + R() * 0.2, a: R() * Math.PI * 2, va: 2.2, vr: 0, vy: -0.25 } });
     });
   }
 
@@ -979,7 +1148,16 @@ export class Stage {
     }
     for (const m of this.markers.children) if (m.userData.pulse) m.scale.setScalar(1 + Math.sin(now / 200) * 0.07);
     const spinY = this.baseYaw + this.yawOffset - Math.PI / 2;
-    for (const t of this.tokens.values()) { t.spin.rotation.y = spinY; t.tick(now); }
+    const tempo = now / 1000;
+    for (const t of this.tokens.values()) {
+      t.spin.rotation.y = spinY;
+      t.tick(now, this.camera.position);
+      this.auraEmit(t, dt, tempo);
+      this.trilhaTick(t, dt, tempo);
+    }
+    this.luz.atualizar(dt);
+    this.brilho.atualizar(dt);
+    this.poeira.atualizar(dt);
     for (let i = this.fx.length - 1; i >= 0; i--) {
       const f = this.fx[i];
       const k = Math.min(1, (performance.now() - f.born) / f.life);

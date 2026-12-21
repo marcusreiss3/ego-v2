@@ -1,60 +1,56 @@
-# Anúncio do upd log: Temporada 1 do Passe + Vitrine Secreta
+# Rascunho para o próximo Patch Note: Temporada 1 do Passe + Vitrine Secreta
 
-Status: **pronto para postar** quando a main subir na Square. O lançamento liga sozinho no início do bot
-(`[lançamento] temporada-1: …` no log). Confira com `/passe` e `/passeadm status` antes de postar.
+Guardado para a próxima nota (skill `patch-note`, script `apps/bot/scripts/patch-note.ts`). Ainda **não postado**.
 
-Imagem: capa 4:1 pedida ao Codex (prompt abaixo). Salvar como `assets/art/anuncio-temporada-1.webp` e anexar ao post.
-Se a capa ainda não estiver pronta, dá para postar só com o texto. As artes `cosmetico-moldura-desafiante.png` e
-`cosmetico-aura-desafiante.png` (em `assets/icons/`) também servem como anexo.
+Antes de postar:
+- confira no log da Square `[lançamento] temporada-1: temporada importada, temporada publicada, Vitrine Secreta aberta`
+  e, no Discord, `/passe` e `/passeadm status`;
+- junte com o resto da nota: `git log --oneline <DESDE>..HEAD`, o `DESDE` está no script;
+- siga a skill: confirmar a lista com o usuário, medir com `DRY=2`, postar, anotar `POSTADO`.
 
----
+Datas da temporada: **21/12/2026 → 15/02/2027** (`<t:1802660400:D>` é o fim). Preço do Premium: **550 Ego Shards**.
+Todos os `{ícones}` abaixo já existem em `assets/icons/` e no app. Os dois ícones novos dos exclusivos
+(`cosmetico-moldura-desafiante`, `cosmetico-aura-desafiante`) **ainda não subiram como emoji do app**: para usá-los no
+texto, rode antes `corepack pnpm emojis` na sua máquina.
 
-## Mensagem (colar no Discord)
+## Sugestão de subtítulo
 
-```md
-# 🏆 TEMPORADA 1 DO PASSE DE BATALHA
-A primeira temporada do Passe de Batalha está no ar, e a **Vitrine Secreta** abriu junto.
+`Temporada 1 do Passe de Batalha, a Vitrine Secreta aberta e o regiro de traço.`
 
-## Passe de Batalha
-São **50 níveis**, com duas trilhas que sobem juntas: **Gratuita** e **Premium**.
-Termina em <t:1802660400:D> (<t:1802660400:R>).
+## Seções (colar em `SECOES`, no topo da nota)
 
-Você ganha XP de passe jogando partidas, treinando, fazendo missões, mandando mensagens no RP e participando de eventos. Esse XP não tira nada do XP do seu personagem.
-
-**Trilha Gratuita**
-▸ Giros grátis de **linhagem**, **Flow** e **traço**
-▸ Equipamentos **raros** e **épicos**, e um **lendário** no nível 50
-▸ Moedas, essências e materiais de aprimoramento
-
-**Trilha Premium** · 550 Ego Shards
-▸ **Moldura Desafiante**, exclusiva, já no nível 1
-▸ **Aura do Desafiante**, exclusiva, no nível 50
-▸ **Flow Coroa do Campeão**, exclusivo do passe
-▸ Mais giros, equipamentos épico e lendário, essências até lendária e visuais da loja
-▸ Comprou no meio da temporada? Tudo o que você já tinha passado fica pronto para resgatar na hora.
-
-Os exclusivos do passe não aparecem na Vitrine nem no giro.
-📍 `/passe` ou no portal: **Perfil → Passe de Batalha**
-
-## Vitrine Secreta
-Toda semana, **5 cartas viradas só para você**, sorteadas entre os visuais que você ainda não tem: auras, molduras, trilhas, entradas e comemorações. A cor do verso mostra a raridade. Vire as cartas e veja o que saiu.
-▸ O preço fica fixo até a próxima troca (a contagem aparece no portal)
-▸ Às vezes vem com desconto
-▸ Visual é só aparência: não muda nada em campo
-📍 Portal → **Shards → Vitrine Secreta** · `/loja-premium`
-
-## Também nesta atualização
-▸ **Regirar traço**: no portal, aba **Traços**, escolha um traço seu e toque em **Regirar** (150 Ego Shards). O traço sorteado entra no lugar desse.
-▸ Os giros grátis do passe ficam guardados até você usar: linhagem no `/giro`, Flow no portal (a partir do nível 15), traço no `/perfil` ou no portal.
-
-Bom jogo, e que vença o maior ego. ⚽
+```ts
+  { icone: "passe-temporada", titulo: "Passe de Batalha · Temporada 1", linhas: [
+    "[+] **A Temporada 1 está no ar**: **50 níveis**, com as trilhas **Gratuita** e **Premium** subindo juntas, até <t:1802660400:D> (<t:1802660400:R>).",
+    "[+] XP de passe sai de **partidas, treinos, missões, mensagens de RP e eventos**. Ele não tira nada do XP do personagem.",
+    "[+] Trilha Gratuita: giros grátis de **linhagem**, **Flow** e **traço**, equipamentos raros e épicos e um {raridade-lendaria} **lendário no nível 50**.",
+    "[+] Premium por {moeda-premium} **550 Ego Shards**: **Moldura Desafiante** no nível 1, **Aura do Desafiante** no nível 50 e o {fluxo} **Flow Coroa do Campeão** no 45, os três exclusivos do passe.",
+    "[+] No Premium também entram mais giros, equipamentos épico e lendário, {essencia-lendaria} essências até lendária e 4 visuais da loja.",
+    "[~] Comprou o Premium no meio da temporada? Tudo o que você já passou **fica pronto para resgatar na hora**.",
+    "[~] Os exclusivos do passe **não aparecem na Vitrine nem no giro**.",
+    "[~] Onde: `/passe` ou no portal, em **Perfil → Passe de Batalha**.",
+  ] },
+  { icone: "loja", titulo: "Vitrine Secreta", linhas: [
+    "[+] **A Vitrine Secreta abriu**: toda semana, **5 cartas viradas só para você**, sorteadas entre os visuais que você ainda não tem.",
+    "[~] A cor do verso mostra a raridade. O preço fica **fixo até a próxima troca**, e às vezes vem com desconto.",
+    "[~] Auras, molduras, trilhas, entradas e comemorações. **Só aparência**: nenhum visual muda nada em campo.",
+    "[~] Onde: portal, em **Shards → Vitrine Secreta**, ou `/loja-premium`.",
+  ] },
+  { icone: "ficha-traco", titulo: "Traços", linhas: [
+    "[+] **Regirar traço**: no portal, aba Traços, escolha um traço seu e toque em **Regirar** ({moeda-premium} **150 Ego Shards**). O traço sorteado entra no lugar desse.",
+    "[~] Pode sair um traço pior: o portal pede confirmação antes.",
+    "[~] Os giros de traço grátis (código, boost e agora o passe) **continuam valendo** e não são gastos pela compra.",
+  ] },
+  { icone: "giro", titulo: "Giros grátis", linhas: [
+    "[~] Os giros grátis do passe ficam guardados até você usar: linhagem no `/giro`, Flow no portal (a partir do **nível 15**) e traço no `/perfil` ou no portal.",
+  ] },
 ```
 
----
+## Imagem (opcional)
 
-## Pedido de imagem para o Codex (capa do anúncio)
-
-Formato 4:1 (ex.: 2400×600), sem texto: o título vai na mensagem. Colar no Codex:
+O script da nota só leva **vídeo** na galeria (`VIDEO`), não imagem. Se quiser uma capa para postar junto ou para
+outro anúncio, o pedido para o Codex é este. Formato 4:1 (ex.: 2400×600), sem texto. Salve como
+`assets/art/anuncio-temporada-1.webp`.
 
 ```text
 4:1 edge-to-edge sports anime illustration, announcement cover for the launch of "Season 1" of a football roleplay
@@ -79,5 +75,5 @@ Deliver only the continuous painting. No text, letters, numbers, logos, watermar
 crests or official anime logo. Not a recognizable character from any existing anime.
 ```
 
-**Conferir:** em miniatura, jogador e espiral continuam legíveis; o centro e a parte de baixo à direita ficam escuros;
+Conferir: em miniatura, jogador e espiral continuam legíveis; o centro e a parte de baixo à direita ficam escuros;
 nada de texto, número ou escudo; a moldura no alto não pode ter rosto dentro nem parecer interface.

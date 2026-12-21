@@ -1,0 +1,129 @@
+/* Vitrine Secreta: cartas com profundidade (vitrine.ts liga a inclinação, as cenas e a revelação). */
+
+@property --vt-ang { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+
+/* ---------- topo ---------- */
+.vt-topo { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 30px 34px 34px; background: radial-gradient(120% 140% at 0% 0%, #2a5cff 0%, #10247e 45%, #071036 100%); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 28px), calc(100% - 28px) 100%, 0 100%); }
+.vt-topo::before { content: ""; position: absolute; inset: 0; z-index: -1; background: repeating-linear-gradient(115deg, #ffffff08 0 2px, transparent 2px 14px); }
+.vt-topo .faiscas { z-index: -1; } .vt-topo .faiscas i { background: #9ed8ff; }
+.vt-topo-luz { position: absolute; z-index: -1; right: -10%; top: -60%; width: 60%; aspect-ratio: 1; background: conic-gradient(from 0deg, transparent, #ffd66b33, transparent 30%, #7a3fd033, transparent 60%, #22d3ee33, transparent); border-radius: 50%; filter: blur(30px); animation: vtGira 18s linear infinite; }
+@keyframes vtGira { to { rotate: 360deg; } }
+.vt-tit small { display: inline-block; padding: 3px 10px; margin-bottom: 6px; background: #ffffff1f; font: 600 15px/1.2 var(--cond); letter-spacing: .12em; text-transform: uppercase; color: #cfe0ff; }
+.vt-tit h1 { font-size: 64px; line-height: 1; text-shadow: 0 4px 0 #050a1c80; }
+.vt-tit p { max-width: 54ch; margin: 8px 0 0; color: #dfe8ff; }
+.vt-tempo { flex: none; display: grid; justify-items: end; padding: 10px 16px; background: #050a1c8c; border: 1px solid #ffffff26; backdrop-filter: blur(6px); clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%, 0 12px); }
+.vt-tempo small { font: 600 15px var(--cond); letter-spacing: .1em; text-transform: uppercase; color: #a8bdf0; }
+.vt-tempo b { font: 400 42px/1 var(--display); background: linear-gradient(#fff, #ffd66b); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* ---------- barra (contagem, revelar todas, saldo) ---------- */
+.vt-barra { display: flex; align-items: center; gap: 14px; margin: 18px 0 6px; font: 600 19px var(--cond); color: var(--muted); }
+.vt-pips { display: flex; gap: 6px; } .vt-pips i { width: 14px; height: 14px; rotate: 45deg; border: 2px solid var(--rar); opacity: .45; transition: background-color .3s, opacity .3s, box-shadow .3s; } .vt-pips i.on { background: var(--rar); opacity: 1; box-shadow: 0 0 10px var(--rar); }
+.vt-todas { margin-left: 6px; padding: 7px 14px; background: #ffffff14; border: 1px solid #ffffff38; color: #fff; font: 600 17px/1 var(--cond); transition: background-color .15s, transform .12s; } .vt-todas:hover { background: #ffffff2b; } .vt-todas:active { transform: scale(.97); }
+.vt-saldo { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; } .vt-saldo .ico { width: 24px; height: 24px; } .vt-saldo b { color: #fff; font: 400 24px/1 var(--display); }
+
+/* ---------- mesa e cartas ---------- */
+.vt-mesa { position: relative; padding: 26px 6px 34px; }
+.vt-mesa::before { content: ""; position: absolute; inset: 40% -2% 0; z-index: -1; background: radial-gradient(60% 70% at 50% 100%, #2a5cff40, transparent 70%); pointer-events: none; }
+.vt-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 18px; }
+.vt-card { --rx: 0deg; --ry: 0deg; --mx: 50%; --my: 50%; --hov: 0; --hyp: 0; --foilK: 0; position: relative; aspect-ratio: 5 / 8.5; perspective: 900px; z-index: calc(1 + var(--hov) * 2); }
+.vt-card.r-rara { --foilK: .35; } .vt-card.r-epica { --foilK: .55; } .vt-card.r-lendaria { --foilK: .8; } .vt-card.r-mitica { --foilK: 1; }
+#app.entra .vt-card { animation: vtDistribui .62s calc(var(--i) * 80ms) cubic-bezier(.2, .9, .25, 1) backwards; }
+@keyframes vtDistribui { from { transform: translate(calc((2 - var(--i)) * 105%), 30%) rotate(calc((var(--i) - 2) * -8deg)) scale(.86); opacity: 0; } }
+.vt-tilt { position: absolute; inset: 0; transform-style: preserve-3d; transform: rotateX(var(--rx)) rotateY(var(--ry)) translateZ(calc(var(--hov) * 26px)); animation: vtFlutua 5.5s calc(var(--i) * -1.1s) ease-in-out infinite; }
+@keyframes vtFlutua { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+.vt-card.flipping .vt-tilt, .vt-card:hover .vt-tilt { animation-play-state: paused; }
+.vt-inner { position: absolute; inset: 0; transform-style: preserve-3d; } .vt-card.shown .vt-inner { transform: rotateY(180deg); }
+.vt-face { position: absolute; inset: 0; overflow: hidden; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 14px; }
+/* borda e sombra na cor da raridade */
+.vt-face::after { content: ""; position: absolute; inset: 0; z-index: 6; border-radius: inherit; padding: 3px; background: linear-gradient(160deg, color-mix(in srgb, var(--rar) 40%, #fff), var(--rar) 40%, color-mix(in srgb, var(--rar) 55%, #000)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events: none; }
+.vt-card.r-lendaria .vt-face::after { background: conic-gradient(from var(--vt-ang), #fff6c8, var(--lendaria), #8a5a00, var(--lendaria), #fff6c8); animation: vtAng 4s linear infinite; }
+.vt-card.r-mitica .vt-face::after { background: conic-gradient(from var(--vt-ang), #ff4d5e, #f5c542, #4ade80, #22d3ee, #7a3fd0, #d2509f, #ff4d5e); animation: vtAng 3s linear infinite; }
+@keyframes vtAng { to { --vt-ang: 360deg; } }
+.vt-tilt::before { content: ""; position: absolute; inset: 6% 4% -4%; z-index: -1; border-radius: 18px; background: var(--rar); filter: blur(calc(22px + var(--hov) * 14px)); opacity: calc(.22 + var(--hov) * .35); transform: translateZ(-40px); transition: opacity .2s; }
+.vt-card.r-comum .vt-tilt::before { opacity: calc(.08 + var(--hov) * .2); }
+
+/* ---------- verso ---------- */
+.vt-back { display: block; width: 100%; padding: 0; background: #071036; cursor: pointer; }
+.vt-verso { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scale(1.06); }
+/* a arte do verso é azul (Rara): as outras raridades giram o matiz */
+.vt-tinta { position: absolute; inset: 0; background: radial-gradient(80% 60% at 50% 40%, transparent, #050a1c99); }
+.vt-card.r-comum .vt-verso { filter: grayscale(1) brightness(1.05) contrast(1.1); }
+.vt-card.r-epica .vt-verso { filter: hue-rotate(55deg) saturate(1.15); }
+.vt-card.r-lendaria .vt-verso { filter: hue-rotate(178deg) saturate(1.5) brightness(1.08); }
+.vt-card.r-mitica .vt-verso { animation: vtHue 7s linear infinite; }
+@keyframes vtHue { from { filter: hue-rotate(0deg) saturate(1.4); } to { filter: hue-rotate(360deg) saturate(1.4); } }
+/* luz que pulsa no centro: a carta "respira" antes de virar */
+.vt-luz { position: absolute; left: 50%; top: 44%; width: 90%; aspect-ratio: 1; translate: -50% -50%; background: radial-gradient(circle, color-mix(in srgb, var(--rar) 55%, #fff) 0%, transparent 60%); mix-blend-mode: screen; opacity: .35; animation: vtPulsa 2.6s calc(var(--i) * -.5s) ease-in-out infinite; }
+@keyframes vtPulsa { 50% { opacity: .65; scale: 1.08; } }
+.vt-plaq { position: absolute; left: 8%; right: 8%; bottom: 6%; z-index: 7; display: grid; justify-items: center; gap: 2px; padding: 8px 6px 9px; background: linear-gradient(#050a1c66, #050a1ce6); border-top: 2px solid var(--rar); backdrop-filter: blur(4px); clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%, 0 10px); }
+.vt-plaq b { font: 400 26px/1.05 var(--display); color: #fff; text-shadow: 0 0 14px var(--rar); }
+.vt-plaq em { font: 600 15px/1.1 var(--cond); font-style: normal; color: #cfdcff; letter-spacing: .04em; opacity: calc(.55 + var(--hov) * .45); }
+.vt-back:active { scale: .97; }
+.vt-back:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+/* película holográfica e brilho (crescem com a raridade e com o ponteiro) */
+.vt-foil, .vt-glare { position: absolute; inset: 0; z-index: 5; pointer-events: none; border-radius: inherit; }
+.vt-foil { background:
+    repeating-linear-gradient(115deg, #ff4d5e 0%, #f5c542 7%, #4ade80 14%, #22d3ee 21%, #7a3fd0 28%, #ff4d5e 35%),
+    repeating-linear-gradient(25deg, #fff 0 1px, transparent 1px 7px);
+  background-size: 400% 400%, 100% 100%; background-position: var(--mx) var(--my), 0 0; background-blend-mode: overlay;
+  mix-blend-mode: color-dodge; opacity: calc(var(--foilK) * (.12 + var(--hov) * .3 + var(--hyp) * .25)); filter: brightness(.55) contrast(1.5) saturate(1.3); }
+.vt-glare { background: radial-gradient(farthest-corner circle at var(--mx) var(--my), #ffffffb0 0%, #ffffff30 22%, transparent 55%); mix-blend-mode: overlay; opacity: calc(.15 + var(--hov) * .75); }
+
+/* carregar: acende e treme (vitrine.ts anima o giro) */
+.vt-card.carrega .vt-back { filter: brightness(1.25) saturate(1.3); transition: filter .4s ease-in; }
+.vt-card.carrega .vt-luz { animation: none; opacity: 1; scale: 1.4; transition: opacity .3s, scale .6s; }
+.vt-card.flipping { z-index: 20; }
+
+.vt-estouro { position: absolute; left: 50%; top: 45%; z-index: 30; width: 150%; aspect-ratio: 1; translate: -50% -50%; pointer-events: none; border-radius: 50%;
+  background: radial-gradient(circle, #fff 0%, color-mix(in srgb, var(--rar) 80%, #fff) 14%, transparent 42%), repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--rar) 70%, transparent) 0 5deg, transparent 6deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 25%, transparent 66%); mask: radial-gradient(circle, #000 25%, transparent 66%);
+  mix-blend-mode: screen; animation: vtEstoura .75s cubic-bezier(.05, .7, .1, 1) forwards; }
+.vt-card.r-lendaria .vt-estouro, .vt-card.r-mitica .vt-estouro { width: 240%; animation-duration: 1.1s; }
+@keyframes vtEstoura { from { scale: .2; opacity: 1; rotate: 0deg; } to { scale: 1.2; opacity: 0; rotate: 40deg; } }
+/* véu da sala para Lendária e Mítica */
+.vt-veu { position: fixed; inset: 0; z-index: 15; pointer-events: none; background: radial-gradient(circle at 50% 50%, transparent 0, #02040ccc 70%); opacity: 0; transition: opacity .45s ease-out; }
+.vt-veu.on { opacity: 1; }
+.vt-veu.r-lendaria { background: radial-gradient(circle at 50% 50%, #f5c54226 0, #02040cd9 70%); } .vt-veu.r-mitica { background: radial-gradient(circle at 50% 50%, #7a3fd033 0, #02040ce0 70%); }
+
+/* ---------- frente ---------- */
+.vt-front { transform: rotateY(180deg); display: flex; flex-direction: column; background: linear-gradient(180deg, #0a1533, color-mix(in srgb, var(--rar) 30%, #071036)); }
+.vt-palco { position: relative; flex: 0 0 56%; min-height: 0; overflow: hidden; }
+.vt-cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.vt-palco::after { content: ""; position: absolute; inset: auto 0 0; height: 34%; background: linear-gradient(transparent, color-mix(in srgb, var(--rar) 18%, #0a1533)); pointer-events: none; }
+.vt-tipo, .vt-rar { position: absolute; top: 9px; z-index: 2; padding: 3px 9px; font: 600 14px/1.15 var(--cond); letter-spacing: .06em; text-transform: uppercase; }
+.vt-tipo { left: 9px; background: #050a1cb3; color: #dfe8ff; backdrop-filter: blur(4px); }
+.vt-rar { right: 9px; background: var(--rar); color: #050a1c; }
+.vt-card.r-mitica .vt-rar { background: linear-gradient(90deg, #22d3ee, #a78bfa, #f0abfc); }
+.vt-selo { position: absolute; right: -34px; bottom: 18px; z-index: 3; rotate: -35deg; padding: 4px 40px; background: var(--ok); color: #04220f; font: 400 18px/1 var(--display); box-shadow: 0 4px 12px #0008; }
+.vt-info { flex: 1; display: grid; align-content: center; gap: 3px; padding: 6px 12px 0; text-align: center; }
+.vt-info b { font: 400 22px/1.08 var(--display); color: #fff; }
+.vt-info small { color: #c3d0f5; font-size: 13.5px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.vt-preco { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 8px; font: 400 27px/1 var(--display); }
+.vt-preco span { display: inline-flex; align-items: center; gap: 6px; } .vt-preco .ico { width: 28px; height: 28px; } .vt-preco s { font-size: 17px; color: #ffffff90; } .vt-preco em { font: 600 15px/1.3 var(--cond); font-style: normal; padding: 0 6px; background: var(--ok); color: #04220f; }
+.vt-acao { position: relative; z-index: 7; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; margin: 0 10px 12px; background: #fff; color: var(--bg); font: 600 19px/1 var(--cond); clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px); transition: background-color .12s, transform .12s; }
+.vt-acao:hover:not(:disabled) { background: var(--cyan); } .vt-acao:active:not(:disabled) { transform: scale(.97); }
+.vt-acao:disabled { background: #1a2a63; color: #b6c4ee; } .vt-acao.tem { background: var(--ok); color: #04220f; } .vt-acao .ico { width: 22px; height: 22px; }
+.vt-front .vt-foil { opacity: calc(var(--foilK) * (.06 + var(--hov) * .22)); }
+.vt-front .vt-glare { opacity: calc(var(--hov) * .5); }
+
+/* ---------- telas menores ---------- */
+@media (max-width: 1320px) { .vt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .vt-topo { flex-direction: column; align-items: flex-start; padding: 22px 18px 34px; gap: 12px; }
+  .vt-tit h1 { font-size: 44px; } .vt-tempo { justify-items: start; } .vt-tempo b { font-size: 30px; }
+  .vt-barra { flex-wrap: wrap; gap: 10px; font-size: 17px; } .vt-saldo { margin-left: auto; }
+  .vt-mesa { padding: 14px 0 24px; }
+  .vt-grid { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .vt-grid > .vt-card:last-child:nth-child(odd) { grid-column: 1 / -1; width: calc(50% - 6px); justify-self: center; }
+  .vt-plaq b { font-size: 21px; } .vt-plaq em { font-size: 13px; }
+  .vt-info { padding: 8px 8px 0; } .vt-info b { font-size: 18px; } .vt-info small { display: none; }
+  .vt-preco { font-size: 22px; padding: 4px; } .vt-preco .ico { width: 22px; height: 22px; }
+  .vt-acao { min-height: 42px; margin: 0 8px 8px; font-size: 17px; }
+  .vt-tipo, .vt-rar { font-size: 12px; top: 6px; padding: 2px 6px; } .vt-tipo { left: 6px; } .vt-rar { right: 6px; }
+}
+@media (hover: none) { .vt-plaq em { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+  .vt-tilt, .vt-luz, .vt-topo-luz, .vt-face::after, .vt-tinta { animation: none !important; }
+  #app.entra .vt-card { animation: none; }
+}

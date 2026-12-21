@@ -47,6 +47,8 @@ import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
+import { HONEYPOT_CHANNEL, setupHoneypot } from "./honeypot";
+import { setupVagas } from "./vagas";
 import { EVENT_COMMANDS, setupEvents } from "./events";
 import { METRO_COMMAND, setupMetro } from "./metro";
 import { marcarCanaisRp } from "./canais-rp";
@@ -61,7 +63,7 @@ import { startSalesNotices } from "./pagamentos";
 import { PASS_ADMIN_COMMAND, PASS_COMMAND, onPassAdmin, setupPass } from "./passe";
 import { guideButton, guideLink } from "./guides";
 import { GUIDES, TUTORIAL_REWARD_MAX, foldText, getGuide, guideSearchText } from "@ego/content";
-import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, cenaEdit, comArte, e, edit, emo, loadEmojis, mostrar, notice, row, section, text, view, emojiUrl } from "./ui";
+import { BAD, BRAND, OK, RARITY_COLOR, ButtonStyle, card, cenaEdit, comArte, e, edit, emo, loadEmojis, mostrar, notice, responder, row, section, text, view, emojiUrl } from "./ui";
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
@@ -272,7 +274,7 @@ const WELCOME_ON = process.env.EGO_WELCOME !== "0";
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
-    ...(RP_ON ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : []),
+    ...(RP_ON ? [GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] : HONEYPOT_CHANNEL ? [GatewayIntentBits.GuildMessages] : []),
     ...(WELCOME_ON ? [GatewayIntentBits.GuildMembers] : []),
   ],
 });
@@ -282,6 +284,8 @@ const events = setupEvents(repo, client, cargos);
 const metro = setupMetro(repo, client, cargos);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
+const honeypot = setupHoneypot(client);
+const vagas = setupVagas(client);
 COMMANDS.push(...EVENT_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
 const premium = setupPremium(repo);
@@ -315,6 +319,7 @@ client.once(Events.ClientReady, async (c) => {
 });
 
 client.on(Events.MessageCreate, (m) => boost.onMessage(m));
+client.on(Events.MessageCreate, (m) => void honeypot.onMessage(m));
 client.on(Events.GuildMemberUpdate, (old, m) => boost.onMemberUpdate(old, m));
 client.on(Events.GuildMemberRemove, (m) => boost.onMemberRemove(m));
 client.on(Events.GuildUpdate, (old, g) => boost.onGuildUpdate(old, g));
@@ -352,6 +357,7 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isModalSubmit()) {
       if (i.customId.startsWith("fcm|")) return await ficha.onModal(i);
       if (i.customId.startsWith("frm|")) return await ficha.onReviewModal(i);
+      if (i.customId === "vagam") return await vagas.onModal(i);
     }
   } catch (err) {
     console.error(err);
@@ -412,7 +418,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
     case "giro": {
       const c = needChar(i);
       if (!c) return;
-      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c), { publico: true });
+      return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c));
     }
     case "linhagens": {
       const c = needChar(i);
@@ -648,6 +654,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
+  if (cmd === "vaga") return i.isButton() ? (owner === "ok" || owner === "nao" ? vagas.onDecision(i) : vagas.onButton(i)) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
@@ -714,7 +721,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
         const [cena] = await Promise.all([gachaResultScene(r.character, r.results, animada), new Promise((ok) => setTimeout(ok, 2200))]);
         if (animada) await tocarAnimacao(animada, () => i.editReply(cenaEdit(RARITY_COLOR.lendaria, animacaoScene(animada))));
         const best = r.results.map((x) => x.rarity).sort((a, b) => ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(b) - ["comum", "rara", "epica", "lendaria", "mitica"].indexOf(a))[0];
-        return i.editReply(cenaEdit(RARITY_COLOR[best], cena));
+        return responder(i, RARITY_COLOR[best], cena);
       }
       return mostrar(i, RARITY_COLOR.lendaria, () => gachaScene(c!));
     }

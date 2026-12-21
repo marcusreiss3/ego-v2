@@ -28,7 +28,7 @@ import { tutorialArt } from "./art/telas";
 import { missionsScene } from "./cenas";
 import { missionsRows } from "./progress-screens";
 import { profileColor, profileScene, type Who } from "./screens";
-import { BRAND, ButtonStyle, OK, RARITY_LABEL, bar, btn, card, cenaEdit, cenaNova, comArte, e, emoOu, emojiUrl, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
+import { BRAND, ButtonStyle, OK, RARITY_LABEL, bar, btn, card, responder, cenaNova, comArte, e, emoOu, emojiUrl, notice, ou, row, section, sep, text, type Cena, type Part } from "./ui";
 
 const tid = (owner: string, action: string, ...args: (string | number)[]) => ["tut", owner, action, ...args].join("|");
 
@@ -283,13 +283,13 @@ export function setupTutorial(repo: Repo, whoOf: (u: ButtonInteraction["user"]) 
     const c = () => repo.getCharacter(uid)!;
     const refresh = async (opts: { msg?: string; showTree?: boolean } = {}) => {
       await i.deferUpdate();
-      return i.editReply(cenaEdit(tutorialColor(repo, uid), await tutorialScene(repo, c(), opts)));
+      return responder(i, tutorialColor(repo, uid), await tutorialScene(repo, c(), opts));
     };
 
     switch (action) {
       case "abrir":
         await i.deferReply();
-        return i.editReply(cenaEdit(tutorialColor(repo, uid), await tutorialScene(repo, c())));
+        return responder(i, tutorialColor(repo, uid), await tutorialScene(repo, c()));
       case "ir":
         repo.tutorial.setStep(uid, Number(args[0]));
         return refresh();

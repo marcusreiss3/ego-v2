@@ -55,40 +55,40 @@ const w = (m: Omit<MissionDef, 'period'>): MissionDef => ({ ...m, period: 'weekl
 
 // ---------- diárias ----------
 
-export const DAILY_NARRATIVE = d({ id: 'd_narrativa', name: 'Narrativa', desc: 'Mande 5 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 5, xp: 50, coins: 80, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
-export const DAILY_TRAINING = d({ id: 'd_treino', name: 'Treinamento', desc: `Faça um treino focado na Activity ou mande ${RP_CONFIG.trainingMessages} mensagens de RP no dia.`, category: 'treinamento', stat: 'trainings', goal: 1, xp: 50, coins: 60, materials: { fragmento: 2 }, unit: ['treinamento', 'treinamentos'], icon: 'treino' });
+export const DAILY_NARRATIVE = d({ id: 'd_narrativa', name: 'Narrativa', desc: 'Mande 5 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 5, xp: 125, coins: 80, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
+export const DAILY_TRAINING = d({ id: 'd_treino', name: 'Treinamento', desc: `Faça um treino focado na Activity ou mande ${RP_CONFIG.trainingMessages} mensagens de RP no dia.`, category: 'treinamento', stat: 'trainings', goal: 1, xp: 125, coins: 60, materials: { fragmento: 2 }, unit: ['treinamento', 'treinamentos'], icon: 'treino' });
 
 /** Objetivos esportivos da missão diária de Campo (o mesmo grupo que existia nas missões antigas, agora com XP). */
 export const FIELD_DAILY_POOL: MissionDef[] = [
-  d({ id: 'd_jogar3', name: 'Campo', desc: 'Jogue 3 partidas na Activity.', category: 'campo', stat: 'matches', goal: 3, xp: 50, coins: 80, unit: ['partida', 'partidas'], icon: 'apito' }),
-  d({ id: 'd_vencer1', name: 'Campo', desc: 'Vença 1 partida na Activity.', category: 'campo', stat: 'wins', goal: 1, xp: 50, coins: 100, unit: ['vitória', 'vitórias'], icon: 'trofeu-regional' }),
-  d({ id: 'd_gol2', name: 'Campo', desc: 'Marque 2 gols em partidas na Activity.', category: 'campo', stat: 'goals', goal: 2, xp: 50, coins: 60, materials: { travas: 3 }, unit: ['gol', 'gols'], icon: 'bola', position: 'linha' }),
-  d({ id: 'd_assist2', name: 'Campo', desc: 'Dê 2 assistências em partidas na Activity.', category: 'campo', stat: 'assists', goal: 2, xp: 50, coins: 80, materials: { tecido: 3 }, unit: ['assistência', 'assistências'], icon: 'acao-passe', position: 'linha' }),
-  d({ id: 'd_passe15', name: 'Campo', desc: 'Acerte 15 passes em partidas na Activity.', category: 'campo', stat: 'passes', goal: 15, xp: 50, coins: 60, materials: { tecido: 3 }, unit: ['passe', 'passes'], icon: 'acao-passe' }),
-  d({ id: 'd_drible5', name: 'Campo', desc: 'Acerte 5 dribles em partidas na Activity.', category: 'campo', stat: 'dribbles', goal: 5, xp: 50, coins: 80, unit: ['drible', 'dribles'], icon: 'acao-drible', position: 'linha' }),
-  d({ id: 'd_desarme4', name: 'Campo', desc: 'Faça 4 desarmes em partidas na Activity.', category: 'campo', stat: 'tackles', goal: 4, xp: 50, coins: 60, materials: { couro: 3 }, unit: ['desarme', 'desarmes'], icon: 'acao-desarme', position: 'linha' }),
-  d({ id: 'd_defesa4', name: 'Campo', desc: 'Faça 4 defesas em partidas na Activity.', category: 'campo', stat: 'saves', goal: 4, xp: 50, coins: 80, materials: { couro: 3 }, unit: ['defesa', 'defesas'], icon: 'luvas-goleiro', position: 'goleiro' }),
-  d({ id: 'd_acoes20', name: 'Campo', desc: 'Some 20 ações certas (passes, dribles, desarmes, interceptações e defesas) em partidas.', category: 'campo', stat: 'actions', goal: 20, xp: 50, coins: 80, unit: ['ação', 'ações'], icon: 'acao-chute' }),
+  d({ id: 'd_jogar3', name: 'Campo', desc: 'Jogue 3 partidas na Activity.', category: 'campo', stat: 'matches', goal: 3, xp: 125, coins: 80, unit: ['partida', 'partidas'], icon: 'apito' }),
+  d({ id: 'd_vencer1', name: 'Campo', desc: 'Vença 1 partida na Activity.', category: 'campo', stat: 'wins', goal: 1, xp: 125, coins: 100, unit: ['vitória', 'vitórias'], icon: 'trofeu-regional' }),
+  d({ id: 'd_gol2', name: 'Campo', desc: 'Marque 2 gols em partidas na Activity.', category: 'campo', stat: 'goals', goal: 2, xp: 125, coins: 60, materials: { travas: 3 }, unit: ['gol', 'gols'], icon: 'bola', position: 'linha' }),
+  d({ id: 'd_assist2', name: 'Campo', desc: 'Dê 2 assistências em partidas na Activity.', category: 'campo', stat: 'assists', goal: 2, xp: 125, coins: 80, materials: { tecido: 3 }, unit: ['assistência', 'assistências'], icon: 'acao-passe', position: 'linha' }),
+  d({ id: 'd_passe15', name: 'Campo', desc: 'Acerte 15 passes em partidas na Activity.', category: 'campo', stat: 'passes', goal: 15, xp: 125, coins: 60, materials: { tecido: 3 }, unit: ['passe', 'passes'], icon: 'acao-passe' }),
+  d({ id: 'd_drible5', name: 'Campo', desc: 'Acerte 5 dribles em partidas na Activity.', category: 'campo', stat: 'dribbles', goal: 5, xp: 125, coins: 80, unit: ['drible', 'dribles'], icon: 'acao-drible', position: 'linha' }),
+  d({ id: 'd_desarme4', name: 'Campo', desc: 'Faça 4 desarmes em partidas na Activity.', category: 'campo', stat: 'tackles', goal: 4, xp: 125, coins: 60, materials: { couro: 3 }, unit: ['desarme', 'desarmes'], icon: 'acao-desarme', position: 'linha' }),
+  d({ id: 'd_defesa4', name: 'Campo', desc: 'Faça 4 defesas em partidas na Activity.', category: 'campo', stat: 'saves', goal: 4, xp: 125, coins: 80, materials: { couro: 3 }, unit: ['defesa', 'defesas'], icon: 'luvas-goleiro', position: 'goleiro' }),
+  d({ id: 'd_acoes20', name: 'Campo', desc: 'Some 20 ações certas (passes, dribles, desarmes, interceptações e defesas) em partidas.', category: 'campo', stat: 'actions', goal: 20, xp: 125, coins: 80, unit: ['ação', 'ações'], icon: 'acao-chute' }),
 ];
 
-export const DAILY_BONUS = d({ id: 'd_bonus', name: 'Bônus diário', desc: 'Complete as três missões diárias.', category: 'bonus', stat: 'missions', goal: 3, xp: 50, coins: 100, materials: { fragmento: 2 }, unit: ['missão', 'missões'], icon: 'bau' });
+export const DAILY_BONUS = d({ id: 'd_bonus', name: 'Bônus diário', desc: 'Complete as três missões diárias.', category: 'bonus', stat: 'missions', goal: 3, xp: 125, coins: 100, materials: { fragmento: 2 }, unit: ['missão', 'missões'], icon: 'bau' });
 
 // ---------- semanais ----------
 
-export const WEEKLY_NARRATIVE = w({ id: 'w_narrativa', name: 'Narrativa', desc: 'Mande 30 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 30, xp: 150, coins: 300, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
+export const WEEKLY_NARRATIVE = w({ id: 'w_narrativa', name: 'Narrativa', desc: 'Mande 30 mensagens nos canais de RP.', category: 'narrativa', stat: 'rpMessages', goal: 30, xp: 500, coins: 300, unit: ['mensagem', 'mensagens'], icon: 'faixa' });
 
 /** Desafios esportivos semanais (sorteados por semana, ou fixados pela staff). */
 export const FIELD_WEEKLY_POOL: MissionDef[] = [
-  w({ id: 'w_vencer10', name: 'Campo', desc: 'Vença 10 partidas na Activity.', category: 'campo', stat: 'wins', goal: 10, xp: 150, coins: 400, materials: { fragmento: 6 }, unit: ['vitória', 'vitórias'], icon: 'trofeu-regional' }),
-  w({ id: 'w_treino3', name: 'Campo', desc: 'Complete 3 treinos focados de nível 2 ou superior na Activity.', category: 'campo', stat: 'trainingsL2', goal: 3, xp: 150, coins: 300, materials: { essencia_rara: 1 }, unit: ['treino', 'treinos'], icon: 'treino' }),
-  w({ id: 'w_gol10', name: 'Campo', desc: 'Marque 10 gols em partidas na Activity.', category: 'campo', stat: 'goals', goal: 10, xp: 150, coins: 350, materials: { travas: 6 }, unit: ['gol', 'gols'], icon: 'bola', position: 'linha' }),
-  w({ id: 'w_defesa15', name: 'Campo', desc: 'Faça 15 defesas em partidas na Activity.', category: 'campo', stat: 'saves', goal: 15, xp: 150, coins: 350, materials: { couro: 6 }, unit: ['defesa', 'defesas'], icon: 'luvas-goleiro', position: 'goleiro' }),
+  w({ id: 'w_vencer10', name: 'Campo', desc: 'Vença 10 partidas na Activity.', category: 'campo', stat: 'wins', goal: 10, xp: 500, coins: 400, materials: { fragmento: 6 }, unit: ['vitória', 'vitórias'], icon: 'trofeu-regional' }),
+  w({ id: 'w_treino3', name: 'Campo', desc: 'Complete 3 treinos focados de nível 2 ou superior na Activity.', category: 'campo', stat: 'trainingsL2', goal: 3, xp: 500, coins: 300, materials: { essencia_rara: 1 }, unit: ['treino', 'treinos'], icon: 'treino' }),
+  w({ id: 'w_gol10', name: 'Campo', desc: 'Marque 10 gols em partidas na Activity.', category: 'campo', stat: 'goals', goal: 10, xp: 500, coins: 350, materials: { travas: 6 }, unit: ['gol', 'gols'], icon: 'bola', position: 'linha' }),
+  w({ id: 'w_defesa15', name: 'Campo', desc: 'Faça 15 defesas em partidas na Activity.', category: 'campo', stat: 'saves', goal: 15, xp: 500, coins: 350, materials: { couro: 6 }, unit: ['defesa', 'defesas'], icon: 'luvas-goleiro', position: 'goleiro' }),
 ];
 
 /** Competitiva: evento oficial elegível OU vitória no Difícil/Infernal quando não houver evento. */
-export const WEEKLY_COMPETITIVE = w({ id: 'w_competitiva', name: 'Competitiva', desc: 'Participe de um evento oficial ou, sem evento, vença uma partida no Difícil (ou Infernal).', category: 'competitiva', stat: 'competitive', goal: 1, xp: 150, coins: 400, materials: { essencia_rara: 1 }, unit: ['desafio', 'desafios'], icon: 'trofeu-copa' });
+export const WEEKLY_COMPETITIVE = w({ id: 'w_competitiva', name: 'Competitiva', desc: 'Participe de um evento oficial ou, sem evento, vença uma partida no Difícil (ou Infernal).', category: 'competitiva', stat: 'competitive', goal: 1, xp: 500, coins: 400, materials: { essencia_rara: 1 }, unit: ['desafio', 'desafios'], icon: 'trofeu-copa' });
 
-export const WEEKLY_BONUS = w({ id: 'w_bonus', name: 'Bônus semanal', desc: 'Complete as três missões semanais.', category: 'bonus', stat: 'missions', goal: 3, xp: 200, coins: 600, materials: { essencia_epica: 1 }, unit: ['missão', 'missões'], icon: 'bau' });
+export const WEEKLY_BONUS = w({ id: 'w_bonus', name: 'Bônus semanal', desc: 'Complete as três missões semanais.', category: 'bonus', stat: 'missions', goal: 3, xp: 700, coins: 600, materials: { essencia_epica: 1 }, unit: ['missão', 'missões'], icon: 'bau' });
 
 /** Todas as definições, por id. */
 export const MISSION_DEFS: Record<string, MissionDef> = Object.fromEntries(
