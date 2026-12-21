@@ -4,7 +4,7 @@
 //
 // Texto: **negrito** e `código` (o site converte). Nada de HTML aqui.
 
-import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, STAMINA } from './rules';
+import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, SHOT, SITUATION, STAMINA, STATUS } from './rules';
 import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
@@ -618,7 +618,7 @@ export const GUIDES: Guide[] = [
       { t: 'h', text: 'Movimento' },
       { t: 'list', items: fieldMove },
     ],
-    related: ['controles', 'goleiro', 'folego'],
+    related: ['controles', 'goleiro', 'folego', 'efeitos'],
   },
   {
     slug: 'goleiro',
@@ -665,7 +665,92 @@ export const GUIDES: Guide[] = [
         ['Exausto', `< ${STAMINA.exhaustedRatio * 100}%`, '−4 nas rolagens, −1 casa de movimento, sem corrida'],
       ] },
     ],
-    related: ['acoes', 'atributos'],
+    related: ['acoes', 'atributos', 'efeitos'],
+  },
+  {
+    slug: 'efeitos',
+    cat: 'partidas',
+    title: 'Efeitos da partida',
+    summary: 'Todos os estados e modificadores do campo: de onde vêm, o que fazem e quando acabam.',
+    status: 'ativo',
+    where: 'Activity → etiqueta sobre o jogador e detalhe da rolagem',
+    reqs: ['Estar numa partida.'],
+    tags: ['efeito', 'estado', 'status', 'caído', 'desequilibrado', 'fora de posição', 'marcado', 'humilhado', 'embalado', 'em fluxo', 'protegendo', 'batido', 'tabela', 'comandado', 'reposição', 'pedir bola', 'apoio', 'pressão', 'vantagem', 'desvantagem', 'buff', 'debuff', 'teto', 'imunidade'],
+    body: [
+      { t: 'p', text: 'Efeitos são marcas temporárias que mudam o que um jogador consegue fazer em campo. Eles aparecem como **etiqueta** em cima do jogador e, quando mexem numa rolagem, aparecem com nome no **detalhe da rolagem** (ex.: “Desequilibrado −2”). Esta página junta todos eles.' },
+
+      { t: 'h', text: 'Como ler os efeitos' },
+      { t: 'list', items: [
+        '**Bônus e penalidades** somam ou tiram do d20 (ex.: +1, −2).',
+        '**Vantagem**: rola 2d20 e fica com o maior. **Desvantagem**: fica com o menor. Vantagem e desvantagem juntas se anulam.',
+        '**Até ser usado**: o efeito vale na próxima rolagem do jogador (de ataque ou de defesa) e some.',
+        '**Por turno**: o efeito some no começo do próximo turno do jogador, ou depois de alguns turnos do time dele.',
+        '**Não reage**: o jogador não corta passe, não bloqueia chute, não disputa bola e não dispara reação armada. Goleiro que não reage **não defende o chute**.',
+        'Todos os efeitos somem na **saída de bola** (começo, intervalo e depois de gol), menos o Em Fluxo.',
+      ] },
+
+      { t: 'h', text: 'Efeitos negativos' },
+      { t: 'table', head: ['Efeito', 'O que faz', 'Como acontece', 'Quanto dura'], rows: [
+        ['**Caído**', 'Perde o próximo turno do time, não reage e não conta como apoio nem pressão. Passiva de liderança de quem está caído não vale.', 'Levou caneta, levou drible com acerto crítico, errou um carrinho ou foi atingido por técnica.', '1 turno do próprio time.'],
+        ['**Batido**', 'Fica parado: não anda, não desarma e não reage. Ainda pode marcar quem estiver colado.', 'Foi driblado (menos pelo giro) ou perdeu a bola num desarme ou drible.', 'Até quem passou por ele jogar de novo, no máximo 3 turnos do time dele.'],
+        ['**Fora de posição**', 'Não reage.', 'Levou uma finta de corpo.', 'Até o começo do próximo turno dele.'],
+        ['**Desequilibrado**', `${STATUS.desequilibrado} na próxima rolagem.`, 'Levou um corte seco, errou um desarme ou perdeu a bola tentando a caneta.', 'Até ser usado.'],
+        ['**Marcado**', `${STATUS.marcado} em todas as rolagens.`, 'Um adversário usou **Marcar** nele.', 'Enquanto o marcador estiver colado (1 casa) e de pé. Se ele se afasta ou cai, para de valer.'],
+        ['**Humilhado**', `${STATUS.humilhado} em todas as rolagens.`, 'Levou um chapéu.', 'Até o fim do 2º turno dele.'],
+        ['**Cansado**', `${STATUS.cansado} em todas as rolagens.`, `Fôlego abaixo de ${STAMINA.tiredRatio * 100}% do máximo.`, 'Enquanto o fôlego estiver baixo.'],
+        ['**Exausto**', `${STATUS.exausto} em todas as rolagens, −1 casa de movimento e sem corrida (no lugar do Cansado).`, `Fôlego abaixo de ${STAMINA.exhaustedRatio * 100}% do máximo.`, 'Enquanto o fôlego estiver baixo.'],
+        ['**Pressão**', `${SITUATION.pressaoPorAdversario} por adversário colado (de pé) em quem age.`, 'Agir com adversários a 1 casa.', 'Na hora da rolagem.'],
+      ] },
+
+      { t: 'h', text: 'Efeitos positivos' },
+      { t: 'table', head: ['Efeito', 'O que faz', 'Como acontece', 'Quanto dura'], rows: [
+        ['**Em Fluxo**', 'Vantagem nas rolagens.', `Usar o **Estado de Fluxo** com o medidor em ${FLOW.max}, ou por técnica.`, `${FLOW.stateActions} rolagens. Não some na saída de bola.`],
+        ['**Embalado**', `+${STATUS.embalado} na próxima rolagem.`, 'Acertou um giro de proteção, recebeu um passe com acerto crítico ou ativou uma passiva (ex.: andar 3 casas).', 'Até ser usado.'],
+        ['**Protegendo**', `Contra desarme, usa **Físico +${STATUS.protegendo}** no lugar do Drible.`, 'Usou **Proteger** com a bola.', 'Até o começo do próximo turno dele.'],
+        ['**Tabela**', `+${SITUATION.tabela} na próxima rolagem.`, 'Recebeu de volta a bola de quem ele mesmo tinha passado (1-2).', 'Até ser usado.'],
+        ['**Comandado**', '+1 na próxima rolagem.', 'O goleiro usou **Comandar** nele sem mover.', 'Até ser usado.'],
+        ['**Pediu a bola**', `+${SITUATION.pedirBola} no passe que vier para ele.`, 'Usou **Pedir bola**.', 'Até o começo do próximo turno dele.'],
+        ['**Reposição rápida**', `+${SHOT.keeperCritReposicao} no próximo passe do goleiro.`, 'O goleiro segurou o chute com acerto crítico.', 'Até ser usado.'],
+        ['**Apoio**', `+${SITUATION.apoioPorAliado} por aliado colado (de pé), até +${SITUATION.apoioMax}.`, 'Agir com companheiros a 1 casa.', 'Na hora da rolagem.'],
+      ] },
+
+      { t: 'h', text: 'Efeitos de técnicas, passivas e traços' },
+      { t: 'list', items: [
+        '**Bônus de técnica**: uma técnica de apoio ou de ação que dá bônus ou vantagem vale **1 rolagem** do tipo indicado (chute, passe, drible…), dentro de 2 turnos. Se não usar a tempo, perde.',
+        '**Passivas** da linhagem valem sempre que a condição acontece (com bola, na área, chute de longe, drible seguido…). Duas linhagens com bônus no mesmo tipo de rolagem não somam: **vale o maior**.',
+        '**Traços** somam numa conta própria, com teto de +' + TRAIT_BONUS_CAP + ' por rolagem.',
+        '**Liderança (aura)**: alguns jogadores dão bônus aos aliados a poucas casas. Vale a maior aura, e só se quem dá estiver de pé.',
+        '**Desvantagem no adversário**: alguns efeitos fazem quem disputa com você rolar com desvantagem.',
+        '**Rerrolar**: algumas passivas deixam rolar de novo uma falha crítica (1 natural), poucas vezes por partida.',
+        '**Imunidades**: passivas e técnicas podem ignorar uma regra: não ficar Caído, não sofrer Pressão (ou só metade), não sofrer Marcado, chutar sem penalidade de distância ou de canto, passe que não pode ser cortado e outras.',
+        'Técnicas também podem **aplicar estados** (em você, num alvo ou em quem está a até 2 casas), **mover** jogadores, devolver **fôlego** ou **Fluxo** e **marcar uma casa** (terminar nela e receber passe dá vantagem no chute).',
+      ] },
+
+      { t: 'h', text: 'Tetos de modificador' },
+      { t: 'p', text: 'Os efeitos se acumulam, mas cada fonte tem limite por rolagem. O que passa do teto aparece como “teto” no detalhe da rolagem.' },
+      { t: 'table', head: ['Fonte', 'O que entra', 'Limite'], rows: [
+        ['Situação', 'Apoio, Pressão, Tabela, Pediu a bola', `${MOD_CAPS.situacao.min} a +${MOD_CAPS.situacao.max}`],
+        ['Habilidade', 'Estados, Cansado/Exausto, passivas, traços, técnicas e liderança', `${MOD_CAPS.habilidade.min} a +${MOD_CAPS.habilidade.max}`],
+        ['Equipamento', 'Bônus do item no atributo da rolagem', `até +${MOD_CAPS.equipamento.max} (+${MOD_CAPS.equipamentoRanqueada.max} na ranqueada)`],
+        ['Total', 'Tudo somado', `${MOD_CAPS.total.min} a +${MOD_CAPS.total.max}`],
+      ] },
+      { t: 'p', text: `Depois de tudo, a chance de acerto fica sempre entre ${pct(ROLL.minChance)} e ${pct(ROLL.maxChance)}.` },
+
+      { t: 'h', text: 'Qual drible deixa qual efeito' },
+      { t: 'table', head: ['Drible', 'Acertou', 'Errou'], rows: [
+        ['Corte seco', 'Marcador **Desequilibrado** e **Batido**', 'Você fica **Batido**'],
+        ['Finta de corpo', 'Marcador **Fora de posição** e **Batido**', 'Você fica **Batido**'],
+        ['Caneta', 'Marcador **Caído** e **Batido**', 'Você fica **Batido** e **Desequilibrado**'],
+        ['Chapéu', `Marcador **Humilhado** e **Batido**; você ganha +${FLOW.chapeu} de Fluxo`, 'Você fica **Batido**'],
+        ['Arrancada', 'Marcador **Batido**', 'Você fica **Batido**'],
+        ['Giro de proteção', 'Você fica **Embalado** (o marcador não fica Batido)', 'Você segura a bola'],
+      ] },
+      { t: 'p', text: 'Qualquer drible com **acerto crítico** também derruba o marcador (**Caído**).' },
+
+      { t: 'example', title: 'Exemplo', text: 'Você dá um **corte seco** no zagueiro: ele fica Desequilibrado e Batido. Um colega dele vem fazer a cobertura. Você faz a **tabela** com um aliado colado e recebe de volta: no chute você tem Tabela +2 e Apoio +1. Se o zagueiro ainda estiver colado, você sofre Pressão −1.' },
+      { t: 'tip', text: 'Para tirar o Marcado, ande para longe de quem está marcando ou derrube ele: o efeito só vale com o marcador colado e de pé.' },
+    ],
+    related: ['acoes', 'folego', 'tecnicas', 'fluxo-e-despertar'],
   },
   {
     slug: 'eventos',
