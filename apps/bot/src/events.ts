@@ -183,11 +183,11 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     return msg;
   }
 
-  /** Avisa no canal do evento que a 1ª rodada mudou: marca só cargos (antes do sorteio o Sem Clube; depois, as escolas). */
+  /** Avisa no canal do evento que a 1ª rodada mudou: marca só cargos (antes do sorteio o Sem Clube e as escolas; depois, só as escolas). */
   async function announceReschedule(ev: EventRow, times: number[]) {
     refreshAnnouncement(ev.id);
-    const escolas = [...(ev.data.groups?.A ?? []), ...(ev.data.groups?.B ?? [])];
-    const roles = ev.status === "inscricoes" ? [SEM_CLUBE] : escolas.map((t) => CARGO_ESCOLA[t]).filter(Boolean);
+    const escolas = Object.values(CARGO_ESCOLA);
+    const roles = ev.status === "inscricoes" ? [SEM_CLUBE, ...escolas] : escolas;
     const janela = repo.events.windowMs(ev);
     const linhas =
       ev.status === "inscricoes"
