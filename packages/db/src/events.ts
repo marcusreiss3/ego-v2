@@ -169,6 +169,13 @@ export interface TeamView {
   team: RegionalTeam;
   members: EntryRow[];
   captain: EntryRow | null;
+  /** Inscritos de linha e goleiros (cada um tem a sua cota). */
+  line: number;
+  keepers: number;
+  /** Sem vaga de linha / sem vaga de goleiro. */
+  lineFull: boolean;
+  keeperFull: boolean;
+  /** As duas cotas preenchidas. */
   full: boolean;
   /** Trava de balanceamento (equipe cheia demais em relação à mais vazia). */
   locked: boolean;
@@ -340,6 +347,17 @@ function hash(text: string): number {
   return h >>> 0;
 }
 
+/**
+ * Por que a posição não cabe na equipe (null = cabe): 5 vagas de linha e 1 exclusiva de goleiro.
+ * Quem já estava inscrito continua; a cota só vale para quem entra.
+ */
+export function slotProblem(t: Pick<TeamView, 'full' | 'lineFull' | 'keeperFull'>, position: 'linha' | 'goleiro'): string | null {
+  if (t.full) return `já está cheia (${EVENT_RULES.teamMax}/${EVENT_RULES.teamMax})`;
+  if (position === 'goleiro' && t.keeperFull) return 'já tem goleiro';
+  if (position === 'linha' && t.lineFull) return `já tem ${EVENT_RULES.lineMax} na linha (a vaga que sobra é só de goleiro)`;
+  return null;
+}
+
 export const emptyLine = (): EventStatLine => ({ goals: 0, assists: 0, shots: 0, passesOk: 0, dribblesOk: 0, tacklesOk: 0, interceptions: 0, saves: 0 });
 
 export function createEventStore(d: EventDeps) {
@@ -368,11 +386,19 @@ export function createEventStore(d: EventDeps) {
     const maxDiff = ev?.cfg.maxDiff ?? 0;
     return REGIONAL_TEAMS.map((team, i) => {
       const members = all.filter((e) => e.team === team.id);
+      const keepers = members.filter((m) => m.position === 'goleiro').length;
+      const line = members.length - keepers;
+      const lineFull = line >= EVENT_RULES.lineMax;
+      const keeperFull = keepers >= EVENT_RULES.keeperMax;
       return {
         team,
         members,
         captain: members[0] ?? null,
-        full: members.length >= EVENT_RULES.teamMax,
+        line,
+        keepers,
+        lineFull,
+        keeperFull,
+        full: lineFull && keeperFull,
         locked: maxDiff > 0 && counts[i] - min >= maxDiff,
       };
     });
@@ -718,7 +744,8 @@ export function createEventStore(d: EventDeps) {
         // a trava olha a distribuição sem você (trocar não pode furar a trava)
         if (cur) db.prepare('DELETE FROM event_entry WHERE event_id = ? AND discord_id = ?').run(eventId, discordId);
         const view = teams(eventId).find((t) => t.team.id === teamId)!;
-        const problem = view.full ? `A ${team.name} já está cheia (${EVENT_RULES.teamMax}/${EVENT_RULES.teamMax}).` : view.locked ? `A ${team.name} está travada pelo balanceamento até as outras equipes encherem um pouco.` : null;
+        const slot = slotProblem(view, d.getChar(discordId)!.position);
+        const problem = slot ? `A ${team.name} ${slot}.` : view.locked ? `A ${team.name} está travada pelo balanceamento até as outras equipes encherem um pouco.` : null;
         if (problem) {
           if (cur) db.prepare('INSERT INTO event_entry (event_id, discord_id, team, joined_at) VALUES (?, ?, ?, ?)').run(eventId, discordId, cur.team, cur.joinedAt);
           return { ok: false as const, error: problem };

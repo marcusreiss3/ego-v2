@@ -62,8 +62,33 @@ describe('eventos: Jogos Regionais', () => {
     for (let i = 0; i < 7; i++) c2(`q${i}`);
     const e2 = r2.events.create({ channelId: null, registrationMin: 60 });
     const id2 = e2.ok ? e2.event.id : 0;
-    for (let i = 0; i < EVENT_RULES.teamMax; i++) expect(r2.events.join(id2, `q${i}`, 'daruma').ok).toBe(true);
-    expect(r2.events.join(id2, 'q5', 'daruma').ok).toBe(false);
+    for (let i = 0; i < EVENT_RULES.lineMax; i++) expect(r2.events.join(id2, `q${i}`, 'daruma').ok).toBe(true);
+    // 5 na linha: a 6ª vaga é só de goleiro
+    const sexto = r2.events.join(id2, 'q5', 'daruma');
+    expect(sexto.ok).toBe(false);
+    expect(!sexto.ok && sexto.error).toContain('só de goleiro');
+    c2('gk1', 'goleiro');
+    c2('gk2', 'goleiro');
+    expect(r2.events.join(id2, 'gk1', 'daruma').ok).toBe(true);
+    const daruma = r2.events.teams(id2).find((t) => t.team.id === 'daruma')!;
+    expect([daruma.members.length, daruma.line, daruma.keepers, daruma.full]).toEqual([EVENT_RULES.teamMax, 5, 1, true]);
+    expect(r2.events.join(id2, 'gk2', 'daruma').ok).toBe(false);
+  });
+
+  it('vaga de goleiro: um por escola, e não conta nas 5 de linha', () => {
+    const { repo, char } = setup();
+    char('gk1', 'goleiro');
+    char('gk2', 'goleiro');
+    char('l1');
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    expect(repo.events.join(id, 'gk1', 'akudo').ok).toBe(true);
+    const r = repo.events.join(id, 'gk2', 'akudo');
+    expect(!r.ok && r.error).toContain('já tem goleiro');
+    expect(repo.events.join(id, 'gk2', 'aomori').ok).toBe(true);
+    expect(repo.events.join(id, 'l1', 'akudo').ok).toBe(true);
+    const t = repo.events.teams(id).find((x) => x.team.id === 'akudo')!;
+    expect([t.line, t.keepers, t.lineFull, t.keeperFull, t.full]).toEqual([1, 1, false, true, false]);
   });
 
   it('inscrição fecha no horário e o sorteio monta 2 grupos, 12 jogos e escalações', () => {

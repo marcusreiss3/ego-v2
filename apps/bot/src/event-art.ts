@@ -224,7 +224,8 @@ export async function escolasArt(times: TeamView[], rotulo: string): Promise<Buf
     brasao(t, e.team.id, x + 70, y + 51, 86);
     t.txt(e.team.name.toUpperCase(), x + 138, y + 24, 32, { fonte: "titulo", max: 200, min: 22 }).txt(e.full ? "CHEIA" : e.locked ? "TRAVADA" : `${n}/${EVENT_RULES.teamMax}`, x + w - 22, y + 24, 29, { a: "d", fonte: "titulo", cor: e.full ? COR.mal : e.locked ? COR.ouro : COR.suave });
     t.blocos(x + 138, y + 44, w - 164, 17, n, EVENT_RULES.teamMax, { cor: cor === "#B9C4D6" ? COR.prata : cor });
-    t.txt(e.captain ? `Capitão: ${e.captain.name}` : "Vaga de capitão", x + 138, y + 79, 24, { cor: e.captain ? COR.texto : COR.ouro, max: w - 160, min: 19 });
+    const gol = e.keeperFull ? "com goleiro" : "gol livre";
+    t.txt(e.captain ? `Capitão: ${e.captain.name} · ${gol}` : `Vaga de capitão · ${gol}`, x + 138, y + 79, 24, { cor: e.captain ? COR.texto : COR.ouro, max: w - 160, min: 17 });
   });
   return t.render();
 }

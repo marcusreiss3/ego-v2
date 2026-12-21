@@ -118,11 +118,14 @@ function matchLine(m: EventMatch, highlight?: string): string {
 
 // ---------- anúncio (inscrições) ----------
 
+/** "linha 3/5 · gol livre": as duas cotas da escola. */
+export const vagasText = (t: TeamView) => `linha ${Math.min(t.line, EVENT_RULES.lineMax)}/${EVENT_RULES.lineMax} · ${t.keeperFull ? "com goleiro" : "gol livre"}`;
+
 function teamRow(t: TeamView): string {
   const n = t.members.length;
   const state = t.full ? ` · ${e("area-trancada")} cheia` : t.locked ? ` · ${e("area-trancada")} travada` : "";
   const cap = t.captain ? ` · ${e("chefe")} ${t.captain.name}` : n === 0 ? " · *vaga de capitão*" : "";
-  return `${crestE(t.team.id)} **${t.team.name}** \`${t.team.tag}\` ${bar(n, EVENT_RULES.teamMax, EVENT_RULES.teamMax)} ${n}/${EVENT_RULES.teamMax}${cap}${state}`;
+  return `${crestE(t.team.id)} **${t.team.name}** \`${t.team.tag}\` ${bar(n, EVENT_RULES.teamMax, EVENT_RULES.teamMax)} ${n}/${EVENT_RULES.teamMax} · ${vagasText(t)}${cap}${state}`;
 }
 
 /** Mensagem pública do evento: muda sozinha a cada inscrição e quando as inscrições fecham. */
@@ -144,7 +147,7 @@ export function announceScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
     sep(),
     text(
       `**${e("calendario-evento")} Como funciona**\n` +
-        `${e("check-in")} Ficha aprovada · uma inscrição por evento · até **${EVENT_RULES.teamMax}** por escola\n` +
+        `${e("check-in")} Ficha aprovada · uma inscrição por evento · **${EVENT_RULES.teamMax}** vagas por escola: **${EVENT_RULES.lineMax} de linha + ${EVENT_RULES.keeperMax} só de goleiro**\n` +
         `${e("chefe")} O primeiro a entrar vira **capitão** e monta a escalação\n` +
         `${e("bola")} Vaga sobrando? Um dos **6 bots da escola** (nome, posição e linhagem próprios) completa o time — o capitão escolhe onde cada um joga\n` +
         `${e("apito")} Partidas de **20 min** (2 × 10, intervalo de 2) pela Activity, aba **Eventos**\n` +
@@ -159,7 +162,7 @@ export function announceScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
           "ev|-|pick",
           "Escolher minha escola",
           teams.map((t) => ({
-            label: `${t.team.name} · ${t.members.length}/${EVENT_RULES.teamMax}${t.full ? " · cheia" : t.locked ? " · travada" : ""}`,
+            label: `${t.team.name} · ${t.members.length}/${EVENT_RULES.teamMax}${t.full ? " · cheia" : t.locked ? " · travada" : ` · ${vagasText(t)}`}`,
             value: t.team.id,
             description: t.captain ? `Capitão: ${t.captain.name} · ${t.team.motto}` : `Vazia: quem entrar vira capitão · ${t.team.motto}`,
             icon: t.full || t.locked ? "area-trancada" : `escola-${t.team.id}`,
@@ -206,7 +209,7 @@ export function joinConfirm(uid: string, t: TeamView, current: EntryRow | null, 
     ...(art ? [art] : []),
     art ? text(`### Entrar na ${t.team.name}?\n${role}${swap}`) : section(`## ${crestE(t.team.id)} Entrar na ${t.team.name}?\n-# ${t.team.motto}\n${role}${swap}`, emojiUrl(`escola-${t.team.id}`) ?? emojiUrl("trofeu-regional")),
     sep(),
-    text(`**${e("check-in")} Elenco atual** · ${t.members.length}/${EVENT_RULES.teamMax}\n${members}`),
+    text(`**${e("check-in")} Elenco atual** · ${t.members.length}/${EVENT_RULES.teamMax} · ${vagasText(t)}\n${members}`),
     row(btn(`ev|${uid}|ok|${t.team.id}`, current ? "Confirmar troca" : "Confirmar inscrição", { style: ButtonStyle.Success, icon: "check-in" }), btn(`ev|${uid}|x`, "Cancelar")),
   ];
 }
@@ -243,7 +246,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   if (ev.status === "inscricoes") {
     parts.push(
       sep(),
-      text(`**${e("check-in")} Elenco** · ${t.members.length}/${EVENT_RULES.teamMax}\n${t.members.map((m, i) => `${i === 0 ? e("chefe") : "·"} ${m.name}${m.position === "goleiro" ? " · goleiro" : ""}`).join("\n")}\n-# Vagas restantes ficam com os bots da escola. Inscrições fecham ${ts(ev.closesAt, "R")}.`),
+      text(`**${e("check-in")} Elenco** · ${t.members.length}/${EVENT_RULES.teamMax} · ${vagasText(t)}\n${t.members.map((m, i) => `${i === 0 ? e("chefe") : "·"} ${m.name}${m.position === "goleiro" ? " · goleiro" : ""}`).join("\n")}\n-# Vagas restantes ficam com os bots da escola. Inscrições fecham ${ts(ev.closesAt, "R")}.`),
       text(`**${e("bola")} Bots da ${t.team.name}**\n${botRoster(t.team.id)}`),
       row(btn(`ev|${uid}|sair`, "Cancelar inscrição", { style: ButtonStyle.Danger })),
     );
@@ -326,8 +329,8 @@ function groupBlock(repo: Repo, ev: EventRow, g: "A" | "B"): string {
     .map((id) => {
       const t = teams.find((x) => x.team.id === id)!;
       const people = t.members.length ? t.members.map((m) => m.name).join(", ") : "elenco de bots da escola";
-      const bots = EVENT_RULES.teamMax + 1 - t.members.length;
-      return `${crestE(id)} **${t.team.name}** \`${t.team.tag}\` · ${people}${t.members.length ? ` · *+${bots} bot${bots > 1 ? "s" : ""}*` : ""}`;
+      const bots = EVENT_RULES.lineMax - Math.min(t.line, EVENT_RULES.lineMax) + EVENT_RULES.keeperMax - Math.min(t.keepers, EVENT_RULES.keeperMax);
+      return `${crestE(id)} **${t.team.name}** \`${t.team.tag}\` · ${people}${t.members.length && bots ? ` · *+${bots} bot${bots > 1 ? "s" : ""}*` : ""}`;
     })
     .join("\n");
 }

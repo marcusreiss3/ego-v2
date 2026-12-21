@@ -3,7 +3,7 @@
 // paga os prêmios e solta o convite da próxima etapa). As partidas ao vivo rodam na Activity.
 
 import { EVENT_RULES, getRegionalTeam } from "@ego/content";
-import { atHourOn, dayKey, defaultSchedule, localClock, type EventMatch, type EventRow, type Repo } from "@ego/db";
+import { atHourOn, dayKey, defaultSchedule, localClock, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
 import {
   ApplicationCommandOptionType,
@@ -314,7 +314,57 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     }
   }
 
+  /**
+   * Troca única do anúncio quando a regra de vagas mudou (5 de linha + 1 só de goleiro): apaga o anúncio antigo e
+   * os avisos de mudança de horário do bot, publica o anúncio novo (já com o horário atual, sem notificar de novo) e,
+   * logo abaixo, o aviso da vaga de goleiro marcando o Sem Clube e as escolas. As inscrições ficam como estão.
+   * Roda uma vez por evento (marca no banco antes de postar, para não repetir se o bot cair no meio).
+   */
+  async function republishForKeeperSlot() {
+    const ev = repo.events.active();
+    if (!ev || ev.status !== "inscricoes" || !ev.channelId) return;
+    const key = `regionais_vaga_goleiro:${ev.id}`;
+    if (repo.getSetting(key)) return;
+    repo.setSetting(key, "publicando");
+    const ch = await client.channels.fetch(ev.channelId).catch(() => null);
+    if (!ch?.isTextBased() || !ch.isSendable()) return void repo.setSetting(key, "sem canal");
+    const recent = await ch.messages.fetch({ limit: 50 }).catch(() => null);
+    const velhas = [...(recent?.values() ?? [])].filter((m) => m.author.id === client.user?.id && (m.id === ev.messageId || JSON.stringify(m.components).includes("Mudança no cronograma")));
+    for (const m of velhas) await m.delete().catch((err) => console.error("apagar aviso antigo dos Regionais:", err));
+    if (ev.messageId && !velhas.some((m) => m.id === ev.messageId)) await ch.messages.delete(ev.messageId).catch(() => {});
+    const anuncio = await announceCena(repo, ev);
+    const msg = await post(ev, anuncio.parts, EVENT_COLOR, { anexos: anuncio.files });
+    if (msg) repo.events.setMessage(ev.id, ev.channelId, msg.id);
+    const roles = [SEM_CLUBE, ...Object.values(CARGO_ESCOLA)];
+    const aviso = [
+      text(
+        `## ${e("trofeu-regional")} Vaga exclusiva de goleiro — Jogos Regionais
+` +
+          `Cada escola agora tem **${EVENT_RULES.teamMax} vagas**: **${EVENT_RULES.lineMax} de linha** e **${EVENT_RULES.keeperMax} só de goleiro**.
+
+` +
+          `${e("check-in")} O goleiro não ocupa mais uma vaga de linha: as escolas podem ter 5 na linha **e** um goleiro de verdade.
+` +
+          `${e("area-trancada")} A 6ª vaga é **exclusiva de goleiro**: jogador de linha não entra nela, e cada escola tem **um** goleiro.
+` +
+          `${e("chefe")} Quem já estava inscrito continua na escola, e o capitão segue o mesmo.
+` +
+          `${e("bola")} Vaga que sobrar, inclusive o gol, continua com os bots da escola.
+
+` +
+          `${e("calendario-evento")} 1ª rodada: **${ts(repo.events.firstRoundAt(ev), "F")}** · inscrições fecham ${ts(ev.closesAt, "f")} (${ts(ev.closesAt, "R")})
+` +
+          `-# Escolha ou troque de escola no anúncio acima · horários no seu fuso`,
+      ),
+      text(roles.map((r) => `<@&${r}>`).join(" ")),
+    ];
+    await post(ev, aviso, EVENT_COLOR, { roles });
+    repo.setSetting(key, msg ? msg.id : "sem anúncio");
+    console.log(`regionais: anúncio do evento #${ev.id} republicado com a vaga de goleiro (${velhas.length} mensagem(ns) antiga(s) apagada(s))`);
+  }
+
   function start() {
+    void republishForKeeperSlot().catch((err) => console.error("republicar Regionais:", err));
     setInterval(() => void tick().catch((err) => console.error("evento:", err)), 10_000);
     void tick().catch((err) => console.error("evento:", err));
   }
@@ -513,7 +563,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         const t = repo.events.teams(ev.id).find((x) => x.team.id === i.values[0])!;
         const cur = repo.events.entryOf(ev.id, uid);
         if (cur?.team === t.team.id) return i.reply(notice(`Você já está na **${t.team.name}**.`, EVENT_COLOR));
-        if (t.full || t.locked) return i.reply(notice(`${e("area-trancada")} A **${t.team.name}** está ${t.full ? "cheia" : "travada pelo balanceamento"}. Escolha outra escola.`));
+        const vaga = slotProblem(t, repo.getCharacter(uid)!.position);
+        if (vaga || t.locked) return i.reply(notice(`${e("area-trancada")} A **${t.team.name}** ${vaga ?? "está travada pelo balanceamento"}. Escolha outra escola.`));
         const wasCaptain = !!cur && repo.events.teams(ev.id).find((x) => x.team.id === cur.team)?.captain?.discordId === uid;
         // o menu do anúncio fica como estava (sem seleção marcada)
         return mostrar(i, t.team.color, () => joinCena(uid, t, cur, wasCaptain));

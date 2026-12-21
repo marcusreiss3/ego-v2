@@ -163,7 +163,7 @@ function eventHtml(ev: EventInfo): string {
     .map((b) => `<div class="ev-bot" title="${esc(b.bio)}"><img class="ev-face" src="${b.portrait}" alt=""><div><b>${esc(b.name)}</b><small>${b.tag} · ${esc(b.lineage)}</small></div></div>`)
     .join("")}</div>`;
   const lineup = ev.status === "inscricoes"
-    ? `<div class="ev-members">${t.members.map((m, i) => `<span class="badge${i === 0 ? " on" : ""}">${i === 0 ? icon("chefe", "ico sm") : ""}${esc(m.name)}${m.position === "goleiro" ? " · GOL" : ""}</span>`).join("")}<small class="note">${5 - t.members.length} vaga(s) viram bots da escola</small></div>${roster}`
+    ? `<div class="ev-members">${t.members.map((m, i) => `<span class="badge${i === 0 ? " on" : ""}">${i === 0 ? icon("chefe", "ico sm") : ""}${esc(m.name)}${m.position === "goleiro" ? " · GOL" : ""}</span>`).join("")}<small class="note">${Math.max(0, 6 - t.members.length)} vaga(s) viram bots da escola (5 de linha + 1 só de goleiro)</small></div>${roster}`
     : `<div class="ev-lineup">${t.lineup
         .map((s) => {
           const label = s.bot ? `${esc(botOf(s.id)?.name ?? s.name ?? "Bot")} <i class="muted">bot</i>` : esc(s.name ?? "?");
