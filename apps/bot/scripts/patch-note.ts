@@ -23,10 +23,10 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, text, type Part }
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note X.Y";
-const SUBTITULO = "Meia linha com o principal da versão.";
+const VERSAO = "Patch Note 1.0";
+const SUBTITULO = "Acréscimos e Batido na partida, Regionais todo dia, RP que paga XP e o metrô entre Tokyo e Kyoto.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "";
+const DESDE = "5fac8c0";
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
@@ -46,7 +46,61 @@ interface Secao {
 
 const SECOES: Secao[] = [
   { icone: "acao-chute", titulo: "Partida", linhas: [
-    "[~] Exemplo: **acréscimos dão a vez a quem está com a bola**.",
+    "[+] **Batido**: quem é driblado ou perde a bola no desarme ou no drible **não desarma nem reage até o próximo turno do próprio time**. Fim do pingue-pongue de desarme.",
+    "[~] Driblado no giro não fica Batido.",
+    "[~] Com a bola, o portador tem **turno de foco a cada 2 turnos** do time (eram 3). Na defesa continua 3.",
+    "[+] **Acréscimos**: se o tempo acaba com ataque no terço final, o lance continua até terminar (gol, bola perdida ou chute defendido), por **até 3 turnos**.",
+    "[~] Nos acréscimos **joga sempre quem está com a bola**, e só as ações do ataque gastam os 3 turnos.",
+    "[~] Técnica de passe sem corte **não é mais interceptada**: Passe Milimétrico (Sae), Calcanhar (Bachira) e Goleiro-Linha (Gagamaru).",
+  ] },
+  { icone: "confronto-vs", titulo: "Activity", linhas: [
+    "[+] **HUD novo**: placar azul, ações numa fileira só e o painel que cobria o campo saiu. O tamanho acompanha a janela.",
+    "[+] Fila **\"Depois:\"** com os próximos 4 a jogar (★ = turno de foco).",
+    "[+] Etiqueta **\"Batido!\"** sobre quem ficou para trás e banner próprio nos acréscimos.",
+    "[+] **Cut-in de técnica** com o olhar de cada uma das **21 linhagens**.",
+    "[+] **Uma arena por campeonato**: Liga Nacional, Blue Lock, Liga Neo e Copa do Mundo, escolhida no saguão. Só aparência: as regras são as mesmas.",
+    "[+] Tutorial com **aula jogável**.",
+  ] },
+  { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
+    "[~] **Uma rodada por dia**, com a sala aberta das **15h às 20h**: inscrições, sorteio, 3 dias de grupos, semifinais e final.",
+    "[~] A partida começa quando **a maioria de cada escola aceitar**, ou sozinha no limite. Última chamada **1h antes** do limite.",
+    "[+] Toda **segunda, a partir das 10h**, os Regionais da semana abrem sozinhos no canal de eventos.",
+    "[~] A 1ª rodada é **no dia seguinte ao anúncio**. As inscrições fecham **3h antes**, no sorteio.",
+    "[~] O anúncio marca o cargo **Sem Clube**, e cada rodada marca o cargo das escolas que jogam.",
+    "[+] Escolher escola nos Regionais entrega o **cargo da academia**.",
+  ] },
+  { icone: "treino", titulo: "RP e XP", linhas: [
+    "[+] **Mensagem de RP paga XP**: **15 a 30 XP** sorteados por mensagem, até **500 XP por dia**, sem precisar de outro jogador.",
+    "[-] Saem os blocos de 10 minutos, as cenas e o canal de treino como forma de ganhar XP de RP.",
+    "[~] **10 mensagens** no dia valem como o treino do dia.",
+    "[~] Missão Narrativa: **5 mensagens por dia** e **30 por semana**.",
+  ] },
+  { icone: "proxima", titulo: "Mundo", linhas: [
+    "[+] **Metrô entre Tokyo e Kyoto**: viagem de **5 minutos, de graça**, pelo painel fixo ou pelo `/metro` nos canais do metrô.",
+    "[~] O trem mostra o trajeto andando e a contagem até a chegada. A viagem continua se o bot reiniciar.",
+    "[~] Ficha aprovada entrega **Registrado**, **Em Tokyo**, **Sem Clube** e **Japonês**, e abre os canais de RP de Tokyo.",
+  ] },
+  { icone: "giro", titulo: "Linhagens", linhas: [
+    "[+] **Giro animado** com vídeo próprio para Isagi, Kaiser, Nagi, Barou, Lorenzo, Gagamaru, Sae, Loki e Lavinho.",
+    "[+] **Carta própria para as 21 linhagens**. Lavinho, Loki, Nagi, Barou, Lorenzo e Reo ganharam cartas refeitas.",
+  ] },
+  { icone: "portal", titulo: "Telas e site", linhas: [
+    "[+] **Telas em imagem**, desenhadas com os seus dados: perfil, atributos, giro, mochila, missões, treino, ranking, passe, loja e Regionais.",
+    "[~] Escudos das **8 escolas** refeitos.",
+    "[+] **Portal refeito**: Jogador, Mochila e Guias novos, versão para celular e árvore de habilidades com a arte das **62 técnicas**.",
+    "[+] Missões e Passe ganharam abas próprias no site.",
+    "[+] Mensagem fixa no canal do site com um **Abrir** por sistema, que cai direto na aba certa.",
+  ] },
+  { icone: "moeda-premium", titulo: "Ego Shards", novaParte: true, linhas: [
+    "[~] Espaço de traço: **250** (2º) e **500** (3º).",
+    "[~] Giro de Flow: **100**.",
+    "[~] Visuais: {raridade-comum} **150** · {raridade-rara} **300** · {raridade-epica} **500** · {raridade-lendaria} **850** · {raridade-mitica} **1.500**.",
+    "[+] Código **RELANÇAMENTO** no `/codigo`: **2 giros** de linhagem, **2** de Flow e **2** de traço, guardados até você usar.",
+  ] },
+  { icone: "presente", titulo: "Boost", linhas: [
+    "[+] 1º boost: **250 Ego Shards**. 2º: **+250**, 1 giro de traço e 2 de linhagem. Do 3º em diante: **+250** cada.",
+    "[+] Todo mês, enquanto impulsiona: **200 Ego Shards por boost ativo**.",
+    "[~] Cada boost paga **uma vez por conta**: tirar e dar de novo não paga outra vez.",
   ] },
 ];
 
@@ -69,7 +123,8 @@ const emojis = (s: string) =>
 
 const DRY = process.env.DRY;
 if (DRY) fakeEmojis([...ICONES]); // ids de 19 dígitos: mede o tamanho real
-else if (!CANAL || !CARGO) throw new Error("Faltam PATCH_CHANNEL e PATCH_ROLE no .env");
+else if (!CANAL) throw new Error("Falta PATCH_CHANNEL no .env");
+else if (!CARGO) console.warn("Sem PATCH_ROLE: a nota sai sem chamar cargo (bom para teste).");
 if (!DRY && (VERSAO.includes("X.Y") || !SUBTITULO || SUBTITULO.startsWith("Meia linha"))) throw new Error("Preencha VERSAO e SUBTITULO antes de postar.");
 for (const s of SECOES) if (!ICONES.has(s.icone)) throw new Error(`Ícone inexistente na seção ${s.titulo}: ${s.icone}`);
 
@@ -80,7 +135,7 @@ interface Parte { blocos: string[]; chars: number }
 
 function montar() {
   const titulo = `# ${icoTitulo()} ${VERSAO}\n-# ${SUBTITULO}`;
-  const rodape = `${e("proxima")} Acompanhe as próximas atualizações em <@&${CARGO || "1234567890123456789"}>.`;
+  const rodape = `${e("proxima")} Acompanhe as próximas atualizações em ${DRY && !CARGO ? "<@&1234567890123456789>" : CARGO ? `<@&${CARGO}>` : "este canal"}.`;
   const aviso = emojis(AVISO);
   const cab = (s: Secao, cont: boolean) => `${s.grupo && !cont ? `### ═══════ ${s.grupo} ═══════\n` : ""}## ${e(s.icone)} ${s.titulo}${cont ? " *(continuação)*" : ""}`;
   const RESERVA = Math.max(titulo.length, aviso.length + rodape.length + 60) + 40;
@@ -166,7 +221,7 @@ client.once("clientReady", async (c) => {
         components: [card(BRAND, p.parts)],
         flags: MessageFlags.IsComponentsV2 as const,
         // Cargo chamado só no rodapé da última, e nunca numa edição nem num repost (SEM_PING=1).
-        allowedMentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING ? { roles: [CARGO] } : { parse: [] as never[] },
+        allowedMentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING && CARGO ? { roles: [CARGO] } : { parse: [] as never[] },
       };
       // Vídeo só na primeira e só ao postar: editar mantém o anexo que já está lá.
       if (p.indice === 0 && comVideo && !alvos.length) Object.assign(payload, { files: [new AttachmentBuilder(VIDEO, { name: path.basename(VIDEO) })] });
