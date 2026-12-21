@@ -652,7 +652,7 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);
   if (cmd === "metro") return i.isButton() ? metro.onButton(i) : undefined;
-  if (cmd === "vaga") return i.isButton() ? vagas.onButton(i) : undefined;
+  if (cmd === "vaga") return i.isButton() ? (owner === "ok" || owner === "nao" ? vagas.onDecision(i) : vagas.onButton(i)) : undefined;
   if (cmd === "lp") return premium.onComponent(i);
   if (cmd === "bp") return pass.onComponent(i);
   if (cmd === "teste" && owner === i.user.id) {
