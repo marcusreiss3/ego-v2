@@ -40,6 +40,11 @@ As cartas do giro (`apps/bot/assets/art/carta-<linhagem>.webp`) mostram **o pers
 referência (`-i`), sem descrever o personagem no pedido. Comum: pose parada e fundo padrão; rara: ação e fundo azul padrão; épica:
 aura própria (Aiku e a serpente verde); lendária e mítica: cena única. Fora das cartas continua valendo a lista abaixo.
 
+## Cenas das academias (exceção, pedida em 21/12/2026)
+
+As cenas da história das academias (`bg-cena-<escola>.webp`) mostram **os personagens dos jogadores do RP** com a aparência que eles usavam no
+Regional de junho, tirada das artes da TV Japão no jornal (`docs/codex/refs-academias/`). Só os cinco citados no pedido; o resto é anônimo.
+
 ## Nunca
 
 - Arte gerada por IA de personagem reconhecível do anime (Isagi, Bachira, Rin, Nagi...). Jogador gerado é original,

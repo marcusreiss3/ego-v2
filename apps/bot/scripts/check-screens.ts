@@ -27,6 +27,7 @@ import { profileScene, announceScene } from "../src/screens";
 import { notificationScene } from "../src/progress-screens";
 import { tutorialScene } from "../src/tutorial";
 import { passScene, premiumScene } from "../src/passe";
+import { ACADEMIAS, academiaCena } from "../src/academias";
 import type { Cena } from "../src/ui";
 
 const repo = openDb(":memory:");
@@ -260,6 +261,7 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   containers["boas-vindas:dm"] = (await welcomeDm(repo)).components[0];
   containers["boas-vindas:fixa"] = (await fichaPinMessage(repo)).components[0];
   containers["staff:ajudante"] = (await staffDm("ajudante", "Ajudante", "1")).components[0];
+  for (const a of ACADEMIAS) screens[`academia:${a.id}`] = (await academiaCena(a)).parts;
   containers["staff:divulgador"] = (await staffDm("divulgador", "Divulgador", "1")).components[0];
 }
 

@@ -1,7 +1,8 @@
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
-import { TRAITS, allLineages } from '@ego/content';
+import { REGIONAL_TEAMS, TRAITS, allLineages } from '@ego/content';
 import { openDb } from '@ego/db';
+import { ACADEMIAS, campanhaArt, capaArt } from '../src/academias';
 import { atributosArt, giroArt, linhagensArt, linhagemArt, missoesArt, perfilArt, tracosArt } from '../src/art/telas';
 
 /** O Discord encolhe a imagem até 350 px de altura: bloco mais alto que isto deixa o container sobrando. */
@@ -29,4 +30,14 @@ it('todo bloco de imagem ocupa a largura do container', async () => {
     missoesArt(c, [...p.missions, ...p.missions], p.bonus, false),
   ]))
     await enche(blocos);
+}, 60_000);
+
+it('ficha das academias: as oito escolas, imagens na largura certa e resultados que batem entre rivais', async () => {
+  expect(ACADEMIAS.map((a) => a.id).sort()).toEqual(REGIONAL_TEAMS.map((t) => t.id).sort());
+  for (const a of ACADEMIAS)
+    for (const j of a.jogos) {
+      const volta = ACADEMIAS.find((x) => x.id === j.rival)!.jogos.find((x) => x.rival === a.id && x.fase === j.fase);
+      expect(volta?.venceu, `${a.id} x ${j.rival}`).toBe(!j.venceu);
+    }
+  await enche((await Promise.all(ACADEMIAS.map(async (a) => [await capaArt(a), await campanhaArt(a)]))).flat());
 }, 60_000);
