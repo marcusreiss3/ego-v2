@@ -63,6 +63,14 @@ export const LANCAMENTOS: Lancamento[] = [
       return '500 Ego Shards, 2 giros de linhagem e 1 de traço transferidos';
     },
   },
+  {
+    // missões concluídas que só pagaram o primeiro jogador do período (chave do xp_ledger sem o id do jogador)
+    id: 'missoes-atrasadas',
+    aplicar(repo) {
+      const r = repo.progress.missions.payMissed();
+      return `${r.missions} missão(ões) atrasadas pagas a ${r.players} jogador(es), ${r.xp} XP no total`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
