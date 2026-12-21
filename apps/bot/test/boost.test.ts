@@ -1,4 +1,4 @@
-import { openDb } from "@ego/db";
+import { aplicarLancamentos, openDb } from "@ego/db";
 import { Collection, MessageType, SnowflakeUtil } from "discord.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -13,6 +13,7 @@ function mundo() {
   const membros = new Map<string, { id: string; premiumSinceTimestamp: number | null }>();
   const msgs: { id: string; type: MessageType; author: { id: string }; createdTimestamp: number }[] = [];
   const log: string[] = [];
+  const dms: [string, string][] = [];
   const g = {
     id: "g",
     premiumSubscriptionCount: 0,
@@ -26,10 +27,10 @@ function mundo() {
     },
   };
   const canal = { guildId: "g", isDMBased: () => false, isSendable: () => true, send: async (m: unknown) => void log.push(JSON.stringify(m)) };
-  const client = { channels: { fetch: async () => canal }, guilds: { fetch: async () => g }, users: { fetch: async () => ({ send: async () => {} }) } };
+  const client = { channels: { fetch: async () => canal }, guilds: { fetch: async () => g }, users: { fetch: async (id: string) => ({ send: async (m: unknown) => void dms.push([id, JSON.stringify(m)]) }) } };
   const boost = setupBoost(db, client as never);
   return {
-    db, g, membros, log, boost,
+    db, g, membros, log, dms, boost,
     boosta(id: string, n = 1) {
       if (!membros.get(id)?.premiumSinceTimestamp) membros.set(id, { id, premiumSinceTimestamp: Date.now() });
       for (let i = 0; i < n; i++) msgs.push({ id: SnowflakeUtil.generate({ timestamp: Date.now() }).toString(), type: MessageType.GuildBoost, author: { id }, createdTimestamp: Date.now() });
@@ -90,4 +91,16 @@ it("sem saber de quem é a diferença, avisa a staff uma vez e não mexe em ning
   await vi.advanceTimersByTimeAsync(60 * MIN);
   expect([m.n("a"), m.n("b")]).toEqual([2, 2]);
   expect(m.log.filter((x) => x.includes("contagem do bot")).length).toBe(1);
+});
+
+it("transferência de recompensa: só quem recebeu ganha a DM, uma vez, e a staff vê no log", async () => {
+  const m = mundo();
+  m.db.boost.add("1558336268587372608", 2);
+  aplicarLancamentos(m.db);
+  await m.boost.start();
+  await m.boost.start();
+  const avisos = m.dms.filter(([, t]) => t.includes("recompensas de boost"));
+  expect(avisos.map(([id]) => id)).toEqual(["1520315448791662644"]);
+  expect(avisos[0][1]).toContain("500");
+  expect(m.log.filter((l) => l.includes("passadas para"))).toHaveLength(1);
 });
