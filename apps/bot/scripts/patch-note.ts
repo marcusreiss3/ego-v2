@@ -47,6 +47,8 @@ interface Secao {
   grupo?: string;
   /** Começa mensagem nova. */
   novaParte?: boolean;
+  /** Imagem própria (de apps/bot, ex.: "assets/art/anuncio-vitrine.webp"): a seção abre mensagem nova com ela no topo. */
+  capa?: string;
 }
 
 const SECOES: Secao[] = [
@@ -60,18 +62,18 @@ const SECOES: Secao[] = [
     "[~] Os giros grátis ficam guardados até você usar: linhagem no `/giro`, Flow no portal (a partir do **nível 15**) e traço no `/perfil` ou no portal.",
     "[~] Onde: `/passe` ou no portal, em **Perfil → Passe de Batalha**.",
   ] },
-  { icone: "loja", titulo: "Vitrine Secreta e visuais", linhas: [
+  { icone: "ficha-traco", titulo: "Traços", linhas: [
+    "[+] **Regirar traço**: no portal, aba Traços, escolha um traço seu e toque em **Regirar** ({moeda-premium} **150 Ego Shards**). O traço sorteado entra no lugar desse.",
+    "[~] Pode sair um traço pior: o portal pede confirmação antes.",
+    "[~] Os giros de traço grátis (código, boost e passe) **continuam valendo** e não são gastos pela compra.",
+  ] },
+  { icone: "loja", titulo: "Vitrine Secreta e visuais", capa: "assets/art/anuncio-vitrine.webp", linhas: [
     "[+] **A Vitrine Secreta abriu**: toda semana, **5 cartas viradas só para você**, sorteadas entre os visuais que você ainda não tem.",
     "[+] As cartas são **3D**: brilho e película holográfica crescem com a raridade, e revelar uma Lendária ou Mítica escurece a sala. Tem **Revelar todas**.",
     "[~] A frente da carta mostra o visual **animado no seu jogador**. O preço fica **fixo até a próxima troca**, e às vezes vem com desconto.",
     "[~] **Auras, trilhas, entradas e comemorações refeitas** em campo, com efeitos novos. A trilha agora aparece em **qualquer movimento**.",
     "[~] Visual é **só aparência**. Os exclusivos do passe não aparecem na Vitrine.",
     "[~] Onde: portal, em **Shards → Vitrine Secreta**, ou `/loja-premium`.",
-  ] },
-  { icone: "ficha-traco", titulo: "Traços", linhas: [
-    "[+] **Regirar traço**: no portal, aba Traços, escolha um traço seu e toque em **Regirar** ({moeda-premium} **150 Ego Shards**). O traço sorteado entra no lugar desse.",
-    "[~] Pode sair um traço pior: o portal pede confirmação antes.",
-    "[~] Os giros de traço grátis (código, boost e passe) **continuam valendo** e não são gastos pela compra.",
   ] },
   { icone: "missao", titulo: "Missões", novaParte: true, linhas: [
     "[~] Missão diária: **50 → 125 XP** cada, e o bônus diário também.",
@@ -126,8 +128,9 @@ const comVideo = Boolean(VIDEO) && existsSync(VIDEO);
 if (VIDEO && !comVideo) throw new Error(`Vídeo não encontrado: ${VIDEO}`);
 const comCapa = Boolean(CAPA) && existsSync(CAPA);
 if (CAPA && !comCapa) throw new Error(`Capa não encontrada: ${CAPA}`);
+for (const s of SECOES) if (s.capa && !existsSync(s.capa)) throw new Error(`Capa da seção ${s.titulo} não encontrada: ${s.capa}`);
 
-interface Parte { blocos: string[]; chars: number }
+interface Parte { blocos: string[]; chars: number; capa?: string }
 
 function montar() {
   const titulo = `# ${icoTitulo()} ${VERSAO}\n-# ${SUBTITULO}`;
@@ -139,7 +142,8 @@ function montar() {
   const cru: Parte[] = [];
   let atual: Parte = { blocos: [], chars: 0 };
   for (const s of SECOES) {
-    if ((s.grupo || s.novaParte) && atual.blocos.length) { cru.push(atual); atual = { blocos: [], chars: 0 }; }
+    if ((s.grupo || s.novaParte || s.capa) && atual.blocos.length) { cru.push(atual); atual = { blocos: [], chars: 0 }; }
+    if (s.capa) atual.capa = s.capa;
     let cont: boolean = false;
     let bloco = cab(s, cont);
     for (const linha of s.linhas) {
@@ -175,6 +179,7 @@ function montar() {
       const c = `### ${icoTitulo()} ${VERSAO} — parte ${i + 1} de ${cru.length}`;
       parts.push(text(c));
       chars += c.length;
+      if (p.capa) parts.push(gallery(`attachment://${path.basename(p.capa)}`));
     }
     parts.push(sep(true));
     p.blocos.forEach((b, j) => { parts.push(text(b)); if (j < p.blocos.length - 1) parts.push(sep()); });
@@ -184,7 +189,9 @@ function montar() {
       parts.push(text(rodape));
       chars += aviso.length + rodape.length;
     }
-    return { indice: i, total: cru.length, chars, parts, blocos: p.blocos };
+    // arquivos que vão junto da mensagem (só ao postar: editar mantém os anexos)
+    const arquivos = i === 0 ? [...(comCapa ? [CAPA] : []), ...(comVideo ? [VIDEO] : [])] : p.capa ? [p.capa] : [];
+    return { indice: i, total: cru.length, chars, parts, blocos: p.blocos, arquivos };
   });
 }
 
@@ -225,12 +232,12 @@ if (process.env.REST) {
     };
     const alvo = alvos[p.indice];
     let m: { id: string; guild_id?: string };
-    if (!alvo && p.indice === 0 && comCapa) {
+    const imagens = p.arquivos.filter((f) => f !== VIDEO);
+    if (!alvo && imagens.length) {
       // capa: multipart com o arquivo; editar mantém o anexo que já está lá
-      const nome = path.basename(CAPA);
       const form = new FormData();
-      form.append("payload_json", JSON.stringify({ ...corpo, attachments: [{ id: 0, filename: nome }] }));
-      form.append("files[0]", new Blob([readFileSync(CAPA)]), nome);
+      form.append("payload_json", JSON.stringify({ ...corpo, attachments: imagens.map((f, k) => ({ id: k, filename: path.basename(f) })) }));
+      imagens.forEach((f, k) => form.append(`files[${k}]`, new Blob([readFileSync(f)]), path.basename(f)));
       const r = await fetch(`${API}/channels/${CANAL}/messages`, { method: "POST", headers: { Authorization: H.Authorization }, body: form });
       if (!r.ok) throw new Error(`POST capa: ${r.status} ${await r.text()}`);
       m = (await r.json()) as typeof m;
@@ -263,8 +270,7 @@ client.once("clientReady", async (c) => {
         allowedMentions: p.indice === p.total - 1 && !alvos.length && !process.env.SEM_PING && CARGO ? { roles: [CARGO] } : { parse: [] as never[] },
       };
       // Vídeo só na primeira e só ao postar: editar mantém o anexo que já está lá.
-      if (p.indice === 0 && (comVideo || comCapa) && !alvos.length)
-        Object.assign(payload, { files: [...(comCapa ? [new AttachmentBuilder(CAPA, { name: path.basename(CAPA) })] : []), ...(comVideo ? [new AttachmentBuilder(VIDEO, { name: path.basename(VIDEO) })] : [])] });
+      if (p.arquivos.length && !alvos.length) Object.assign(payload, { files: p.arquivos.map((f) => new AttachmentBuilder(f, { name: path.basename(f) })) });
       const alvo = alvos[p.indice];
       if (alvo) console.log(`parte ${p.indice + 1} editada:`, (await (await canal.messages.fetch(alvo)).edit(payload)).url);
       else console.log(`parte ${p.indice + 1} postada:`, (await canal.send(payload)).url);

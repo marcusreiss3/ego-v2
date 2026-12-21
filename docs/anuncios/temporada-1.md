@@ -50,3 +50,34 @@ texto, rode antes `corepack pnpm emojis` na sua máquina.
 
 Pronta: **`apps/bot/assets/art/anuncio-temporada-1.webp`** (2000×500). No script, `CAPA = "assets/art/anuncio-temporada-1.webp"`
 (caminho a partir de `apps/bot`): entra logo abaixo do título da primeira mensagem, também no modo `REST=1`.
+
+## Imagem da Vitrine Secreta (pedido ao Codex)
+
+A seção da Vitrine sai numa **mensagem própria** com esta imagem no topo (`capa` da seção no script). Salvar como
+**`apps/bot/assets/art/anuncio-vitrine.webp`** (4:1, ex.: 2400×600). Sem ela o script não posta: ou gere a imagem,
+ou tire o `capa:` da seção. Colar no Codex:
+
+```text
+4:1 edge-to-edge sports anime illustration, announcement art for the opening of the "Secret Showcase", a weekly shop
+of cosmetic effects in a football roleplay game. Same world and style as a modern high-intensity football anime:
+bold controlled ink lines, hard-edged cel shadows, very high contrast, subtle manga halftone and speed lines.
+
+On the left third, an original young footballer seen from behind and slightly in profile (face turned away, no
+identifiable face), in a plain dark navy training kit with no number or crest, reaching one open hand toward the
+cards. Across the upper center and right, five large playing cards float in a gentle arc, all face down, each card
+back a different rarity color with a sharp angular emblem: steel grey (#9CA3AF), blue (#3B82F6), purple (#A855F7),
+gold (#F5C542) and cyan-to-pink (#22D3EE, #F472B6). The gold card in the middle is mid-flip, tilted toward the
+viewer, bursting with solid sharp-edged golden light rays and a holographic sheen on its edge; the others shimmer
+softly with thin holographic streaks. A few small sparks in the card colors drift down toward the player and light
+his shoulder and hand in gold. The setting is a dark futuristic showroom inside a football facility at night:
+polished concrete floor reflecting the cards, glass panels and thin blue LED strips, deep navy and brand blue
+(#0F1A3D, #3B6CFF) with cyan accents (#22D3EE). The highest contrast is on the flipping gold card. The lower right
+stays dark and calm, a broad reflective floor with low contrast.
+
+Deliver only the continuous painting. No text, letters, numbers, prices, logos, watermarks, UI frames, icons,
+badges, real club crests or official anime logo. The cards show no artwork or faces, only their colored backs.
+Not a recognizable character from any existing anime.
+```
+
+Conferir: as 5 cartas legíveis em miniatura, cada uma numa cor; a dourada claramente virando; nada de texto, preço ou
+rosto nas cartas; o jogador sem rosto, no mesmo uniforme da capa do passe.
