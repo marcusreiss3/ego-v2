@@ -21,6 +21,7 @@ import {
 import { RARITY_LABEL, icon, rarityIcon } from "../icons";
 import { faiscas, festa } from "./festa";
 import { glyph, visualArte } from "./glyphs";
+import { revelar } from "./vitrine";
 
 // ---------- tipos (o que o servidor manda) ----------
 
@@ -206,26 +207,35 @@ export const hiddenCount = (w: WeeklyView) => {
   return w.offers.filter((o) => !o.purchased && !rev.has(o.id)).length;
 };
 
+const KIND_CURTO: Record<string, string> = { aura: "Aura", trilha: "Trilha", moldura: "Moldura", entrada: "Entrada", comemoracao: "Comemoração" };
+
 function marketCard(o: WeeklyOffer, i: number, shown: boolean, balance: number, busy: boolean) {
   const short = !o.purchased && balance < o.price;
   const rar = RARITY_LABEL[o.def.rarity] ?? o.def.rarity;
   const action = o.purchased
-    ? `<button class="mk-acao tem" data-shsub="geral" data-goto-col="1">${icon("concluido")}É seu</button>`
-    : `<button class="mk-acao" data-wk="ask" data-offer="${o.id}" ${short || busy ? "disabled" : ""}>${short ? `Faltam ${num(o.price - balance)}` : "Comprar"}</button>`;
-  return `<div class="mk-card r-${o.def.rarity} ${shown ? "shown" : ""} ${o.purchased ? "bought" : ""}" style="--i:${i};--rar:var(--${o.def.rarity})" data-mkcard="${o.id}">
-    <div class="mk-inner">
-      <button class="mk-face mk-back" data-wkflip="${o.id}" aria-label="Revelar carta ${rar}" ${shown ? 'tabindex="-1" aria-hidden="true"' : ""}>
-        <span class="mk-raios"></span>${icon(rarityIcon(o.def.rarity))}<img class="mk-mold" src="/arte/moldura-${o.def.rarity}.webp" alt=""><b>${rar}</b><em>Toque para revelar</em>
+    ? `<button class="vt-acao tem" data-shsub="geral" data-goto-col="1">${icon("concluido")}Na coleção</button>`
+    : `<button class="vt-acao" data-wk="ask" data-offer="${o.id}" ${short || busy ? "disabled" : ""}>${short ? `Faltam ${num(o.price - balance)}` : "Comprar"}</button>`;
+  return `<div class="vt-card r-${o.def.rarity} ${shown ? "shown" : ""} ${o.purchased ? "bought" : ""}" style="--i:${i};--rar:var(--${o.def.rarity})" data-mkcard="${o.id}" data-def="${o.def.id}">
+    <div class="vt-tilt"><div class="vt-inner">
+      <button class="vt-face vt-back" data-wkflip="${o.id}" aria-label="Revelar carta ${rar}" ${shown ? 'tabindex="-1" aria-hidden="true"' : ""}>
+        <img class="vt-verso" src="/arte/verso.webp" alt="" draggable="false"><span class="vt-tinta"></span><span class="vt-luz"></span>
+        <span class="vt-foil"></span><span class="vt-glare"></span>
+        <span class="vt-plaq"><b>${rar}</b><em>Toque para revelar</em></span>
       </button>
-      <div class="mk-face mk-front" ${shown ? "" : 'aria-hidden="true"'}>
-        ${cosPreview(o.def, "mk", shown)}
-        <div class="mk-txt"><small>${esc(o.kindLabel)}, ${rar.toLowerCase()}</small><b>${esc(o.def.name)}</b></div>
-        <div class="mk-price">${o.discountPct ? `<em>-${o.discountPct}%</em><s>${num(o.basePrice)}</s>` : ""}<span>${icon("moeda-premium")}${num(o.price)}</span></div>
+      <div class="vt-face vt-front" ${shown ? "" : 'aria-hidden="true"'}>
+        <div class="vt-palco"><canvas class="vt-cv" aria-hidden="true"></canvas><span class="vt-tipo">${esc(KIND_CURTO[o.def.kind] ?? o.kindLabel)}</span><span class="vt-rar">${rar}</span>${o.purchased ? `<span class="vt-selo">É seu</span>` : ""}</div>
+        <div class="vt-info"><b>${esc(o.def.name)}</b><small>${esc(o.def.desc)}</small></div>
+        <div class="vt-preco">${o.discountPct ? `<em>-${o.discountPct}%</em><s>${num(o.basePrice)}</s>` : ""}<span>${icon("moeda-premium")}${num(o.price)}</span></div>
         ${action}
+        <span class="vt-foil"></span><span class="vt-glare"></span>
       </div>
-    </div>
+    </div></div>
   </div>`;
 }
+
+/** Contas da vitrine: quantas faltam e o tempo da troca. */
+const pips = (w: WeeklyView, rev: Set<string>) =>
+  w.offers.map((o) => `<i class="${o.purchased || rev.has(o.id) ? "on" : ""}" style="--rar:var(--${o.def.rarity})"></i>`).join("");
 
 /** Sub-aba Shards → Loja semanal: direto nas cartas. */
 export function weeklyTab(w: WeeklyView, balance: number, busy: boolean) {
@@ -233,41 +243,50 @@ export function weeklyTab(w: WeeklyView, balance: number, busy: boolean) {
     return `<div class="empty">${icon("loja", "ico xl")}<b>A loja semanal ainda não abriu</b><p>Quando abrir, sua seleção de visuais aparece aqui toda semana.</p></div>`;
   const rev = revealedOffers();
   const shownN = w.offers.filter((o) => o.purchased || rev.has(o.id)).length;
+  const faltam = w.offers.length - shownN;
   const devNote = w.dev && !w.enabled ? `<p class="wk-dev-off">Desligada para os jogadores: só a conta de dev vê esta aba.</p>` : "";
   const empty = `<div class="empty">${icon("loja", "ico xl")}${w.emptyReason === "tudo" ? "<b>Você já tem todos os visuais</b><p>Novos visuais entram na rotação quando forem publicados.</p>" : "<b>Nenhum visual publicado ainda</b><p>A seleção aparece quando houver visuais à venda.</p>"}</div>`;
-  return `<section class="mk-topo">${faiscas(20)}<div><h1>Vitrine Secreta</h1><p>${w.offers.length || 5} visuais sorteados só para você. A cor da carta mostra a raridade.</p></div>
-      <div class="mk-tempo"><span>Troca em </span><b>${w.rotation ? until(w.rotation.endsAt) : "breve"}</b></div></section>
+  return `<section class="vt-topo">${faiscas(14)}<span class="vt-topo-luz" aria-hidden="true"></span><div class="vt-tit"><small>Seleção só sua</small><h1>Vitrine Secreta</h1><p>${w.offers.length || 5} visuais sorteados para você. A cor do verso mostra a raridade; vire para ver o efeito no seu jogador.</p></div>
+      <div class="vt-tempo"><small>Troca em</small><b>${w.rotation ? until(w.rotation.endsAt) : "breve"}</b></div></section>
     ${devNote}
-    ${w.offers.length ? `<p class="mk-cont"><span data-mk-count>${shownN} de ${w.offers.length} reveladas</span><span>Seu saldo: <b>${num(balance)}</b></span></p>
-    <div class="mk-grid">${w.offers.map((o, i) => marketCard(o, i, o.purchased || rev.has(o.id), balance, busy)).join("")}</div>` : empty}
+    ${w.offers.length ? `<div class="vt-barra"><span class="vt-pips" data-mk-pips>${pips(w, rev)}</span><span class="vt-cont" data-mk-count>${shownN} de ${w.offers.length} reveladas</span>${faltam > 1 ? `<button class="vt-todas" data-wkflipall="1">Revelar todas</button>` : ""}<span class="vt-saldo">${icon("moeda-premium")}<b>${num(balance)}</b></span></div>
+    <div class="vt-mesa"><div class="vt-grid">${w.offers.map((o, i) => marketCard(o, i, o.purchased || rev.has(o.id), balance, busy)).join("")}</div></div>` : empty}
     ${devPanel(w)}`;
 }
 
-/** Vira a carta (sem re-renderizar a página): brilho, giro e o item aparece. */
+/** Vira a carta (sem re-renderizar a página): carrega, gira com mola e o efeito aparece. */
 export function flipCard(id: string, w: WeeklyView) {
   const el = document.querySelector<HTMLElement>(`[data-mkcard="${CSS.escape(id)}"]`);
-  if (!el || el.classList.contains("shown")) return;
+  if (!el || el.classList.contains("shown") || el.classList.contains("flipping")) return;
   markRevealed(id, w.offers.map((o) => o.id));
-  el.classList.add("flipping");
   const rar = w.offers.find((o) => o.id === id)?.def.rarity ?? "comum";
-  // a festa cresce com a raridade e estoura quando a carta mostra a frente
-  setTimeout(() => festa({ comum: 14, rara: 24, epica: 36, lendaria: 54, mitica: 80 }[rar], [rarityIcon(rar)]), 620);
-  const done = () => {
-    el.classList.remove("flipping");
-    el.classList.add("shown");
-    el.querySelector(".mk-back")?.setAttribute("tabindex", "-1");
-    el.querySelector(".mk-back")?.setAttribute("aria-hidden", "true");
-    el.querySelector(".mk-front")?.removeAttribute("aria-hidden");
-    const prev = el.querySelector<HTMLElement>(".mk-front .cos-prev");
-    const off = w.offers.find((o) => o.id === id);
-    if (prev && off && !prev.dataset.try) prev.outerHTML = cosPreview(off.def, "mk", true);
-  };
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) done();
-  else el.querySelector(".mk-inner")!.addEventListener("animationend", done, { once: true });
   const rev = revealedOffers();
   const n = w.offers.filter((o) => o.purchased || rev.has(o.id)).length;
   const c = document.querySelector("[data-mk-count]");
   if (c) c.textContent = `${n} de ${w.offers.length} reveladas`;
+  if (n >= w.offers.length - 1) document.querySelector("[data-wkflipall]")?.remove();
+  revelar(
+    el,
+    rar,
+    () => {
+      // a festa cresce com a raridade e estoura quando a frente aparece
+      festa({ comum: 10, rara: 18, epica: 30, lendaria: 48, mitica: 72 }[rar], [rarityIcon(rar)]);
+      const p = document.querySelector("[data-mk-pips]");
+      if (p) p.innerHTML = pips(w, revealedOffers());
+    },
+    () => {
+      el.querySelector(".vt-back")?.setAttribute("tabindex", "-1");
+      el.querySelector(".vt-back")?.setAttribute("aria-hidden", "true");
+      el.querySelector(".vt-front")?.removeAttribute("aria-hidden");
+    },
+  );
+}
+
+/** Revela as que faltam, uma depois da outra. */
+export function flipAll(w: WeeklyView, cada: () => void) {
+  const rev = revealedOffers();
+  const falta = w.offers.filter((o) => !o.purchased && !rev.has(o.id));
+  falta.forEach((o, i) => setTimeout(() => { flipCard(o.id, w); cada(); }, i * 420));
 }
 
 /** Leque de cartas da vitrine no topo da loja. */
