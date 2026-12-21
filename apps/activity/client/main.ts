@@ -11,6 +11,7 @@ import {
   isFree,
   moveCells,
   passChance,
+  sanitizeTurn,
   shotChance,
   sprintCost,
   tackleChance,
@@ -29,8 +30,10 @@ import {
 import { hideCoach, pulse, showCoach, type AulaStep, type AulaView } from "./aula";
 import { playCutin, preloadCutins } from "./cutin";
 import { playRoll } from "./dice";
+import { renderEfeitos } from "./efeitos";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
 import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
+import { recolhivel } from "./recolher";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
 
@@ -52,6 +55,11 @@ function fitHud() {
 }
 fitHud();
 addEventListener("resize", fitHud);
+// celular em pé: os botões quebram em mais linhas conforme a montagem; o que fica em cima deles sobe junto
+new ResizeObserver(([e]) => {
+  const h = (e.target as HTMLElement).offsetHeight;
+  if (h) document.documentElement.style.setProperty("--jogada-h", `${h}px`);
+}).observe($("plan"));
 const stage = new Stage($("stage"));
 stage.setMode(getMode("5v5"), "bluelock");
 // saguão: o campo escolhido aparece ao fundo
@@ -101,10 +109,43 @@ function myTurn() {
   return !!s && !s.finished && !!you && s.actor === you && !animating && !aula?.cleared;
 }
 const me = (): PlayerState | null => (s && you ? getPlayer(s, you) : null);
-/** Roda `fn` com o jogador na casa planejada (para calcular opções e chances depois do movimento). */
+/** Roda `fn` com o jogador na casa planejada e já no Fluxo, se ele vai ativar (para as opções e chances mostradas). */
 function atPlan<T>(fn: () => T): T {
   const p = me()!;
-  return plan.move ? withPos(s!, p, plan.move, fn) : fn();
+  const antes = p.statuses;
+  if (plan.flow?.use === "estado") p.statuses = [...antes.filter((x) => x.id !== "em_fluxo"), { id: "em_fluxo", turns: 0, uses: FLOW.stateActions }];
+  try {
+    return plan.move ? withPos(s!, p, plan.move, fn) : fn();
+  } finally {
+    p.statuses = antes;
+  }
+}
+
+/** Troca o destino e tira da jogada só o que deixou de ser possível de lá. */
+function setMove(move: Cell | null) {
+  plan.move = move;
+  // andar sozinho já pode ser confirmado
+  if (!plan.action || plan.action.kind === "nada") plan.action = move ? { kind: "nada" } : null;
+  const ok = sanitizeTurn(s!, { move: plan.move, sprint: plan.sprint, action: plan.action ?? { kind: "nada" }, support: plan.support, arm: plan.arm, flow: plan.flow });
+  const caiu: string[] = [];
+  if (plan.action && plan.action.kind !== "nada" && ok.action.kind === "nada") { caiu.push(actionName(plan.action)); plan.action = move ? { kind: "nada" } : null; }
+  if (plan.support && !ok.support) { caiu.push(getTechnique(plan.support.tech)?.name ?? "Apoio"); plan.support = null; }
+  if (caiu.length) banner(`Não dá daqui: ${caiu.join(" e ")}`, "bad", 1100);
+  backToPlan();
+}
+
+/** Sai de qualquer escolha pela metade (alvo, canto, submenu) sem mexer no que já está na jogada. */
+function backToPlan() {
+  closeMenus();
+  plan.step = plan.action ? "ready" : "action";
+  render();
+}
+
+/** Começa a escolher o alvo de uma ação básica. */
+function pick(step: Step) {
+  closeMenus();
+  plan.step = step;
+  render();
 }
 
 function sendTurn() {
@@ -126,6 +167,9 @@ function setAction(a: ActionInput) {
 function closeMenus() {
   $("menu").className = "menu panel";
   $("zones").className = "panel";
+  // técnica escolhida pela metade não pode sobrar: o próximo Chute ou Cruzar sairia como ela
+  plan.tech = undefined;
+  plan.techSlot = undefined;
 }
 
 // ---------- tutorial jogável ----------
@@ -213,8 +257,77 @@ const ACTION_LABEL: Record<string, string> = {
   desarme: "Desarme", marcar: "Marcar", repor: "Repor", comandar: "Comandar", ler: "Ler o chute", tecnica: "Técnica",
 };
 
+const CANTO = ["alto, à esquerda", "alto, no meio", "alto, à direita", "baixo, à esquerda", "baixo, no meio", "baixo, à direita"];
+const PASSE = { rasteiro: "Passe rasteiro", alto: "Passe alto", espaco: "Passe no espaço" };
+
+function actionName(a: ActionInput): string {
+  if (a.kind === "tecnica") return getTechnique(a.tech)?.name ?? "Técnica";
+  if (a.kind === "passe") return PASSE[a.style];
+  if (a.kind === "drible") return DRIBBLE_INFO[a.type].label;
+  return ACTION_LABEL[a.kind];
+}
+
+/** Em quem ou onde: nome do alvo, canto do gol ou nada. */
+function alvo(a: object): string {
+  const { target, zone } = a as { target?: string; zone?: Zone };
+  if (target) return s!.players.find((x) => x.id === target)?.name ?? "";
+  return zone !== undefined ? CANTO[zone] : "";
+}
+
+const ESCOLHENDO: Partial<Record<Step, [icon: string, nome: string, falta: string]>> = {
+  pass: ["passe", "Passe", "escolha o companheiro"],
+  passCell: ["espaco", "Passe no espaço", "escolha a casa"],
+  cross: ["cruzamento", "Cruzamento", "escolha a casa"],
+  dribble: ["drible", "Drible", "escolha o adversário"],
+  mark: ["marcar", "Marcar", "escolha o adversário"],
+  repor: ["repor", "Repor", "escolha o companheiro"],
+  comandar: ["comandar", "Comandar", "escolha o defensor"],
+  techTarget: ["tecnica", "Técnica", "escolha o alvo"],
+};
+
+/** Painel lateral: tudo o que sai ao Confirmar, na ordem em que o motor executa, com um X para tirar cada parte. */
+function renderJogada() {
+  const box = $("jogada");
+  const itens: { icon: string; nome: string; info: string; meio?: boolean; tirar: () => void }[] = [];
+  if (myTurn() && !aula) {
+    const p = me()!;
+    const custo = (id: string) => `${getTechnique(id)?.cost ?? 0} de fôlego`;
+    const { flow, support, action, arm } = plan;
+    if (flow?.use === "estado") itens.push({ icon: "fluxo", nome: "Fluxo", info: `vantagem em ${FLOW.stateActions} rolagens`, tirar: () => { plan.flow = null; } });
+    if (plan.move) itens.push({ icon: "corrida", nome: plan.sprint ? "Correr" : "Andar", info: plan.sprint ? `${sprintCost(p)} de fôlego` : "", tirar: () => { plan.sprint = false; setMove(null); } });
+    if (flow?.use === "despertar") itens.push({ icon: "despertar", nome: getTechnique(flow.tech)?.name ?? "Despertar", info: "gasta o Fluxo todo", tirar: () => { plan.flow = null; } });
+    if (support) itens.push({ icon: "apoio", nome: getTechnique(support.tech)?.name ?? "Apoio", info: alvo(support) || custo(support.tech), tirar: () => { plan.support = null; } });
+    if (action && !(action.kind === "nada" && plan.move))
+      itens.push({
+        icon: action.kind === "tecnica" ? techIcon(action.tech) : action.kind === "nada" ? "ficar" : action.kind,
+        nome: actionName(action),
+        info: alvo(action) || (action.kind === "tecnica" ? custo(action.tech) : ""),
+        tirar: () => { plan.action = plan.move ? { kind: "nada" } : null; },
+      });
+    if (arm) itens.push({ icon: "reacao", nome: getTechnique(arm)?.name ?? "Reação", info: "na vez do adversário", tirar: () => { plan.arm = null; } });
+    const e = ESCOLHENDO[plan.step];
+    if (e) itens.push({ icon: e[0], nome: (plan.step === "techTarget" || plan.step === "cross") && plan.tech ? getTechnique(plan.tech)!.name : e[1], info: e[2], meio: true, tirar: () => {} });
+  }
+  box.classList.toggle("show", itens.length > 0);
+  $("jogadaN").textContent = String(itens.length);
+  $("jogadaLista").replaceChildren(...itens.map((i) => {
+    const li = document.createElement("li");
+    if (i.meio) li.className = "meio";
+    const img = Object.assign(document.createElement("img"), { src: `/hud/i-${i.icon}.webp`, alt: "", draggable: false });
+    const txt = document.createElement("div");
+    txt.append(Object.assign(document.createElement("b"), { textContent: i.nome }), Object.assign(document.createElement("small"), { textContent: i.info }));
+    const x = Object.assign(document.createElement("button"), { type: "button", title: `Cancelar ${i.nome}` });
+    x.setAttribute("aria-label", x.title);
+    x.innerHTML = `<img src="/hud/i-fechar.webp" alt="" draggable="false">`;
+    x.onclick = () => { i.tirar(); backToPlan(); };
+    li.append(img, txt, x);
+    return li;
+  }));
+}
+
 function render() {
   renderPlan();
+  renderJogada();
   drawCoach();
 }
 
@@ -231,15 +344,6 @@ function renderPlan() {
   const p = me()!;
   bar.classList.add("show");
 
-  // resumo do que já foi escolhido, para a frase de confirmação
-  const resumo = [
-    plan.move ? (plan.sprint ? "correr" : "andar") : "",
-    plan.support ? getTechnique(plan.support.tech)?.name : "",
-    plan.action && !(plan.action.kind === "nada" && plan.move) ? (plan.action.kind === "tecnica" ? getTechnique(plan.action.tech)?.name ?? "técnica" : ACTION_LABEL[plan.action.kind].toLowerCase()) : "",
-    plan.arm ? `reação ${getTechnique(plan.arm)?.name}` : "",
-    plan.flow ? (plan.flow.use === "estado" ? "Fluxo" : getTechnique(plan.flow.tech)?.name) : "",
-  ].filter(Boolean).join(" + ");
-
   // movimento
   if (plan.step === "move" || plan.step === "action" || plan.step === "ready") {
     for (const c of moveCells(s, p.id, plan.sprint)) stage.tile(c, plan.move && eq(c, plan.move) ? "#f5c542" : "#4ade80", plan.move && eq(c, plan.move) ? 0.55 : 0.28);
@@ -253,22 +357,22 @@ function renderPlan() {
   const kindOn = (k: string) => plan.action?.kind === k;
 
   if (p.keeper && o.carrier) {
-    list.push(btn("Repor", "passe +1", { chance: "", icon: "repor", on: kindOn("repor"), click: () => { plan.step = "repor"; render(); } }));
+    list.push(btn("Repor", "passe +1", { chance: "", icon: "repor", on: kindOn("repor"), click: () => pick("repor") }));
   } else if (o.carrier) {
     const bestPass = Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, "rasteiro", getPlayer(s!, id)))));
     list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { icon: "passe", chance: o.pass.length ? pct(bestPass) : "", on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
-    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { chance: "", icon: "chute", on: kindOn("chute"), disabled: !o.shot, click: () => openZones() }));
-    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { chance: "", icon: "drible", on: kindOn("drible"), disabled: !o.dribble.length, click: () => { plan.step = "dribble"; render(); } }));
-    if (o.cross) list.push(btn("Cruzar", "na área", { chance: "", icon: "cruzamento", on: kindOn("cruzamento"), click: () => { plan.step = "cross"; render(); } }));
+    list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { chance: "", icon: "chute", on: kindOn("chute"), disabled: !o.shot, click: () => { closeMenus(); openZones(); } }));
+    list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { chance: "", icon: "drible", on: kindOn("drible"), disabled: !o.dribble.length, click: () => pick("dribble") }));
+    if (o.cross) list.push(btn("Cruzar", "na área", { chance: "", icon: "cruzamento", on: kindOn("cruzamento"), click: () => pick("cross") }));
     list.push(btn("Proteger", "+3 vs desarme", { chance: "", icon: "proteger", on: kindOn("proteger"), click: () => setAction({ kind: "proteger" }) }));
   } else if (p.keeper) {
-    list.push(btn("Ler o chute", "escolhe a zona", { chance: "", icon: "ler", on: kindOn("ler"), click: () => { plan.step = "ler"; openZones(true); } }));
-    list.push(btn("Comandar", "+1 a um defensor", { chance: "", icon: "comandar", on: kindOn("comandar"), click: () => { plan.step = "comandar"; render(); } }));
+    list.push(btn("Ler o chute", "escolhe a zona", { chance: "", icon: "ler", on: kindOn("ler"), click: () => { pick("ler"); openZones(true); } }));
+    list.push(btn("Comandar", "+1 a um defensor", { chance: "", icon: "comandar", on: kindOn("comandar"), click: () => pick("comandar") }));
   } else {
     const tk = o.tackle[0];
     const batido = hasStatus(p, "batido");
     list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
-    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => { plan.step = "mark"; render(); } }));
+    list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => pick("mark") }));
     list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
   // técnicas de ação
@@ -281,14 +385,14 @@ function renderPlan() {
   // extras: corrida, apoio, reação, Fluxo
   const extras = $("extras");
   const ex: HTMLButtonElement[] = [];
-  ex.push(btn("Corrida", p.folego >= sprintCost(p) ? `+2 casas · ${sprintCost(p)} fôlego` : "sem fôlego", { icon: "corrida", on: plan.sprint, disabled: p.folego < sprintCost(p), click: () => { plan.sprint = !plan.sprint; plan.move = null; render(); } }));
+  ex.push(btn("Corrida", p.folego >= sprintCost(p) ? `+2 casas · ${sprintCost(p)} fôlego` : "sem fôlego", { icon: "corrida", on: plan.sprint, disabled: p.folego < sprintCost(p), click: () => { plan.sprint = !plan.sprint; setMove(null); } }));
   ex.push(btn("Ficar", "termina a vez sem ação", { icon: "ficar", on: kindOn("nada"), click: () => setAction({ kind: "nada" }) }));
   const supports = p.loadout.filter((id) => getTechnique(id)?.kind === "apoio");
   if (supports.length) ex.push(btn("Apoio", plan.support ? getTechnique(plan.support.tech)!.name : "técnica junto", { on: !!plan.support, cls: "tech", icon: "apoio", click: () => openTechMenu("apoio") }));
   const reacts = p.loadout.filter((id) => getTechnique(id)?.kind === "reacao");
   if (reacts.length) ex.push(btn("Reação", plan.arm ? getTechnique(plan.arm)!.name : "armar", { on: !!plan.arm, cls: "tech", icon: "reacao", click: () => openReactMenu(reacts) }));
   if (p.fluxo >= FLOW.max) {
-    ex.push(btn("Fluxo", "vantagem 2 ações", { icon: "fluxo", on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
+    ex.push(btn("Fluxo", `vantagem nas próximas ${FLOW.stateActions} rolagens`, { icon: "fluxo", on: plan.flow?.use === "estado", click: () => { plan.flow = plan.flow?.use === "estado" ? null : { use: "estado" }; render(); } }));
     const aw = p.loadout.find((id) => getTechnique(id)?.kind === "despertar");
     if (aw) {
       const prob = techProblem(s, p, aw, "despertar");
@@ -343,7 +447,7 @@ function renderPlan() {
     if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, def.name, "#7c5cff"); }
     if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, def.name, "#7c5cff"); }
   }
-  if (plan.step === "ready") text = `Sua jogada: ${resumo}`;
+  if (plan.step === "ready") text = "Jogada pronta: confira e confirme";
   hint.textContent = text;
   hint.classList.add("show");
 }
@@ -352,7 +456,8 @@ function renderPlan() {
 
 function showMenu(items: HTMLButtonElement[]) {
   const m = $("menu");
-  m.replaceChildren(...items, btn("Fechar", "", { cls: "fechar", icon: "fechar", click: () => { closeMenus(); render(); } }));
+  m.replaceChildren(...items, btn("Fechar", "", { cls: "fechar", icon: "fechar", click: backToPlan }));
+  $("zones").className = "panel";
   m.className = "menu panel show";
   drawCoach();
 }
@@ -362,9 +467,9 @@ function openPassMenu() {
   const o = atPlan(() => actionOptions(s!, p.id));
   const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, style, getPlayer(s!, id)))));
   showMenu([
-    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: "passe", click: () => { plan.passStyle = "rasteiro"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: "alto", click: () => { plan.passStyle = "alto"; plan.step = "pass"; closeMenus(); render(); } }),
-    btn("No espaço", "casa vazia", { icon: "espaco", click: () => { plan.passStyle = "espaco"; plan.step = "passCell"; closeMenus(); render(); } }),
+    btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: "passe", click: () => { plan.passStyle = "rasteiro"; pick("pass"); } }),
+    btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: "alto", click: () => { plan.passStyle = "alto"; pick("pass"); } }),
+    btn("No espaço", "casa vazia", { icon: "espaco", click: () => { plan.passStyle = "espaco"; pick("passCell"); } }),
   ]);
 }
 
@@ -430,9 +535,15 @@ function openZones(keeperRead = false) {
     };
     goal.appendChild(b);
   }
+  $("menu").className = "menu panel";
   $("zones").className = "panel show";
   drawCoach();
 }
+
+recolhivel("jogada", "jogadaBtn");
+recolhivel("efeitos", "efeitosBtn");
+recolhivel("me", "meBtn", "aberto");
+$("zonesBack").addEventListener("click", backToPlan);
 
 // ---------- clique no campo ----------
 
@@ -479,16 +590,10 @@ function onFieldClick(playerId: string | null, cell: Cell | null) {
     default:
       // mover: clicar numa casa verde (ou de novo na mesma para desfazer)
       if (cell && moveCells(s, p.id, plan.sprint).some((c) => eq(c, cell))) {
-        plan.move = plan.move && eq(plan.move, cell) ? null : cell;
-        // trocou de lugar: a ação escolhida pode não valer mais; andar sozinho já pode ser confirmado ("Ficar")
-        plan.action = plan.move ? { kind: "nada" } : null;
-        plan.step = plan.move ? "ready" : "action";
-        render();
+        setMove(plan.move && eq(plan.move, cell) ? null : cell);
       } else if (playerId === p.id) {
-        plan.move = null;
         plan.action = null;
-        plan.step = "action";
-        render();
+        setMove(null);
       }
   }
 }
@@ -626,6 +731,8 @@ function renderHud(msg: StateMsg) {
   $("feed").replaceChildren(...msg.feed.map((t) => Object.assign(document.createElement("div"), { textContent: t })));
 
   const p = you ? getPlayer(st, you) : null;
+  const acabou = renderEfeitos(st.finished ? null : p, mine);
+  if (acabou.length) banner(`Acabou: ${acabou.join(" e ")}`, "info", 1300);
   $("me").classList.toggle("show", !!p);
   if (p) {
     const lin = p.lineages[0] ? getLineage(p.lineages[0]) : null;
@@ -640,7 +747,7 @@ function renderHud(msg: StateMsg) {
     const tier = staminaTier(p.folego, fmax);
     $("folegoN").textContent = `${Math.round(p.folego)}/${fmax}${tier === "cansado" || tier === "exausto" ? ` · ${STAMINA_TIER_LABEL[tier]}` : ""}`;
     $("folego").dataset.tier = tier;
-    $("fluxoN").textContent = String(Math.round(p.fluxo));
+    $("fluxoN").textContent = p.fluxo >= FLOW.max ? "Cheio: pode usar" : `${Math.round(p.fluxo)}/${FLOW.max}`;
     ($("folego").firstElementChild as HTMLElement).style.width = `${Math.min(100, (p.folego / fmax) * 100)}%`;
     ($("fluxo").firstElementChild as HTMLElement).style.width = `${p.fluxo}%`;
     $("fluxo").classList.toggle("full", p.fluxo >= FLOW.max);
@@ -815,7 +922,7 @@ function onLobby(msg: LobbyMsg) {
     $("end").classList.remove("show");
     $("plan").classList.remove("show");
     $("me").classList.remove("show");
-    if (s) { stage.resetTokens(); s = null; you = null; }
+    if (s) { stage.resetTokens(); s = null; you = null; renderEfeitos(null, false); renderJogada(); }
   }
   if ($("drill").classList.contains("show")) return;
   renderLobby(msg, sendMsg);
@@ -835,7 +942,7 @@ function onEvRoom(msg: EvRoomMsg) {
   $("end").classList.remove("show");
   $("plan").classList.remove("show");
   $("me").classList.remove("show");
-  if (s) { stage.resetTokens(); s = null; you = null; }
+  if (s) { stage.resetTokens(); s = null; you = null; renderEfeitos(null, false); renderJogada(); }
   renderEvRoom(msg, sendMsg);
 }
 
