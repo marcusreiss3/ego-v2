@@ -223,7 +223,7 @@ export const PASS_ADMIN_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody
       type: ApplicationCommandOptionType.Subcommand,
       options: [
         { name: "id", description: "Temporada", type: ApplicationCommandOptionType.String, required: true, max_length: 30 },
-        { name: "arquivo", description: "JSON (modelo em docs/passe-temporada-exemplo.json)", type: ApplicationCommandOptionType.Attachment, required: true },
+        { name: "arquivo", description: "JSON (modelo em packages/content/src/temporadas/temporada-1.json)", type: ApplicationCommandOptionType.Attachment, required: true },
       ],
     },
     {

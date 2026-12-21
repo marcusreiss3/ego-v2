@@ -1,7 +1,7 @@
 {
   "name": "Temporada 1",
-  "startsAt": "2027-01-04T00:00:00-03:00",
-  "endsAt": "2027-03-01T00:00:00-03:00",
+  "startsAt": "2026-12-21T00:00:00-03:00",
+  "endsAt": "2027-02-15T00:00:00-03:00",
   "premiumPrice": 550,
   "claimDays": 7,
   "xpBands": [

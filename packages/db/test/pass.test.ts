@@ -1,7 +1,6 @@
-import { PASS_LEVELS, passXpForLevel, type PassReward, type PassSeasonData } from '@ego/content';
-import { readFileSync } from 'node:fs';
+import { PASS_LEVELS, TEMPORADA_1, passXpForLevel, type PassReward, type PassSeasonData } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { openDb, type Repo } from '../src/index';
+import { aplicarLancamentos, openDb, type Repo } from '../src/index';
 
 const DAY = 86_400_000;
 const T0 = Date.UTC(2026, 11, 1, 12);
@@ -216,10 +215,9 @@ describe('Passe de Batalha: premium e resgates', () => {
 });
 
 describe('Passe de Batalha: giros e visuais exclusivos', () => {
-  it('a temporada de exemplo importa completa', () => {
+  it('a Temporada 1 importa completa', () => {
     const { db } = world();
-    const raw = JSON.parse(readFileSync(new URL('../../../docs/passe-temporada-exemplo.json', import.meta.url), 'utf8'));
-    expect(db.pass.importSeason('t1', raw).ok).toBe(true);
+    expect(db.pass.importSeason('t1', TEMPORADA_1).ok).toBe(true);
     expect(db.pass.season('t1')!.problems).toEqual([]);
   });
 
@@ -241,5 +239,19 @@ describe('Passe de Batalha: giros e visuais exclusivos', () => {
     expect(db.pass.buyPremium('a').ok).toBe(true);
     expect(db.pass.claim('a', 1, 'premium').ok).toBe(true);
     expect(db.premium.catalog('a').find((x) => x.def.id === 'aura-desafiante')!.owned).toBe(true);
+  });
+});
+
+describe('Lançamento da Temporada 1', () => {
+  it('importa, publica e abre a Vitrine Secreta uma vez só', () => {
+    const db = openDb(':memory:', { now: () => Date.parse('2026-12-22T12:00:00-03:00') });
+    db.createCharacter({ discordId: 'a', name: 'A', lineage: 'isagi' });
+    expect(db.weekly.config().enabled).toBe(false);
+    const log = aplicarLancamentos(db);
+    expect(log.join(' ')).toContain('temporada publicada');
+    expect(db.pass.active()?.id).toBe('temporada-1');
+    expect(db.weekly.config().enabled).toBe(true);
+    expect(db.weekly.view('a').visible).toBe(true);
+    expect(aplicarLancamentos(db)).toEqual([]);
   });
 });

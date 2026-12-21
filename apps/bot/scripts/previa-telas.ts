@@ -2,7 +2,7 @@
 // Não fala com o Discord. Uso (de apps/bot): node --import tsx scripts/previa-telas.ts <pasta-de-saída> [filtro]
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import sharp from "sharp";
-import { REGIONAL_TEAMS, allLineages, rollItem, type GearSlot, type ItemRarity, type PassReward } from "@ego/content";
+import { REGIONAL_TEAMS, TEMPORADA_1, allLineages, rollItem, type GearSlot, type ItemRarity, type PassReward } from "@ego/content";
 import { openDb, emptyLine } from "@ego/db";
 import * as A from "../src/art/telas";
 import * as EA from "../src/event-art";
@@ -65,9 +65,8 @@ repo.grantShards(uid, 1200, "apoio");
 repo.premium.deliverPaid(uid, "aura-rubra", 0, "teste", "teste");
 repo.premium.setFirstPurchase(true, 50);
 repo.weekly.setConfig({ enabled: true, discount: { enabled: true } });
-// recompensas da temporada de exemplo (docs/passe-temporada-exemplo.json), as mesmas que a staff importa
-const exemplo = JSON.parse(readFileSync(new URL("../../../docs/passe-temporada-exemplo.json", import.meta.url), "utf8")) as { rewards: { free: Record<string, PassReward>; premium: Record<string, PassReward> } };
-const { free, premium } = exemplo.rewards;
+// recompensas da Temporada 1, as mesmas que entram no ar
+const { free, premium } = TEMPORADA_1.rewards as unknown as { free: Record<string, PassReward>; premium: Record<string, PassReward> };
 repo.pass.saveSeason("t1", { name: "Temporada 1", startsAt: Date.now() - 1000, endsAt: Date.now() + 30 * 86_400_000, rewards: { free, premium } });
 const pub = repo.pass.publish("t1", "staff");
 if (!pub.ok) throw new Error(pub.error);

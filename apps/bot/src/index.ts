@@ -23,7 +23,7 @@ import {
   type ItemRarity,
   type MaterialId,
 } from "@ego/content";
-import { nomeDoBanco, openDb, paymentsConfigured, type Repo } from "@ego/db";
+import { aplicarLancamentos, nomeDoBanco, openDb, paymentsConfigured, type Repo } from "@ego/db";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, missionsRows, notificationScene } from "./progress-screens";
 import {
   ApplicationCommandOptionType,
@@ -67,6 +67,8 @@ const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
 const repo: Repo = openDb(DB_FILE, { paymentsReady: paymentsConfigured });
+// temporada do passe, vitrine e outras mudanças de dados que entram no ar com a versão nova (uma vez por banco)
+for (const linha of aplicarLancamentos(repo)) console.log(`[lançamento] ${linha}`);
 
 // ---------- comandos ----------
 
