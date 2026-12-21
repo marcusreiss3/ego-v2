@@ -23,16 +23,17 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.0";
-const SUBTITULO = "Acréscimos e Batido na partida, Regionais todo dia, RP que paga XP e o metrô entre Tokyo e Kyoto.";
+const VERSAO = "Patch Note 1.1";
+const SUBTITULO = "Temporada 1 do Passe de Batalha, a Vitrine Secreta aberta, regiro de traço e mais XP nas missões.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "5fac8c0";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
+// 1.1 (rascunho, ainda não no #update-logs): teste da staff em #chat-adm 1513669757365260500, 21/12/2026: MSG_IDS=1584689524615807037,1584689528419909744
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
-const CAPA = "";
+const CAPA = "assets/art/anuncio-temporada-1.webp";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
 const AVISO = "";
 
@@ -49,62 +50,51 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
+  { icone: "passe-temporada", titulo: "Passe de Batalha · Temporada 1", linhas: [
+    "[+] **A Temporada 1 está no ar**: **50 níveis**, com as trilhas **Gratuita** e **Premium** subindo juntas, até <t:1802660400:D> (<t:1802660400:R>).",
+    "[+] XP de passe sai de **partidas, treinos, missões, mensagens de RP e eventos**. Ele não tira nada do XP do personagem.",
+    "[+] Trilha Gratuita: giros grátis de **linhagem**, **Flow** e **traço**, equipamentos raros e épicos e um {raridade-lendaria} **lendário no nível 50**.",
+    "[+] Premium por {moeda-premium} **550 Ego Shards**: **Moldura Desafiante** no nível 1, **Aura do Desafiante** no nível 50 e o {fluxo} **Flow Coroa do Campeão** no 45, os três exclusivos do passe.",
+    "[+] No Premium também entram mais giros, equipamentos épico e lendário, {essencia-lendaria} essências até lendária e 4 visuais da loja.",
+    "[~] Comprou o Premium no meio da temporada? Tudo o que você já passou **fica pronto para resgatar na hora**.",
+    "[~] Os giros grátis ficam guardados até você usar: linhagem no `/giro`, Flow no portal (a partir do **nível 15**) e traço no `/perfil` ou no portal.",
+    "[~] Onde: `/passe` ou no portal, em **Perfil → Passe de Batalha**.",
+  ] },
+  { icone: "loja", titulo: "Vitrine Secreta e visuais", linhas: [
+    "[+] **A Vitrine Secreta abriu**: toda semana, **5 cartas viradas só para você**, sorteadas entre os visuais que você ainda não tem.",
+    "[+] As cartas são **3D**: brilho e película holográfica crescem com a raridade, e revelar uma Lendária ou Mítica escurece a sala. Tem **Revelar todas**.",
+    "[~] A frente da carta mostra o visual **animado no seu jogador**. O preço fica **fixo até a próxima troca**, e às vezes vem com desconto.",
+    "[~] **Auras, trilhas, entradas e comemorações refeitas** em campo, com efeitos novos. A trilha agora aparece em **qualquer movimento**.",
+    "[~] Visual é **só aparência**. Os exclusivos do passe não aparecem na Vitrine.",
+    "[~] Onde: portal, em **Shards → Vitrine Secreta**, ou `/loja-premium`.",
+  ] },
+  { icone: "ficha-traco", titulo: "Traços", linhas: [
+    "[+] **Regirar traço**: no portal, aba Traços, escolha um traço seu e toque em **Regirar** ({moeda-premium} **150 Ego Shards**). O traço sorteado entra no lugar desse.",
+    "[~] Pode sair um traço pior: o portal pede confirmação antes.",
+    "[~] Os giros de traço grátis (código, boost e passe) **continuam valendo** e não são gastos pela compra.",
+  ] },
+  { icone: "missao", titulo: "Missões", novaParte: true, linhas: [
+    "[~] Missão diária: **50 → 125 XP** cada, e o bônus diário também.",
+    "[~] Missão semanal: **150 → 500 XP** cada. Bônus semanal: **200 → 700 XP**.",
+    "[~] As missões já sorteadas e ainda não começadas **passam para o XP novo**.",
+  ] },
   { icone: "acao-chute", titulo: "Partida", linhas: [
-    "[+] **Batido**: quem é driblado ou perde a bola no desarme ou no drible **não desarma nem reage até o próximo turno do próprio time**. Fim do pingue-pongue de desarme.",
-    "[~] Driblado no giro não fica Batido.",
-    "[~] Com a bola, o portador tem **turno de foco a cada 2 turnos** do time (eram 3). Na defesa continua 3.",
-    "[+] **Acréscimos**: se o tempo acaba com ataque no terço final, o lance continua até terminar (gol, bola perdida ou chute defendido), por **até 3 turnos**.",
-    "[~] Nos acréscimos **joga sempre quem está com a bola**, e só as ações do ataque gastam os 3 turnos.",
-    "[~] Técnica de passe sem corte **não é mais interceptada**: Passe Milimétrico (Sae), Calcanhar (Bachira) e Goleiro-Linha (Gagamaru).",
+    "[~] **Batido** dura até **o driblador jogar de novo** (ou quem tomou a bola), no máximo 3 turnos do seu time.",
+    "[~] Rebote espalmado: o goleiro que chega na bola solta **fica com ela**. Antes ela travava embaixo dele.",
+    "[~] **Assistência** conta enquanto quem recebeu fica com a bola até o gol. Passe no espaço também conta.",
+    "[~] Drible certo no goleiro leva a bola para o **gol vazio** na mesma jogada. Quem estiver na linha ainda pode bloquear.",
   ] },
   { icone: "confronto-vs", titulo: "Activity", linhas: [
-    "[+] **HUD novo**: placar azul, ações numa fileira só e o painel que cobria o campo saiu. O tamanho acompanha a janela.",
-    "[+] Fila **\"Depois:\"** com os próximos 4 a jogar (★ = turno de foco).",
-    "[+] Etiqueta **\"Batido!\"** sobre quem ficou para trás e banner próprio nos acréscimos.",
-    "[+] **Cut-in de técnica** com o olhar de cada uma das **21 linhagens**.",
-    "[+] **Uma arena por campeonato**: Liga Nacional, Blue Lock, Liga Neo e Copa do Mundo, escolhida no saguão. Só aparência: as regras são as mesmas.",
-    "[+] Tutorial com **aula jogável**.",
+    "[+] No saguão, **cada jogador escolhe time e posição** clicando no campo. Quem não escolhe entra no primeiro lugar livre.",
+    "[~] Trocar o **modo** (3v3 a 5+G) ou o **tipo** (contra bots ou entre jogadores) vale para a sala toda.",
   ] },
   { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[~] **Uma rodada por dia**, com a sala aberta das **15h às 20h**: inscrições, sorteio, 3 dias de grupos, semifinais e final.",
-    "[~] A partida começa quando **a maioria de cada escola aceitar**, ou sozinha no limite. Última chamada **1h antes** do limite.",
-    "[+] Toda **segunda, a partir das 10h**, os Regionais da semana abrem sozinhos no canal de eventos.",
-    "[~] A 1ª rodada é **no dia seguinte ao anúncio**. As inscrições fecham **3h antes**, no sorteio.",
-    "[~] O anúncio marca o cargo **Sem Clube**, e cada rodada marca o cargo das escolas que jogam.",
-    "[+] Escolher escola nos Regionais entrega o **cargo da academia**.",
+    "[~] **6 vagas por escola**: 5 de linha e **1 exclusiva de goleiro**. As inscrições já feitas continuam valendo.",
   ] },
-  { icone: "treino", titulo: "RP e XP", linhas: [
-    "[+] **Mensagem de RP paga XP**: **15 a 30 XP** sorteados por mensagem, até **500 XP por dia**, sem precisar de outro jogador.",
-    "[-] Saem os blocos de 10 minutos, as cenas e o canal de treino como forma de ganhar XP de RP.",
-    "[~] **10 mensagens** no dia valem como o treino do dia.",
-    "[~] Missão Narrativa: **5 mensagens por dia** e **30 por semana**.",
-  ] },
-  { icone: "proxima", titulo: "Mundo", linhas: [
-    "[+] **Metrô entre Tokyo e Kyoto**: viagem de **5 minutos, de graça**, pelo painel fixo ou pelo `/metro` nos canais do metrô.",
-    "[~] O trem mostra o trajeto andando e a contagem até a chegada. A viagem continua se o bot reiniciar.",
-    "[~] Ficha aprovada entrega **Registrado**, **Em Tokyo**, **Sem Clube** e **Japonês**, e abre os canais de RP de Tokyo.",
-  ] },
-  { icone: "giro", titulo: "Linhagens", linhas: [
-    "[+] **Giro animado** com vídeo próprio para Isagi, Kaiser, Nagi, Barou, Lorenzo, Gagamaru, Sae, Loki e Lavinho.",
-    "[+] **Carta própria para as 21 linhagens**. Lavinho, Loki, Nagi, Barou, Lorenzo e Reo ganharam cartas refeitas.",
-  ] },
-  { icone: "portal", titulo: "Telas e site", linhas: [
-    "[+] **Telas em imagem**, desenhadas com os seus dados: perfil, atributos, giro, mochila, missões, treino, ranking, passe, loja e Regionais.",
-    "[~] Escudos das **8 escolas** refeitos.",
-    "[+] **Portal refeito**: Jogador, Mochila e Guias novos, versão para celular e árvore de habilidades com a arte das **62 técnicas**.",
-    "[+] Missões e Passe ganharam abas próprias no site.",
-    "[+] Mensagem fixa no canal do site com um **Abrir** por sistema, que cai direto na aba certa.",
-  ] },
-  { icone: "moeda-premium", titulo: "Ego Shards", novaParte: true, linhas: [
-    "[~] Espaço de traço: **250** (2º) e **500** (3º).",
-    "[~] Giro de Flow: **100**.",
-    "[~] Visuais: {raridade-comum} **150** · {raridade-rara} **300** · {raridade-epica} **500** · {raridade-lendaria} **850** · {raridade-mitica} **1.500**.",
-    "[+] Código **RELANÇAMENTO** no `/codigo`: **2 giros** de linhagem, **2** de Flow e **2** de traço, guardados até você usar.",
-  ] },
-  { icone: "presente", titulo: "Boost", linhas: [
-    "[+] 1º boost: **250 Ego Shards**. 2º: **+250**, 1 giro de traço e 2 de linhagem. Do 3º em diante: **+250** cada.",
-    "[+] Todo mês, enquanto impulsiona: **200 Ego Shards por boost ativo**.",
-    "[~] Cada boost paga **uma vez por conta**: tirar e dar de novo não paga outra vez.",
+  { icone: "portal", titulo: "Telas e guias", linhas: [
+    "[+] O top 3 do `/ranking` mostra a **foto da ficha** no pódio.",
+    "[~] A resposta do `/giro` aparece **só para quem usou**.",
+    "[+] Guias novos no portal: **Efeitos da partida** e o **aprimoramento** na Mochila (custos, garantia e o que cada nível dá).",
   ] },
 ];
 
