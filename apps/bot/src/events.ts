@@ -183,11 +183,11 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
     return msg;
   }
 
-  /** Avisa no canal do evento que a 1ª rodada mudou (inscritos e, antes do sorteio, o Sem Clube; depois, as escolas). */
+  /** Avisa no canal do evento que a 1ª rodada mudou: marca só cargos (antes do sorteio o Sem Clube; depois, as escolas). */
   async function announceReschedule(ev: EventRow, times: number[]) {
     refreshAnnouncement(ev.id);
-    const ids = repo.events.entries(ev.id).map((x) => x.discordId).filter((x) => /^\d+$/.test(x));
-    const roles = ev.status === "inscricoes" ? [SEM_CLUBE] : [...new Set(repo.events.entries(ev.id).map((x) => CARGO_ESCOLA[x.team]).filter(Boolean))];
+    const escolas = [...(ev.data.groups?.A ?? []), ...(ev.data.groups?.B ?? [])];
+    const roles = ev.status === "inscricoes" ? [SEM_CLUBE] : escolas.map((t) => CARGO_ESCOLA[t]).filter(Boolean);
     const janela = repo.events.windowMs(ev);
     const linhas =
       ev.status === "inscricoes"
@@ -195,9 +195,9 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos) {
         : times.map((t, k) => `${e("bola")} ${k + 1}ª rodada: **${ts(t, "F")}**`).join("\n") + `\n-# Semifinais e final continuam um dia depois de cada fase.`;
     const parts = [
       text(`## ${e("calendario-evento")} Mudança no cronograma — Jogos Regionais\nA 1ª rodada mudou de horário.\n\n${linhas}${janela ? `\n-# A sala abre nesse horário e a partida pode começar até ${duracao(janela / 60_000)} depois.` : ""} · horários no seu fuso`),
-      text([...roles.map((r) => `<@&${r}>`), ...ids.map((x) => `<@${x}>`)].join(" ") || "-# Ninguém inscrito ainda."),
+      text(roles.map((r) => `<@&${r}>`).join(" ")),
     ];
-    return post(ev, parts, EVENT_COLOR, { mentions: ids, roles });
+    return post(ev, parts, EVENT_COLOR, { roles });
   }
 
   /**
