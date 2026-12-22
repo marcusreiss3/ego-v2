@@ -17,7 +17,7 @@
 | Na obra | No servidor | Dia |
 | --- | --- | --- |
 | **Convite**: Ego chama 300 atacantes | Convite no fim dos Regionais, com inscrição por função | sábado a segunda, 15h |
-| **Teste de Entrada**: pega-pega com bola, salas de 12, 136 segundos; quem está marcado no fim sai | O mesmo jogo, em 17 turnos de 8 segundos (136 s). O último não sai: vai para o fim do ranking e cai no Time Z | segunda |
+| **Teste de Entrada**: pega-pega com bola, salas de 12, 136 segundos; quem está marcado no fim sai | O mesmo jogo, em 17 turnos (cada um vale 8 s da história: 136 s). 1 ponto por turno sem a marca e 1 por defesa; acertar não pontua. Desempate: turnos a até 3 casas do marcado sem ser pego. O último não sai: vai para o fim do ranking e cai no Time Z | segunda |
 | **1ª Seleção**: blocos de 5 times (V a Z), todos contra todos; passam 2 times e o artilheiro de cada eliminado | Blocos de 5 times de 5 + goleiro. Passam os 2 primeiros; as outras vagas vão para as melhores Notas, de qualquer função | terça e quarta |
 | **2ª Seleção, etapa 1**: 100 gols em 90 minutos contra o Blue Lock Man, que endurece aos 30 e aos 60 | **Prova dos 100**: 100 pontos no treino da própria função, com os mesmos degraus | quinta |
 | **2ª Seleção, etapa 2**: formar trios | Cada um marca até 3 preferências. Escolha mútua vale primeiro; o resto segue o ranking | quinta, até 21h |

@@ -769,6 +769,13 @@ function renderHud(msg: StateMsg) {
       const wonEv = !!myTeam && winner === myTeam;
       const side = (t: "A" | "B") => (ev ? (t === "A" ? ev.home.name : ev.away.name) : t === "A" ? "Azul" : "Vermelho");
       $("endText").innerHTML = `${wonEv ? icon("trofeu-regional", "ico big") : ""}${winner === "draw" ? "Empate" : wonEv ? "Vitória!" : `${side(winner as "A")} venceu`} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
+      // a final contra o Sub-20 termina com uma cena: a do êxtase ou a da derrota
+      const cena = ev?.away.id === "sub20" ? (winner === "A" ? "vitoria" : "derrota") : null;
+      end.classList.toggle("cena", !!cena);
+      end.classList.toggle("vitoria", cena === "vitoria");
+      end.classList.toggle("derrota", cena === "derrota");
+      $("endArt").style.backgroundImage = cena ? `url(/arte/cena-bl-${cena}.webp)` : "";
+      if (cena) $("endText").textContent = `${cena === "vitoria" ? "O Japão mudou" : "Faltou ego"} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
       const cfg = msg.cfg;
       $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.campo ? `${CAMPO_INFO[cfg.campo].nome} · ` : ""}${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
       ($("endAgain") as HTMLButtonElement).style.display = ev ? "none" : "";

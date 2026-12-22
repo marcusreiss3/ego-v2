@@ -189,9 +189,13 @@ export const PEGA = {
   h: 9,
   /** Jogadores por sala. */
   size: 12,
-  turnMs: 8_000,
-  /** 17 × 8 s = 136 s, o tempo médio que um jogador fica com a bola numa partida. */
+  /** Tempo real de um turno: ver o que aconteceu (`showMs`) e escolher (o resto). */
+  turnMs: 15_000,
+  showMs: 3_500,
+  /** Cada turno vale 8 s da história: 17 × 8 = 136 s, o tempo médio que um jogador fica com a bola numa partida. */
   turns: 17,
+  /** Distância do marcado que conta como "no perigo" (desempate do Teste). */
+  risk: 3,
   /** Wild Card: turnos até alguém sair. */
   survivalTurns: 4,
 } as const;

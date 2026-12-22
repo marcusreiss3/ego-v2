@@ -32,7 +32,7 @@ const em = (iso: string) => (vi.useFakeTimers({ toFake: ['Date'] }), vi.setSyste
 describe('Blue Lock no bot', () => {
   it('toda capa do Codex vira imagem na largura certa', async () => {
     const artes = readdirSync(new URL('../assets/art/', import.meta.url)).filter((f) => f.startsWith('bl-')).map((f) => f.slice(0, -5));
-    expect(artes).toHaveLength(7);
+    expect(artes).toHaveLength(8);
     for (const a of artes) {
       const partes = await capaDoDia(a, { titulo: 'Teste de Entrada', rotulo: 'Dia 1 de 7', icone: 'bola' });
       expect((await sharp(partes[0]).metadata()).width).toBeGreaterThanOrEqual(1000);

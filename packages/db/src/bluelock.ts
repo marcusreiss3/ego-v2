@@ -49,6 +49,7 @@ import {
 import {
   createPega,
   createProva,
+  pegaPlaces,
   pegaRanking,
   provaAttempt,
   provaAuto,
@@ -1144,9 +1145,9 @@ export function createBlueLockStore(d: BlDeps) {
           for (let i = 0; i < missing.length; i += 12) {
             const ids = missing.slice(i, i + 12).map((p) => p.discordId);
             const es = [...ids, ...store.pegaBots(12 - ids.length)].map((r) => store.pegaEntry(ed, r)).filter((x): x is PegaEntry => !!x);
-            pegaRanking(simulatePega(createPega('tempo', es, `teste-${id}-${i}`))).forEach((p, k) => {
+            pegaPlaces(simulatePega(createPega('tempo', es, `teste-${id}-${i}`))).forEach(({ p, place }) => {
               const who = missing.find((x) => x.discordId === p.id);
-              if (who) who.data.pega = [{ place: k + 1, size: es.length, live: false }];
+              if (who) who.data.pega = [{ place, size: es.length, live: false }];
             });
           }
           for (const p of ps) p.data.reach = 's1';

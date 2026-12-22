@@ -22,6 +22,7 @@ await grava("carta-verso.webp", "verso", { height: 420 }, 82);
 await grava("emblema-nivel.webp", "emblema", { width: 600 }, 84);
 for (const p of ["camisa", "finalizacao"]) for (const v of ["", "-mulher"]) if (existsSync(`${de}pose-${p}${v}.webp`)) await grava(`pose-${p}${v}.webp`, `jogador-${p}${v}`, { height: 900 }, 84);
 // cenas e poses das missões
+for (const c of ["vitoria", "derrota"]) await grava(`bl-${c}.webp`, `cena-bl-${c}`, { width: 1100 }, 78);
 for (const c of ["regional", "final"]) await grava(`banner-${c}.webp`, `cena-${c}`, { width: 900 }, 76);
 for (const p of ["drible", "passe", "defesa", "reflexo"]) await grava(`pose-${p}.webp`, `jogador-${p}`, { height: 620 }, 84);
 // desenho de cada técnica (assets/skills/<linhagem>-<técnica>.webp); as evoluções usam o mesmo

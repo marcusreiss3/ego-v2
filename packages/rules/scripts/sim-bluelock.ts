@@ -1,7 +1,7 @@
 // Medidas do Blue Lock: pega-pega e Prova dos 100 por função, e a tabela de desempenho por função em cada campo
 // (BL_NOTE_BASE em packages/content/src/bluelock.ts). Uso: node --import tsx scripts/sim-bluelock.ts [partidas]
 import { BL_FORMAT, blBotIds, fitLineup, getBlBot, lineMode, performanceScore, PROVA_DRILLS, slotAs6v6, type BlRole } from '@ego/content';
-import { createPega, createProva, pegaRanking, provaAuto, provaScore, rosterSetup, schoolBotRoster, simulateFormat, simulatePega } from '../src/index';
+import { createPega, createProva, pegaPlaces, pegaRanking, provaAuto, provaScore, rosterSetup, schoolBotRoster, simulateFormat, simulatePega } from '../src/index';
 
 const N = Number(process.argv[2] ?? 300);
 const ROLES: BlRole[] = ['1', '2', '3', '4', '5', 'G'];
@@ -12,7 +12,7 @@ const surv: Record<string, number> = {};
 for (let k = 0; k < N; k++) {
   const lv = [5, 8, 12, 18][k % 4];
   const es = ROLES.flatMap((r) => [0, 1].map((j) => ({ id: `${r}-${j}`, name: r, attrs: schoolBotRoster(pick(r, k + j * 3), lv).attrs })));
-  pegaRanking(simulatePega(createPega('tempo', es, `a${k}`))).forEach((p, i) => (place[p.name] ??= []).push(i + 1));
+  pegaPlaces(simulatePega(createPega('tempo', es, `a${k}`))).forEach(({ p, place: n }) => (place[p.name] ??= []).push(n));
   const w = pegaRanking(simulatePega(createPega('sobrevive', es, `b${k}`)))[0];
   surv[w.name] = (surv[w.name] ?? 0) + 1;
 }

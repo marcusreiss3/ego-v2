@@ -4,7 +4,7 @@
 import type { WebSocket } from "ws";
 import { BL_PHASE_LABEL, BL_REACH_LABEL, BL_RULES, BL_STATUS_LABEL, DRILL_DEFS, LINEUP_LABEL, PEGA, PROVA, PROVA_DRILLS, blTeam, blTeamIcon, isBotRef, provaDc, type DrillId } from "@ego/content";
 import type { BlEdition, BlMatch, Repo } from "@ego/db";
-import { createPega, pegaAlive, pegaPlayer, pegaRanking, pegaTurn, provaChances, provaPoints, type PegaEntry, type PegaEvent, type PegaInput, type PegaState, type ProvaState, type RollView } from "@ego/rules";
+import { createPega, pegaAlive, pegaPlaces, pegaPlayer, pegaRanking, pegaTurn, provaChances, provaPoints, type PegaEntry, type PegaEvent, type PegaInput, type PegaState, type ProvaState, type RollView } from "@ego/rules";
 
 export interface PegaRoom {
   id: string;
@@ -30,7 +30,7 @@ export interface PegaRoom {
 /** Só para testes: turno mais curto. */
 const TURN_MS = Number(process.env.PEGA_TURN_MS) || PEGA.turnMs;
 /** Parte do turno em que a tela mostra o que aconteceu (o resto é para escolher). */
-const ANIM_MS = Math.min(2000, TURN_MS / 4);
+const ANIM_MS = Math.min(PEGA.showMs, TURN_MS / 4);
 /** Espera por mais gente no Teste, contada da entrada do primeiro. */
 const WAIT_MS = Number(process.env.PEGA_WAIT_MS) || 30_000;
 
@@ -57,7 +57,6 @@ export function blueLockRooms(repo: Repo, send: (ws: WebSocket, msg: unknown) =>
       ready: Object.keys(r.inputs),
       openAt: r.openAt,
       turnEndsAt: r.turnEndsAt,
-      ranking: r.phase === "fim" && r.state ? pegaRanking(r.state).map((p) => p.id) : null,
     };
   };
   const cast = (r: PegaRoom) => {
@@ -119,10 +118,9 @@ export function blueLockRooms(repo: Repo, send: (ws: WebSocket, msg: unknown) =>
     r.phase = "fim";
     r.events = ev;
     r.inputs = {};
-    const order = pegaRanking(s);
-    if (r.matchId) B.finishWild(r.matchId, order.map((p) => p.id), false);
+    if (r.matchId) B.finishWild(r.matchId, pegaRanking(s).map((p) => p.id), false);
     // presente = mandou jogada em pelo menos um quarto dos turnos
-    else B.recordPega(r.editionId, order.flatMap((p, i) => (isBotRef(p.id) ? [] : [{ discordId: p.id, place: i + 1, size: order.length, live: (r.sent.get(p.id) ?? 0) >= PEGA.turns / 4 }])));
+    else B.recordPega(r.editionId, pegaPlaces(s).flatMap(({ p, place }) => (isBotRef(p.id) ? [] : [{ discordId: p.id, place, size: s.players.length, live: (r.sent.get(p.id) ?? 0) >= PEGA.turns / 4 }])));
     console.log(`[${r.id}] fim do pega-pega`);
     cast(r);
     rooms.delete(r.id);

@@ -170,6 +170,11 @@
       #end { inset: 0; display: none; place-items: center; background: rgba(5, 7, 14, .65); pointer-events: auto; z-index: 8; }
       #end.show { display: grid; }
       #end .panel { padding: 20px 26px; text-align: center; display: grid; gap: 12px; max-width: calc(100% - 32px); max-height: calc(100% - 24px); overflow-y: auto; }
+      #endArt { display: none; height: clamp(150px, 34dvh, 300px); margin: -20px -26px 0; background: center 12% / cover no-repeat; mask-image: linear-gradient(#000 72%, transparent); }
+      #end.cena #endArt { display: block; }
+      #end.cena .panel { width: min(640px, calc(100% - 32px)); }
+      #end.derrota { background: rgba(3, 5, 10, .86); } #end.derrota h2 { color: #aab4c8; }
+      #end.vitoria h2 { color: #f5c542; }
       #end h2 { margin: 0; font-size: 26px; display: flex; align-items: center; justify-content: center; gap: 8px; }
       #endStats { font-size: 13px; color: var(--muted); display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
       #endStats span { display: inline-flex; align-items: center; gap: 4px; }
@@ -433,13 +438,17 @@
       #pega { position: fixed; inset: 0; z-index: 31; display: none; place-items: center; padding: 12px; overflow: auto; background: #060914d9; }
       #pega.show { display: grid; }
       .pega-box { width: min(560px, 100%); padding: 16px 18px; display: grid; gap: 12px; text-align: center; }
-      .pega-box.jogo { width: min(760px, 100%, calc((100dvh - 330px) * 11 / 9 + 36px)); min-width: min(100%, 340px); padding: 12px; gap: 8px; }
+      .pega-box.jogo { width: min(760px, 100%, calc((100dvh - 356px) * 11 / 9 + 36px)); min-width: min(100%, 340px); padding: 12px; gap: 8px; }
       .pega-box h3 { margin: 0; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 20px; }
       .pega-box .ev-results { justify-content: center; }
       .pega-help { line-height: 1.45; }
       .pega-place { font-size: 20px; font-weight: 800; color: #22d3ee; }
       .pega-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; min-height: 18px; }
-      .pega-status { color: var(--muted); text-align: right; }
+      .pega-status { font-weight: 700; text-align: right; } .pega-status.hit { color: #ff8b97; }
+      .pega-rank { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; font-size: 12px; color: var(--muted); min-height: 16px; }
+      .pega-rank b { color: var(--text); } .pega-rank .you, .pega-rank .you b { color: var(--you); font-weight: 700; }
+      .pega-last { font-size: 15px; line-height: 1.4; min-height: 62px; padding: 9px 12px; border-radius: 10px; border: 1px solid #ff4d5e66; background: #2a1220; }
+      .pega-last small { display: block; color: #ff8b97; font-size: 11.5px; }
       .pega-time { height: 5px; border-radius: 3px; background: #1a2134; overflow: hidden; }
       .pega-time i { display: block; height: 100%; width: 100%; background: #22d3ee; transition: width .1s linear; }
       .pega-board { position: relative; width: 100%; aspect-ratio: 11 / 9; border-radius: 12px; overflow: hidden; border: 1px solid #22d3ee55;
@@ -465,12 +474,16 @@
       .pega-act { display: grid; gap: 8px; }
       .pega-act .drill-opts button.on { border-color: #22d3ee; background: #12304a; }
       .pega-ask { font-size: 13.5px; } .pega-ask.it { color: #ff8b97; }
-      .pega-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; max-height: 46dvh; overflow: auto; counter-reset: p; }
-      .pega-list li { counter-increment: p; display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 9px; background: #121828; font-size: 13px; }
-      .pega-list li::before { content: counter(p) "º"; min-width: 28px; color: var(--muted); font-weight: 700; }
+      .pega-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; max-height: 46dvh; overflow: auto; }
+      @media (min-width: 640px) { .pega-box.lista { width: 660px; } .pega-box.lista .pega-list { grid-template-rows: repeat(6, auto); grid-auto-flow: column; grid-auto-columns: 1fr; max-height: none; } }
+      .pega-list li { display: flex; align-items: center; gap: 8px; padding: 5px 9px; border-radius: 9px; background: #121828; font-size: 13px; }
+      .pega-n { min-width: 28px; text-align: left; color: var(--muted); font-weight: 700; }
+      .pega-who { display: grid; text-align: left; line-height: 1.25; min-width: 0; }
+      .pega-list strong { margin-left: auto; white-space: nowrap; color: #22d3ee; font-size: 14px; }
+      .pega-list em { color: #ff8b97; font-style: normal; }
       .pega-list li.you { border: 1px solid var(--you); }
       .pega-list .pega-face { width: 26px; }
-      .pega-list small { margin-left: auto; color: var(--muted); }
+      .pega-list small { color: var(--muted); }
       .prova-pts b { font-size: 46px; line-height: 1; color: #22d3ee; } .prova-pts small { color: var(--muted); margin-left: 6px; }
       .prova-bar { position: relative; height: 12px; border-radius: 6px; background: #1a2134; overflow: hidden; }
       .prova-bar i { display: block; height: 100%; background: linear-gradient(90deg, #3b6cff, #22d3ee); transition: width .4s; }
@@ -529,6 +542,7 @@
 
     <div id="end" class="hud">
       <div class="panel">
+        <div id="endArt"></div>
         <h2 id="endText"></h2>
         <div id="endMode" class="note"></div>
         <div id="endStats"></div>

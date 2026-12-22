@@ -19,9 +19,12 @@ export interface PegaEntry {
 export interface PegaPlayer extends Required<Omit<PegaEntry, 'portrait'>> {
   portrait: string | null;
   pos: Cell;
+  /** 1 por turno terminado sem a marca + 1 por defesa. Acertar alguém não pontua: só livra da marca. */
   score: number;
   /** Turnos terminados com a marca. */
   taggedTurns: number;
+  /** Turnos terminados perto do marcado sem ser pego: desempata a pontuação. */
+  risk: number;
   hits: number;
   dodges: number;
   /** Turno em que saiu (Wild Card); null = em jogo. */
@@ -70,7 +73,7 @@ export function createPega(mode: PegaState['mode'], entries: PegaEntry[], seed: 
     const j = Math.floor(r() * (i + 1));
     [cells[i], cells[j]] = [cells[j], cells[i]];
   }
-  const players = entries.map((e, i): PegaPlayer => ({ id: e.id, name: e.name, attrs: { ...e.attrs }, profile: e.profile ?? DEFAULT_PROFILE, portrait: e.portrait ?? null, lives: e.lives ?? 0, pos: cells[i % cells.length], score: 0, taggedTurns: 0, hits: 0, dodges: 0, outAt: null }));
+  const players = entries.map((e, i): PegaPlayer => ({ id: e.id, name: e.name, attrs: { ...e.attrs }, profile: e.profile ?? DEFAULT_PROFILE, portrait: e.portrait ?? null, lives: e.lives ?? 0, pos: cells[i % cells.length], score: 0, taggedTurns: 0, risk: 0, hits: 0, dodges: 0, outAt: null }));
   return { mode, turn: 0, maxTurns: mode === 'tempo' ? PEGA.turns : PEGA.survivalTurns * 60, players, tagged: players[Math.floor(r() * players.length)].id, finished: players.length < 2, rng };
 }
 
@@ -160,16 +163,21 @@ export function pegaTurn(s: PegaState, inputs: Record<string, PegaInput>): PegaE
     ev.push({ t: 'attack', by: it.id, target: target.id, weapon, stance, hit: r.success, roll: r.die.face, bonus: n.bonus, dc: n.dc, chance: r.chance });
     if (r.success) {
       it.hits++;
-      it.score += 2;
       s.tagged = target.id;
       ev.push({ t: 'tag', from: it.id, to: target.id });
     } else {
       target.dodges++;
-      target.score += 2;
+      target.score++;
     }
   }
   s.turn++;
-  for (const p of alive) p.id === s.tagged ? p.taggedTurns++ : (p.score += 1);
+  for (const p of alive) {
+    if (p.id === s.tagged) p.taggedTurns++;
+    else {
+      p.score++;
+      if (p !== it && pegaDist(p.pos, it.pos) <= PEGA.risk) p.risk++;
+    }
+  }
   if (s.mode === 'sobrevive' && s.turn % PEGA.survivalTurns === 0) {
     const out = pegaPlayer(s, s.tagged)!;
     if (out.lives > 0) {
@@ -197,10 +205,21 @@ export function pegaTurn(s: PegaState, inputs: Record<string, PegaInput>): PegaE
   return ev;
 }
 
-/** Do melhor ao pior. Teste: pontos, e quem termina marcado fica em último. Wild Card: quem durou mais. */
-export function pegaRanking(s: PegaState): PegaPlayer[] {
+type Placar = Pick<PegaState, 'mode' | 'players' | 'tagged' | 'finished'>;
+const melhor = (s: Placar) => {
   const last = (p: PegaPlayer) => (s.mode === 'tempo' && s.finished && p.id === s.tagged ? 1 : 0);
-  return [...s.players].sort((a, b) => (b.outAt ?? 1e9) - (a.outAt ?? 1e9) || last(a) - last(b) || b.score - a.score || a.taggedTurns - b.taggedTurns || a.id.localeCompare(b.id));
+  return (a: PegaPlayer, b: PegaPlayer) => (b.outAt ?? 1e9) - (a.outAt ?? 1e9) || last(a) - last(b) || b.score - a.score || b.risk - a.risk;
+};
+/** Do melhor ao pior. Teste: pontos, depois turnos no perigo, e quem termina marcado fica em último. Wild Card: quem durou mais. */
+export function pegaRanking(s: Placar): PegaPlayer[] {
+  const by = melhor(s);
+  return [...s.players].sort((a, b) => by(a, b) || a.id.localeCompare(b.id));
+}
+/** O ranking com a colocação de cada um; quem fez a mesma campanha divide a colocação. */
+export function pegaPlaces(s: Placar): { p: PegaPlayer; place: number }[] {
+  const by = melhor(s);
+  const order = pegaRanking(s);
+  return order.map((p) => ({ p, place: order.findIndex((q) => by(q, p) === 0) + 1 }));
 }
 
 export function simulatePega(s: PegaState): PegaState {

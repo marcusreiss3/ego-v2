@@ -25,13 +25,13 @@ export async function posterBlueLockArt(o: { faixa: string; quando: string; insc
 }
 
 /** Capa do dia: ilustração própria, quando existe, ou a faixa do molde. */
-export async function capaDoDia(arte: string, f: Faixa): Promise<Buffer[]> {
+export async function capaDoDia(arte: string, f: Faixa, tom: "gelo" | "ouro" | "prata" = "gelo"): Promise<Buffer[]> {
   if (!temArte(arte)) return faixaArt(f);
   const cor = f.cor ?? COR.neon;
   const t = new Tela(LARG, 612, cor);
   capa(t, arte);
   t.txt([f.rotulo, f.resumo].filter(Boolean).join(" · ").toUpperCase(), LARG / 2, 428, 27, { a: "c", fonte: "rotulo", esp: 6, cor });
-  t.metal(f.titulo, LARG / 2, 516, 116, { a: "c", tilt: 0.1, max: LARG - 90, min: 60, tom: "gelo" });
+  t.metal(f.titulo, LARG / 2, 516, 116, { a: "c", tilt: 0.1, max: LARG - 90, min: 60, tom });
   return t.render();
 }
 

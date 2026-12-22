@@ -825,6 +825,7 @@ export const GUIDES: Guide[] = [
         'Os jogos abrem às 15h e cada rodada tem um limite até as 20h (horário de Brasília). A partida começa antes se a maioria dos dois times aceitar.',
         `Faltou? A IA joga com a sua ficha, e a Nota daquele jogo para em ${BL_RULES.absentCap}.`,
         '**No pega-pega**, quem está marcado escolhe a arma: Chute acerta de longe, Passe de média distância e Colado só na casa ao lado, mas é o mais forte. Quem foge escolhe a defesa: Esquiva é boa contra Chute, Corpo contra Colado e Bote contra Passe.',
+        '**Pontos do pega-pega**: 1 por turno sem a marca e 1 por defesa. Acertar alguém não dá ponto, só passa a marca. No empate, fica na frente quem jogou mais turnos perto do marcado sem ser pego. Quem termina marcado fica em último.',
         'Vaga sem jogador é de bot, e bot nunca tira vaga de classificação de ninguém.',
         'Todos que terminam ganham prêmio pela fase a que chegaram e abrem a área **Liga Neo**. Na próxima etapa, os convocados escolhem o clube primeiro.',
       ] },

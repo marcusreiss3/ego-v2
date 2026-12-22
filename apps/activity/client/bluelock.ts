@@ -2,7 +2,7 @@
 // O servidor decide tudo; aqui só mostra e manda a escolha.
 
 import { PEGA, PEGA_STANCES, PEGA_WEAPONS, type PegaStance, type PegaWeapon } from "@ego/content";
-import { pegaCells, pegaChance, pegaDist, pegaPlayer, stanceValue, weaponValue, type PegaEvent, type PegaPlayer, type PegaState } from "@ego/rules";
+import { pegaCells, pegaChance, pegaDist, pegaPlaces, pegaPlayer, stanceValue, weaponValue, type PegaEvent, type PegaPlayer, type PegaState } from "@ego/rules";
 import type { BlInfo, ProvaMsg } from "../server/bluelock";
 import { playRoll } from "./dice";
 import { ACTION_ICON, icon } from "./icons";
@@ -105,7 +105,6 @@ export interface PegaMsg {
   ready: string[];
   openAt: number;
   turnEndsAt: number;
-  ranking: string[] | null;
 }
 
 let msgNow: PegaMsg | null = null;
@@ -113,17 +112,36 @@ let turnKey = "";
 const pick = { to: null as { x: number; y: number } | null, stance: "esquiva" as PegaStance, weapon: "chute" as PegaWeapon, target: null as string | null, sent: false };
 let auto = 0;
 let clock = 0;
+let toList = 0;
+/** Quanto a tela para no último lance antes de mostrar a lista. */
+const LAST_MS = 7_000;
 
 export function hidePega() {
   $("pega").classList.remove("show");
   $("pega").replaceChildren();
   clearTimeout(auto);
   clearInterval(clock);
+  clearTimeout(toList);
   msgNow = null;
   turnKey = "";
 }
 
-export function renderPega(msg: PegaMsg, send: Send) {
+/** A regra dos pontos, igual na espera e no resultado. */
+const REGRA = `<b>1 ponto</b> por turno sem a marca e <b>1 ponto</b> por defesa. Acertar alguém não dá ponto: só passa a marca adiante. Empatou? Fica na frente quem jogou mais turnos <b>no perigo</b> (a até ${PEGA.risk} casas do marcado) sem ser pego. Quem termina marcado fica em <b>último</b>.`;
+
+/** O último lance contado por extenso: se quem estava marcado conseguiu passar a marca, e como isso decidiu. */
+function lastPlay(msg: PegaMsg): string {
+  const st = msg.state!;
+  const nm = (id: string) => `<b>${id === msg.you ? "você" : esc(short(st.players.find((p) => p.id === id)?.name ?? "?"))}</b>`;
+  const hit = msg.events.find((x) => x.t === "attack");
+  const end = msg.events.find((x) => x.t === "end");
+  const lance = !hit ? "Quem estava marcado não alcançou ninguém." : hit.hit ? `${nm(hit.by)} acertou ${nm(hit.target)} com ${PEGA_WEAPONS[hit.weapon].name} e passou a marca!` : `${nm(hit.by)} tentou acertar ${nm(hit.target)} com ${PEGA_WEAPONS[hit.weapon].name}, mas ${PEGA_STANCES[hit.stance].name} segurou.`;
+  const out = msg.events.find((x) => x.t === "out");
+  const fim = msg.mode === "tempo" ? `${nm(st.tagged)} terminou com a marca e fica em último.` : `${out ? `${nm(out.id)} saiu. ` : ""}${end ? `${nm(end.winner)} ficou em pé até o fim!` : ""}`;
+  return `${lance} ${fim}`.replace(/(^|[.!] )<b>você/g, "$1<b>Você");
+}
+
+export function renderPega(msg: PegaMsg, send: Send, list = false) {
   setSkew(msg.now);
   hideLobby();
   document.body.classList.add("in-lobby");
@@ -135,7 +153,8 @@ export function renderPega(msg: PegaMsg, send: Send) {
   if (msg.phase !== "jogo") {
     clearTimeout(auto);
     clearInterval(clock);
-    turnKey = "";
+    clearTimeout(toList);
+    if (msg.phase === "espera") turnKey = "";
   }
   if (msg.phase === "espera") {
     const me = msg.waiting.find((w) => w.id === msg.you);
@@ -143,16 +162,30 @@ export function renderPega(msg: PegaMsg, send: Send) {
     root.innerHTML = `<div class="panel pega-box"><h3>${icon(msg.mode === "tempo" ? "bola" : "wild-card", "ico big")}${title}</h3>
       <div class="ev-count">Começa <b data-at="${msg.startsAt}">${countdown(msg.startsAt)}</b><small>${msg.need == null ? `ou quando a sala encher (${msg.waiting.length}/${msg.size}); bots completam` : `ou quando ${msg.need} de ${msg.waiting.length} aceitarem`}</small></div>
       <div class="ev-results">${people}</div>
-      <div class="note pega-help">${msg.mode === "tempo" ? `São ${PEGA.turns} turnos. Um jogador está <b>marcado</b> e tenta acertar os outros com a bola. Ponto por turno sem a marca, por acerto e por defesa. Quem termina marcado fica em último.` : `A cada ${PEGA.survivalTurns} turnos, quem está <b>marcado</b> sai. O último em pé ganha a vaga na final. 60 pontos na Prova dos 100 valem uma vida extra.`}</div>
+      <div class="note pega-help">${msg.mode === "tempo" ? `São ${PEGA.turns} turnos. Um jogador está <b>marcado</b> e tenta acertar os outros com a bola. ${REGRA}` : `A cada ${PEGA.survivalTurns} turnos, quem está <b>marcado</b> sai. O último em pé ganha a vaga na final. 60 pontos na Prova dos 100 valem uma vida extra.`}</div>
       ${msg.need != null && me ? `<button class="${me.ready ? "seg" : "play"}" data-ok>${me.ready ? "Cancelar" : `${icon(ACTION_ICON.confirmar)}Estou pronto`}</button>` : ""}${quit}</div>`;
     const ok = root.querySelector<HTMLButtonElement>("[data-ok]");
     if (ok) ok.onclick = () => send({ type: "pega_accept", on: !me!.ready });
+  } else if (msg.phase === "fim" && !list && msg.state && root.querySelector(".pega-board")) {
+    // primeiro o último lance no campo; a lista vem depois (ou no botão)
+    drawGame(root, msg, send, quit);
+    const show = () => { if (msgNow === msg) renderPega(msg, send, true); };
+    toList = window.setTimeout(show, LAST_MS);
+    root.querySelector<HTMLButtonElement>("[data-list]")!.onclick = show;
+  } else if (msg.phase === "fim" && !msg.state) {
+    root.innerHTML = `<div class="panel pega-box"><h3>${icon("ranking", "ico big")}${title}</h3><div class="note">Esta sala já terminou.</div>${quit}</div>`;
   } else if (msg.phase === "fim") {
-    const order = (msg.ranking ?? []).map((id) => msg.state!.players.find((p) => p.id === id)!);
-    const mine = order.findIndex((p) => p.id === msg.you) + 1;
-    root.innerHTML = `<div class="panel pega-box"><h3>${icon("ranking", "ico big")}${title}</h3>
+    const st = msg.state!;
+    const order = pegaPlaces({ ...st, mode: msg.mode });
+    const mine = order.find((x) => x.p.id === msg.you)?.place;
+    const tempo = msg.mode === "tempo";
+    const linha = (p: PegaPlayer) => (tempo ? `${st.turn - p.taggedTurns} livre · ${p.dodges} defesa${p.dodges === 1 ? "" : "s"} · ${p.risk} no perigo${p.id === st.tagged ? " <em>terminou marcado</em>" : ""}` : p.outAt == null ? "último em pé" : `saiu no turno ${p.outAt}`);
+    root.innerHTML = `<div class="panel pega-box lista"><h3>${icon("ranking", "ico big")}${title}</h3>
       ${mine ? `<div class="pega-place">${msg.mode === "sobrevive" && mine === 1 ? "A vaga é sua!" : `Você ficou em ${mine}º`}</div>` : ""}
-      <ol class="pega-list">${order.map((p) => `<li class="${p.id === msg.you ? "you" : ""}"><i class="pega-face">${face(p)}</i><b>${esc(short(p.name))}</b><small>${msg.mode === "tempo" ? `${p.score} pts · ` : ""}${p.hits} acerto(s) · ${p.dodges} defesa(s)</small></li>`).join("")}</ol>${quit}</div>`;
+      ${msg.events.length ? `<div class="pega-last"><small>Último lance</small>${lastPlay(msg)}</div>` : ""}
+      <ol class="pega-list">${order.map(({ p, place }) => `<li class="${p.id === msg.you ? "you" : ""}"><span class="pega-n">${place}º</span><i class="pega-face">${face(p)}</i><span class="pega-who"><b>${esc(short(p.name))}</b><small>${linha(p)}</small></span>${tempo ? `<strong>${p.score} pts</strong>` : ""}</li>`).join("")}</ol>
+      <div class="note pega-help">${tempo ? REGRA : "A ordem é de quem ficou mais tempo em pé."}</div>${quit}</div>`;
+    root.querySelector(".pega-list .you")?.scrollIntoView({ block: "nearest" });
   } else drawGame(root, msg, send, quit);
   const q = root.querySelector<HTMLButtonElement>("[data-quit]");
   if (q) q.onclick = () => { hidePega(); send({ type: "pega_exit" }); };
@@ -165,6 +198,8 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
   const it = pegaPlayer(s, st.tagged)!;
   const playing = !!me && me.outAt == null;
   const tagged = playing && st.tagged === msg.you;
+  const last = msg.mode === "tempo" && st.turn + 1 === st.maxTurns;
+  const over = msg.phase === "fim";
   const key = `${st.turn}:${msg.turnEndsAt}`;
   const fresh = key !== turnKey;
   if (fresh) {
@@ -175,11 +210,22 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
   }
   // tabuleiro: só na primeira vez; depois os jogadores deslizam para a casa nova
   if (!root.querySelector(".pega-board")) {
-    root.innerHTML = `<div class="panel pega-box jogo"><div class="pega-top"><b class="pega-turn"></b><span class="pega-status"></span></div><div class="pega-time"><i></i></div>
+    root.innerHTML = `<div class="panel pega-box jogo"><div class="pega-top"><b class="pega-turn"></b><span class="pega-status"></span></div><div class="pega-time"><i></i></div><div class="pega-rank"></div>
       <div class="pega-board" style="--w:${PEGA.w};--h:${PEGA.h}"><div class="pega-cells"></div><div class="pega-tokens"></div><div class="pega-shot"></div></div><div class="pega-act"></div>${quit}</div>`;
   }
   const el = (c: string) => root.querySelector<HTMLElement>(`.${c}`)!;
-  el("pega-turn").textContent = msg.mode === "tempo" ? `Turno ${st.turn + 1} de ${st.maxTurns}` : `Sai um em ${PEGA.survivalTurns - (st.turn % PEGA.survivalTurns)} turno(s) · ${st.players.filter((p) => p.outAt == null).length} em pé`;
+  el("pega-turn").textContent = over ? "Fim de jogo" : msg.mode === "tempo" ? (st.turn + 1 === st.maxTurns ? "Último turno!" : `Turno ${st.turn + 1} de ${st.maxTurns}`) : `Sai um em ${PEGA.survivalTurns - (st.turn % PEGA.survivalTurns)} turno(s) · ${st.players.filter((p) => p.outAt == null).length} em pé`;
+  // placar ao vivo: os três primeiros e você
+  if (msg.mode === "tempo") {
+    const order = pegaPlaces({ ...st, mode: msg.mode });
+    el("pega-rank").innerHTML = order.filter((x, i) => i < 3 || x.p.id === msg.you).map(({ p, place }) => `<span class="${p.id === msg.you ? "you" : ""}">${place}º ${p.id === msg.you ? "Você" : esc(short(p.name))} <b>${p.score}</b></span>`).join("");
+  }
+  // a marca só troca de dono quando a bola chega
+  const passed = fresh ? msg.events.find((x) => x.t === "tag" && x.from) : undefined;
+  const marked = passed?.t === "tag" && passed.from ? passed.from : st.tagged;
+  if (marked !== st.tagged) setTimeout(() => {
+    if (turnKey === key) tokens.querySelectorAll<HTMLElement>("[data-tok]").forEach((t) => t.classList.toggle("it", t.dataset.tok === st.tagged));
+  }, 900);
   const spot = (c: { x: number; y: number }) => `left:${((c.x + 0.5) / PEGA.w) * 100}%;top:${((c.y + 0.5) / PEGA.h) * 100}%`;
   const tokens = el("pega-tokens");
   for (const p of st.players) {
@@ -191,7 +237,7 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
       tokens.append(t);
     }
     t.setAttribute("style", spot(p.pos));
-    t.className = `pega-tok${p.id === msg.you ? " you" : ""}${p.id === st.tagged ? " it" : ""}${p.outAt != null ? " out" : ""}${msg.ready.includes(p.id) ? " ready" : ""}`;
+    t.className = `pega-tok${p.id === msg.you ? " you" : ""}${p.id === marked ? " it" : ""}${p.outAt != null ? " out" : ""}${msg.ready.includes(p.id) ? " ready" : ""}`;
   }
   // o que aconteceu no turno passado
   if (fresh && msg.events.length) {
@@ -201,6 +247,7 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
     const nm = (id: string) => (id === msg.you ? "você" : short(pegaPlayer(s, id)?.name ?? "?"));
     const txt = [hit ? `${PEGA_WEAPONS[hit.weapon].name} de ${nm(hit.by)} em ${nm(hit.target)}: ${hit.hit ? "acertou!" : `${PEGA_STANCES[hit.stance].name} segurou`}` : "Ninguém no alcance", out ? `${nm(out.id)} saiu` : "", life ? `${nm(life.id)} gastou a vida extra` : ""].filter(Boolean).join(" · ");
     el("pega-status").textContent = txt.charAt(0).toUpperCase() + txt.slice(1);
+    el("pega-status").classList.toggle("hit", !!hit?.hit);
     if (hit) {
       const a = pegaPlayer(s, hit.by)!.pos, b = pegaPlayer(s, hit.target)!.pos;
       const ball = document.createElement("span");
@@ -212,6 +259,17 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
       setTimeout(() => ball.setAttribute("style", spot(b)), 450);
       setTimeout(() => ball.remove(), 1700);
     }
+  }
+  if (over) {
+    el("pega-cells").replaceChildren();
+    tokens.querySelectorAll<HTMLElement>("[data-tok]").forEach((t) => { t.classList.remove("target", "aim", "ready"); t.style.pointerEvents = "none"; });
+    root.querySelector<HTMLElement>(".pega-time i")!.style.width = "0";
+    root.querySelector<HTMLElement>("[data-quit]")!.textContent = "Voltar ao saguão";
+    const act = el("pega-act");
+    act.innerHTML = `<div class="pega-last"><small>Último lance</small><span></span></div><button class="play" data-list>${icon("ranking")}Ver resultado</button>`;
+    // espera a bola chegar para contar o que deu
+    setTimeout(() => { if (act.isConnected) act.querySelector(".pega-last span")!.innerHTML = lastPlay(msg); }, 1000);
+    return;
   }
   const paint = () => {
     const open = serverNow() >= msg.openAt - 100;
@@ -242,11 +300,11 @@ function drawGame(root: HTMLElement, msg: PegaMsg, send: Send, quit: string) {
         const xs = (Object.keys(PEGA_STANCES) as PegaStance[]).map((k) => Math.round(pegaChance(from, target, w, k) * 100));
         return pegaDist(from.pos, target.pos) > PEGA_WEAPONS[w].range ? "fora do alcance" : `${Math.min(...xs)}% a ${Math.max(...xs)}%`;
       };
-      act.innerHTML = `<div class="pega-ask it">${icon("bola", "ico sm")}<b>Você está marcado.</b> Ande, escolha a arma e toque no alvo.</div>
+      act.innerHTML = `<div class="pega-ask it">${icon("bola", "ico sm")}<b>Você está marcado.</b> ${last ? "É a última chance de passar a marca!" : "Ande, escolha a arma e toque no alvo."}</div>
         <div class="drill-opts">${(Object.keys(PEGA_WEAPONS) as PegaWeapon[]).map((w) => `<button data-w="${w}" class="${pick.weapon === w ? "on" : ""}" title="${PEGA_WEAPONS[w].desc}" ${open ? "" : "disabled"}>${icon(PEGA_WEAPONS[w].icon)}<b>${PEGA_WEAPONS[w].name}</b><small>${chance(w) || `força ${weaponValue(me!.attrs, w) + PEGA_WEAPONS[w].bonus} · alcance ${PEGA_WEAPONS[w].range}`}</small></button>`).join("")}</div>
         <button class="play" data-go ${open && pick.target ? "" : "disabled"}>${icon(ACTION_ICON.confirmar)}${pick.target ? "Atacar" : "Toque em um alvo"}</button>`;
     } else
-      act.innerHTML = `<div class="pega-ask"><b>${esc(short(it.name))}</b> está marcado. Fuja e escolha como se defender.</div>
+      act.innerHTML = `<div class="pega-ask"><b>${esc(short(it.name))}</b> está marcado. Fuja e escolha como se defender.${last ? " <b>Quem ficar marcado agora cai para o último lugar.</b>" : ""}</div>
         <div class="drill-opts">${(Object.keys(PEGA_STANCES) as PegaStance[]).map((k) => `<button data-st="${k}" class="${pick.stance === k ? "on" : ""}" title="${PEGA_STANCES[k].desc}" ${open ? "" : "disabled"}>${icon(PEGA_STANCES[k].icon)}<b>${PEGA_STANCES[k].name} ${stanceValue(me!.attrs, k)}</b><small>boa contra ${PEGA_WEAPONS[PEGA_STANCES[k].good].name}, ruim contra ${PEGA_WEAPONS[PEGA_STANCES[k].bad].name}</small></button>`).join("")}</div>
         <button class="play" data-go ${open ? "" : "disabled"}>${icon(ACTION_ICON.confirmar)}Pronto</button>`;
     act.querySelectorAll<HTMLButtonElement>("[data-w]").forEach((b) => (b.onclick = () => { pick.weapon = b.dataset.w as PegaWeapon; paint(); }));
