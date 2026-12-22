@@ -71,6 +71,17 @@ export const LANCAMENTOS: Lancamento[] = [
       return `${r.missions} missão(ões) atrasadas pagas a ${r.players} jogador(es), ${r.xp} XP no total`;
     },
   },
+  {
+    // pedido da staff: giro da ficha perdido no lag da abertura (19/12/2026), devolvido como giro grátis do /giro
+    id: 'giro-perdido-1526021688838324360',
+    aplicar(repo) {
+      const c = repo.getCharacter('1526021688838324360');
+      if (!c) return 'NÃO devolvido: sem ficha de jogo'; // uma tentativa só, como na transferência de boost
+      c.freeRolls.linhagem += 1;
+      repo.saveCharacter(c);
+      return '1 giro de linhagem devolvido';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

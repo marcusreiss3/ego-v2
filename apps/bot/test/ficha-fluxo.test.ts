@@ -84,3 +84,27 @@ it('ficha enviada cai no canal da staff; aprovada sai no público, com Registrad
   await ficha.reset(UID);
   expect([...roles]).toEqual([CARGOS.semRegistro]);
 }, 60_000);
+
+it('giro inicial: lag e clique repetido não gastam giro a mais', async () => {
+  const { repo, ficha, botao } = mundo();
+  const d = repo.fichas.createDraft(UID);
+  d.step = 'linhagem';
+  repo.fichas.saveDraft(d);
+  const id = (usados: number) => `fc|${UID}|girar|linha|${usados}`;
+  const clique = (usados: number) => ficha.onComponent(botao(id(usados), UID, []));
+
+  // o Discord recusou o clique (passou de 3 s): nada é gasto
+  const falho = { ...(botao(id(0), UID, []) as object), deferUpdate: async () => { throw new Error('Unknown interaction'); } } as never;
+  await expect(ficha.onComponent(falho)).rejects.toThrow('Unknown interaction');
+  expect(repo.fichas.rollsLeft(UID)).toBe(3);
+
+  // dois cliques juntos, e outro atrasado do mesmo painel: um giro só
+  await Promise.all([clique(0), clique(0)]);
+  expect(repo.fichas.rollsLeft(UID)).toBe(2);
+  await clique(0);
+  expect(repo.fichas.rollsLeft(UID)).toBe(2);
+
+  // o painel novo gira normalmente
+  await clique(1);
+  expect(repo.fichas.rollsLeft(UID)).toBe(1);
+}, 60_000);

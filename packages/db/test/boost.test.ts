@@ -108,4 +108,13 @@ describe('Boost do servidor', () => {
     expect([db.shards(de).balance, db.shards(para).balance]).toEqual([500, 500]);
     expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
   });
+
+  it('lançamento devolve uma vez só o giro perdido na ficha', () => {
+    const db = openDb(':memory:');
+    const id = '1526021688838324360';
+    db.createCharacter({ discordId: id, name: 'Karata', lineage: 'isagi' });
+    expect(aplicarLancamentos(db).join()).toContain('1 giro de linhagem devolvido');
+    aplicarLancamentos(db);
+    expect(db.getCharacter(id)!.freeRolls.linhagem).toBe(1);
+  });
 });

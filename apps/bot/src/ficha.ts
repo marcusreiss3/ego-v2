@@ -221,8 +221,8 @@ function stepBody(d: FichaDraft, ctx: PanelCtx, imageUrl: string | null, res: Ce
       }
       const none = ctx.rollsLeft <= 0;
       const btns = [
-        btn(fid(o, "girar", "linha"), show ? "Girar de novo · Linha" : "Girar · Linha", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "bola", disabled: none }),
-        btn(fid(o, "girar", "goleiro"), show ? "Girar de novo · Goleiro" : "Girar · Goleiro", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "luvas-goleiro", disabled: none }),
+        btn(fid(o, "girar", "linha", used), show ? "Girar de novo · Linha" : "Girar · Linha", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "bola", disabled: none }),
+        btn(fid(o, "girar", "goleiro", used), show ? "Girar de novo · Goleiro" : "Girar · Goleiro", { style: show ? ButtonStyle.Secondary : ButtonStyle.Primary, icon: "luvas-goleiro", disabled: none }),
       ];
       if (show) btns.push(btn(fid(o, "aceitar"), `Seguir com ${getLineage(show)!.name}`.slice(0, 80), { style: ButtonStyle.Success }));
       parts.push(row(...btns));
@@ -501,6 +501,9 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
 
   // ---------- botões do painel ----------
 
+  /** Jogadores com um giro em andamento: outro clique nesse meio tempo é ignorado. */
+  const girando = new Set<string>();
+
   async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
     const [, owner, action, ...args] = i.customId.split("|");
     if (owner !== i.user.id) return i.reply(notice("Essa ficha é de outra pessoa."));
@@ -532,12 +535,27 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
 
     /** Animação do giro e, junto, o desenho do resultado. */
     const spin = async (draft: FichaDraft) => {
-      await i.deferUpdate();
       await i.editReply(editOf(await panelOf(draft, { spinning: true })));
       const [fim] = await Promise.all([panelOf(F.getDraft(uid) ?? draft), new Promise((ok) => setTimeout(ok, 2200))]);
       const animada = draft.step === "linhagem" && draft.rolled && temGiroAnimado(draft.rolled) ? draft.rolled : null;
       if (animada) await tocarAnimacao(animada, async () => i.editReply(editOf(await panelOf(draft, { spinning: true, animada }))));
       return i.editReply(editOf(fim));
+    };
+
+    /** Gira só depois que o Discord aceita o clique: se ele falhar por lag, nenhum giro é gasto. */
+    const girar = async (step: FichaStep, roll: () => { ok: true; draft: FichaDraft } | { ok: false; error: string }) => {
+      if (girando.has(uid)) return void (await i.deferUpdate());
+      girando.add(uid);
+      try {
+        await i.deferUpdate();
+        const now = F.getDraft(uid);
+        if (now && now.step !== step) return await i.editReply(editOf(await panelOf(now)));
+        const r = roll();
+        if (!r.ok) return await i.followUp(notice(r.error));
+        return await spin(r.draft);
+      } finally {
+        girando.delete(uid);
+      }
     };
 
     switch (action) {
@@ -584,9 +602,9 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
 
       case "girar": {
         if (d.step !== "linhagem") return refresh();
-        const r = F.roll(uid, args[0] === "goleiro" ? "goleiro" : "linha");
-        if (!r.ok) return i.reply(notice(r.error));
-        return spin(r.draft);
+        // o botão leva quantos giros já tinham saído: clique repetido ou de painel antigo só mostra o resultado atual
+        if (args[1] !== undefined && Number(args[1]) !== FICHA_RULES.rolls - F.rollsLeft(uid) && !girando.has(uid)) return refresh();
+        return girar("linhagem", () => F.roll(uid, args[0] === "goleiro" ? "goleiro" : "linha"));
       }
 
       case "aceitar": {
@@ -602,9 +620,7 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
 
       case "tgirar": {
         if (d.step !== "traco") return refresh();
-        const r = F.rollTrait(uid);
-        if (!r.ok) return i.reply(notice(r.error));
-        return spin(r.draft);
+        return girar("traco", () => F.rollTrait(uid));
       }
 
       case "tescolher": {
