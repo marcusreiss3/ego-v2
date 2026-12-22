@@ -84,7 +84,9 @@ async function clica(uid: string, id: string, values?: string[], cmd?: { name: s
   let ack = "";
   const marca = (k: string) => (ack && erro(id, `respondeu duas vezes (${ack}, ${k})`), (ack = k));
   let ultimo = "";
-  const envia = async (p: any) => void (ultimo = (await confere(`${cmd?.name ?? ""}${cmd?.sub ?? ""} ${id}`, p)).texto);
+  // o Discord só espera 3 s: quem edita antes de avisar nunca chegaria a responder
+  const envia = async (p: any) => (ack || erro(id, "editou sem avisar o Discord antes"), registra(p));
+  const registra = async (p: any) => void (ultimo = (await confere(`${cmd?.name ?? ""}${cmd?.sub ?? ""} ${id}`, p)).texto);
   const i: any = {
     customId: id, values, channelId: "1", client, commandName: cmd?.name,
     options: { getSubcommand: () => cmd?.sub, getBoolean: (k: string) => cmd?.opts?.[k] ?? null, getString: (k: string) => cmd?.opts?.[k] ?? null, getChannel: () => null },
@@ -117,8 +119,23 @@ if (!ev.ok) throw new Error(ev.error);
 gente.slice(0, Math.min(gente.length, 38)).forEach((g, i) => repo.events.join(ev.event.id, g.uid, REGIONAL_TEAMS[i % 8].id));
 if (process.env.ENSAIADO !== "0") {
   // ensaio da staff até o fim: libera a primeira edição para 28/12
-  const r = repo.bluelock.create({ channelId: null, test: true });
-  if (r.ok) for (let k = 0; k < 40 && !repo.bluelock.get(r.edition.id)!.endedAt; k++) repo.bluelock.forceNext(r.edition.id);
+  // só pelos comandos, como a staff faz: criar → botão → inscrição → abrir → avancar até acabar
+  const staff = gente[0].uid;
+  const adm = (sub: string, opts?: Record<string, unknown>) => clica(staff, "", undefined, { name: "bluelockadm", sub, opts });
+  await adm("status");
+  await adm("criar", { ensaio: true });
+  await clica(staff, `bla|${staff}|criar|1|${new Date(agora + 7 * 24 * H).toISOString().slice(0, 10)}|1`);
+  const id = repo.bluelock.active()?.id ?? 0;
+  if (!repo.bluelock.get(id)?.messageId) erro("ensaio criado sem anúncio");
+  await bl.tick(); // o relógio não publica de novo
+  console.log("de novo:", await adm("criar", { ensaio: true }));
+  for (const g of gente.slice(0, 5)) await clica(g.uid, "bl|-|funcao", [g.role]);
+  for (let k = 0; k < 30 && !repo.bluelock.get(id)!.endedAt; k++) {
+    if (k % 2 === 0) await adm("abrir");
+    await clica(staff, "", undefined, { name: "bluelock" });
+    console.log("avancar:", (await adm("avancar")).slice(0, 120));
+  }
+  if (repo.bluelock.get(id)!.status !== "encerrado") erro(`ensaio parou em ${repo.bluelock.get(id)!.status}`);
 }
 await events.tick();
 for (let k = 0; k < 8 && repo.events.active(); k++) {

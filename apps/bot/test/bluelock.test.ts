@@ -25,6 +25,7 @@ function regionais(repo: Repo, channelId: string) {
   expect(repo.events.get(id)!.status).toBe('encerrado');
   return id;
 }
+vi.setConfig({ testTimeout: 60_000 }); // semanas inteiras simuladas
 afterEach(() => vi.useRealTimers());
 const em = (iso: string) => (vi.useFakeTimers({ toFake: ['Date'] }), vi.setSystemTime(new Date(iso)));
 
@@ -125,5 +126,33 @@ describe('Blue Lock no bot', () => {
     repo.bluelock.cancel(ensaio);
     await volta();
     expect([...agora.values()]).toEqual(['manter:', 'manter:']);
+  });
+
+  it('ensaio: responde ao Discord antes de ir ao banco, e publica sozinho se o anúncio não saiu', async () => {
+    em('2026-12-22T15:00:00Z');
+    const repo = openDb(':memory:');
+    let ack = false, posts = 0;
+    const canal = { isSendable: () => true, isTextBased: () => true, send: async () => (posts++, { id: '9' }), messages: { fetch: async () => null } };
+    const bl = setupBlueLock(repo, { channels: { fetch: async () => canal }, user: { id: 'bot' } } as never);
+    const B = repo.bluelock;
+    for (const k of ['active', 'create', 'latest'] as const) {
+      const f = B[k] as (...a: unknown[]) => unknown;
+      (B as unknown as Record<string, unknown>)[k] = (...a: unknown[]) => (expect(ack).toBe(true), f(...a));
+    }
+    const i = (extra: object) => ({
+      user: { id: '1' }, channelId: '5', memberPermissions: { has: () => true }, message: { flags: { has: () => true } }, isMessageComponent: () => 'customId' in extra, isStringSelectMenu: () => false,
+      deferReply: async () => void (ack = true), deferUpdate: async () => void (ack = true), editReply: async () => ({}), reply: async () => { throw new Error('não devia responder direto'); }, ...extra,
+    }) as never;
+    await bl.onCommand(i({ commandName: 'bluelockadm', options: { getSubcommand: () => 'criar', getBoolean: () => true, getString: () => null, getChannel: () => null } }));
+    ack = false;
+    await bl.onComponent(i({ customId: 'bla|1|criar|5|2026-12-28|1' }));
+    expect(posts).toBe(1);
+    await bl.tick();
+    expect(posts).toBe(1);
+    B.cancel(B.active()!.id);
+    B.create({ channelId: '5', test: true }); // criada e o bot caiu antes de postar
+    await bl.tick();
+    await bl.tick();
+    expect(posts).toBe(2);
   });
 });
