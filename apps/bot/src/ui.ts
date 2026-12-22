@@ -231,15 +231,19 @@ export async function responder(i: ChatInputCommandInteraction | MessageComponen
   return msg;
 }
 
+/** Avisa o Discord que a resposta vem (ele só espera 3 s). Chame antes de ir ao banco; depois, `editReply`. */
+export async function adiar(i: ChatInputCommandInteraction | MessageComponentInteraction, opts: { publico?: boolean; noLugar?: boolean } = {}) {
+  if (i.deferred || i.replied) return;
+  if (i.isMessageComponent() && (opts.noLugar || i.message.flags.has(MessageFlags.Ephemeral))) await i.deferUpdate();
+  else await i.deferReply(opts.publico ? {} : { flags: MessageFlags.Ephemeral });
+}
+
 /**
  * Responde com uma cena. Adia antes de desenhar, para nunca passar dos 3 s do Discord. Botão em painel privado
  * atualiza no lugar; em mensagem pública abre um painel só de quem clicou (`noLugar` força a atualização).
  */
 export async function mostrar(i: ChatInputCommandInteraction | MessageComponentInteraction, color: number, cena: () => Cena | Promise<Cena>, opts: { publico?: boolean; noLugar?: boolean; rows?: Linhas } = {}) {
-  if (!i.deferred && !i.replied) {
-    if (i.isMessageComponent() && (opts.noLugar || i.message.flags.has(MessageFlags.Ephemeral))) await i.deferUpdate();
-    else await i.deferReply(opts.publico ? {} : { flags: MessageFlags.Ephemeral });
-  }
+  await adiar(i, opts);
   return responder(i, color, await cena(), opts.rows);
 }
 

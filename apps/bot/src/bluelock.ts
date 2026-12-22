@@ -4,13 +4,13 @@
 
 import { BL_RULES, BL_STATUS_LABEL, LINEUP_LABEL, areaReached, type BlRole } from "@ego/content";
 import { BL_STAGES, dayKey, localClock, nextMonday, type BlEdition, type BlPayout, type BlStage, type BlStep, type Repo } from "@ego/db";
-import { ApplicationCommandOptionType, ChannelType, MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type StringSelectMenuInteraction } from "discord.js";
+import { ApplicationCommandOptionType, ChannelType, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type StringSelectMenuInteraction } from "discord.js";
 import { BL_COLOR, abriuScreen, admScreen, anuncioCena, convocacaoCena, cortesScreen, fimCena, manhaCena, painelCena, rankingCena, regrasCena, resultadosScreen, roubosScreen, tabelaScreen, timesCenas, triosScreen, ultimaChamadaScreen } from "./bluelock-screens";
 import { CHAMADA_EVENTOS, chamadaEventos, type Cargos } from "./cargos";
 import { noticeCard, ts } from "./event-screens";
 import { canalDeEventos } from "./events";
 import { isStaff } from "./staff";
-import { BAD, ButtonStyle, OK, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
+import { BAD, ButtonStyle, OK, adiar, btn, card, cenaEdit, e, edit, mostrar, notice, row, text, type Cena, type Part } from "./ui";
 
 export const BLUELOCK_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "bluelock", description: "Blue Lock: inscrição, próxima partida, ranking e as suas escolhas" },
@@ -259,6 +259,7 @@ export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, 
     }
   }
 
+  const tentouPublicar = new Set<number>();
   let busy = false;
   async function tick() {
     if (busy) return;
@@ -268,6 +269,11 @@ export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, 
       void entregarCargos().catch((err) => console.error("cargos do blue lock:", err)); // uma pessoa por vez no Discord: não segura a semana
       const ed = B.active();
       if (!ed) return;
+      // criada, mas sem anúncio (o clique da staff expirou, o bot caiu no meio): publica; uma tentativa por vez que o bot liga
+      if (ed.status === "inscricoes" && ed.channelId && !ed.messageId && !tentouPublicar.has(ed.id)) {
+        tentouPublicar.add(ed.id);
+        await publicar(ed);
+      }
       await avisosDoDia(ed);
       // no máximo três por vez: a simulação ocupa o processo do bot
       const due = B.dueForSim(ed.id);
@@ -304,51 +310,51 @@ export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, 
 
   // ---------- comandos ----------
 
+  const aviso = (md: string, color = BAD) => edit(card(color, [text(md)]));
   async function onCommand(i: ChatInputCommandInteraction) {
+    if (i.commandName !== "bluelock" && !isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
+    await adiar(i);
     if (i.commandName === "bluelock") {
       const ed = current();
-      if (!ed) return i.reply(notice(`${e("trofeu-bluelock")} O Blue Lock abre quando os Jogos Regionais desta semana terminarem. Entra quem terminou um Regionais ou chegou ao nível ${BL_RULES.minLevel}.`, BL_COLOR));
+      if (!ed) return i.editReply(aviso(`${e("trofeu-bluelock")} O Blue Lock abre quando os Jogos Regionais desta semana terminarem. Entra quem terminou um Regionais ou chegou ao nível ${BL_RULES.minLevel}.`, BL_COLOR));
       return mostrar(i, BL_COLOR, () => painelCena(repo, ed, i.user.id));
     }
-    if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
     const sub = i.options.getSubcommand();
     const audit = (what: string, data: unknown) => repo.progress.audit(i.user.id, `bluelock-${what}`, null, data);
-    if (sub === "status") return i.reply(view(card(BL_COLOR, admScreen(repo, current())), { ephemeral: true }));
+    if (sub === "status") return i.editReply(edit(card(BL_COLOR, admScreen(repo, current()))));
     if (sub === "criar") {
       const cur = B.active();
-      if (cur) return i.reply(notice(`Já existe um Blue Lock em andamento (#${cur.id}, ${BL_STATUS_LABEL[cur.status]}). Use **/bluelockadm cancelar** antes.`));
+      if (cur) return i.editReply(aviso(`Já existe um Blue Lock em andamento (#${cur.id}, ${BL_STATUS_LABEL[cur.status]}). Use **/bluelockadm cancelar** antes.`));
       const test = !!i.options.getBoolean("ensaio");
       const raw = i.options.getString("dia");
       const dia = raw ? lerDia(raw) : test ? nextMonday(Date.now()) : inicioPadrao(Date.now(), B.rehearsed());
-      if (!dia || dia <= dayKey()) return i.reply(notice("Use um dia no futuro, no formato **DD/MM** (ex.: 04/01)."));
+      if (!dia || dia <= dayKey()) return i.editReply(aviso("Use um dia no futuro, no formato **DD/MM** (ex.: 04/01)."));
       const ch = i.options.getChannel("canal")?.id ?? i.channelId;
-      return i.reply(
-        view(
+      return i.editReply(
+        edit(
           card(BL_COLOR, [
             text(`## ${e("trofeu-bluelock")} ${test ? "Abrir o ensaio do Blue Lock?" : "Publicar o Blue Lock?"}\nO anúncio sai em <#${ch}>${test ? ", sem marcar ninguém" : " e marca o Sem Clube e as academias"}.\n${e("calendario-evento")} Teste de Entrada em **${dia.slice(8)}/${dia.slice(5, 7)}**.${test ? "\n-# Ensaio: depois das inscrições, use **/bluelockadm abrir** para jogar a fase na hora e **avancar** para passar à próxima." : ""}`),
             row(btn(`bla|${i.user.id}|criar|${ch}|${dia}|${test ? 1 : 0}`, test ? "Abrir ensaio" : "Publicar", { style: ButtonStyle.Success, icon: "trofeu-bluelock" }), btn(`bla|${i.user.id}|x`, "Voltar")),
           ]),
-          { ephemeral: true },
         ),
       );
     }
     const ed = B.active();
-    if (!ed) return i.reply(notice("Não há Blue Lock em andamento. Abra com **/bluelockadm criar**."));
+    if (!ed) return i.editReply(aviso("Não há Blue Lock em andamento. Abra com **/bluelockadm criar**."));
     if (sub === "cancelar")
-      return i.reply(view(card(BAD, [text(`## ${e("area-trancada")} Cancelar o Blue Lock #${ed.id}?\nAs partidas param e **ninguém recebe prêmio**.\n-# Não dá para desfazer.`), row(btn(`bla|${i.user.id}|cancelar|${ed.id}`, "Cancelar edição", { style: ButtonStyle.Danger }), btn(`bla|${i.user.id}|x`, "Voltar"))]), { ephemeral: true }));
+      return i.editReply(edit(card(BAD, [text(`## ${e("area-trancada")} Cancelar o Blue Lock #${ed.id}?\nAs partidas param e **ninguém recebe prêmio**.\n-# Não dá para desfazer.`), row(btn(`bla|${i.user.id}|cancelar|${ed.id}`, "Cancelar edição", { style: ButtonStyle.Danger }), btn(`bla|${i.user.id}|x`, "Voltar"))])));
     if (sub === "data") {
       const dia = lerDia(i.options.getString("dia", true));
-      if (!dia) return i.reply(notice("Use o dia no formato **DD/MM** (ex.: 04/01)."));
+      if (!dia) return i.editReply(aviso("Use o dia no formato **DD/MM** (ex.: 04/01)."));
       const r = B.reschedule(ed.id, dia);
       audit("data", { edition: ed.id, dia, ok: r.ok });
-      if (!r.ok) return i.reply(notice(r.error));
+      if (!r.ok) return i.editReply(aviso(r.error));
       atualizar(ed.id);
-      await i.reply(notice(`${e("calendario-evento")} Começa agora em ${ts(r.edition.data.times.entrada.open, "F")}. Anúncio atualizado.`, OK));
+      await i.editReply(aviso(`${e("calendario-evento")} Começa agora em ${ts(r.edition.data.times.entrada.open, "F")}. Anúncio atualizado.`, OK));
       const ids = B.players(ed.id).map((p) => p.discordId);
       await post(r.edition, [text(`## ${e("calendario-evento")} Nova data do Blue Lock\nO Teste de Entrada agora é ${ts(r.edition.data.times.entrada.open, "F")}. As inscrições continuam valendo.${ids.length ? `\n${ids.slice(0, 90).map((x) => `<@${x}>`).join(" ")}` : ""}`)], { mentions: ids });
       return;
     }
-    await i.deferReply({ flags: MessageFlags.Ephemeral });
     const feito = await sozinho(async () => {
       if (sub === "abrir") {
         B.openNow(ed.id);
@@ -382,32 +388,37 @@ export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, 
     const uid = i.user.id;
     if (cmd === "bla") {
       if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse painel."));
+      await adiar(i);
       if (action === "criar") {
         const [ch, dia, test] = args;
-        const r = B.create({ channelId: ch, startDay: dia, test: test === "1" });
-        if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
+        // junto com o relógio parado: senão ele também publicaria a edição recém-criada
+        const { r, msg } = await sozinho(async () => {
+          const r = B.create({ channelId: ch, startDay: dia, test: test === "1" });
+          if (r.ok) tentouPublicar.add(r.edition.id);
+          return { r, msg: r.ok ? await publicar(r.edition) : null };
+        });
+        if (!r.ok) return i.editReply(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
         repo.progress.audit(uid, "bluelock-criar", null, { edition: r.edition.id, ch, dia, test: test === "1" });
-        await i.deferUpdate();
-        const msg = await publicar(r.edition);
         return i.editReply(edit(card(msg ? OK : BAD, [text(`## ${e("trofeu-bluelock")} Blue Lock #${r.edition.id} ${msg ? "publicado" : "criado, mas não consegui postar"}\n${msg ? `Anúncio em <#${ch}>.` : `Confira a permissão do bot em <#${ch}>, cancele e tente outro canal.`}`)])));
       }
       if (action === "cancelar") {
         const id = Number(args[0]);
         const ok = B.cancel(id);
         repo.progress.audit(uid, "bluelock-cancelar", null, { edition: id, ok });
-        await i.update(edit(card(ok ? OK : BAD, noticeCard(ok ? "Edição cancelada" : "Não deu", ok ? "Partidas paradas e anúncio atualizado." : "A edição já tinha acabado."))));
+        await i.editReply(edit(card(ok ? OK : BAD, noticeCard(ok ? "Edição cancelada" : "Não deu", ok ? "Partidas paradas e anúncio atualizado." : "A edição já tinha acabado."))));
         if (ok) {
           atualizar(id);
           await post(B.get(id)!, noticeCard("Blue Lock cancelado", "A staff cancelou esta edição.", "area-trancada"), { color: BAD });
         }
         return;
       }
-      return i.update(edit(card(BL_COLOR, noticeCard("Tudo bem", "Nada mudou.", "trofeu-bluelock"))));
+      return i.editReply(edit(card(BL_COLOR, noticeCard("Tudo bem", "Nada mudou.", "trofeu-bluelock"))));
     }
-    const ed = current();
     if (action === "jogar") return i.launchActivity().catch(() => i.reply(notice(`${e("bola")} Não deu para abrir a Activity aqui. Use **/jogar** num canal de texto do servidor.`, BL_COLOR)));
     if (action === "regras") return mostrar(i, BL_COLOR, () => regrasCena());
-    if (!ed) return i.reply(notice("Não há Blue Lock agora.", BL_COLOR));
+    await adiar(i);
+    const ed = current();
+    if (!ed) return i.editReply(aviso("Não há Blue Lock agora.", BL_COLOR));
     const painel = (msg = "") => mostrar(i, BL_COLOR, () => painelCena(repo, B.get(ed.id)!, uid, msg));
     const feito = (r: { ok: true } | { ok: false; error: string }, msg: string) => painel(r.ok ? `${e("concluido")} ${msg}` : `${e("area-trancada")} ${r.error}`);
     const menu = i.isStringSelectMenu() ? i.values : [];
