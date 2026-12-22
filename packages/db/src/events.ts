@@ -995,6 +995,14 @@ export function createEventStore(d: EventDeps) {
       db.prepare("UPDATE event_match SET status = 'agendada' WHERE id = ? AND status = 'jogando'").run(matchId);
     },
 
+    /**
+     * A partida ao vivo só existe na memória da Activity: quando ela sobe, toda "jogando" ficou sem sala. Volta para
+     * agendada, e os jogadores entram e aceitam de novo (0 × 0). Devolve quantas voltaram.
+     */
+    releaseOrphans(): number {
+      return db.prepare("UPDATE event_match SET status = 'agendada', started_at = NULL WHERE status = 'jogando'").run().changes as number;
+    },
+
     unannounced(eventId: number): EventMatch[] {
       return matches(eventId).filter((m) => m.status === 'encerrada' && !m.announced);
     },
