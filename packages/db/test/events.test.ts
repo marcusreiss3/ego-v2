@@ -522,3 +522,22 @@ describe('eventos: Jogos Regionais', () => {
     expect(acceptStatus(['a', 'b', 'c', 'd', 'e'], on('a', 'b', 'c'))).toEqual({ accepted: 3, need: 3, ok: true });
   });
 });
+
+it('reinício da Activity: partida "jogando" sem sala volta a abrir; a encerrada fica como está', () => {
+  const { repo, clock, char } = setup();
+  char('a');
+  const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+  const id = ev.ok ? ev.event.id : 0;
+  repo.events.join(id, 'a', 'akudo');
+  repo.events.close(id);
+  const [presa, feita] = repo.events.matches(id);
+  clock.advance(1);
+  repo.events.claim(presa.id);
+  repo.events.claim(feita.id);
+  repo.events.finish(feita.id, { scoreHome: 2, scoreAway: 0, lines: homeWins(repo, feita), simulated: false });
+  expect(repo.events.releaseOrphans()).toBe(1);
+  expect(repo.events.match(presa.id)).toMatchObject({ status: 'agendada', startedAt: null });
+  expect(repo.events.match(feita.id)).toMatchObject({ status: 'encerrada', scoreHome: 2 });
+  expect(repo.events.claim(presa.id)).toBe(true);
+  expect(repo.events.releaseOrphans() + repo.bluelock.releaseOrphans()).toBe(1);
+});

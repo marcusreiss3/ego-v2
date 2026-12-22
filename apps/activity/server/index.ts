@@ -340,7 +340,8 @@ function eventInfo(uid: string) {
 }
 
 function sendLobby(room: Room, ws: WebSocket, c: Conn) {
-  if (room.event) return sendEvRoom(room, ws, c);
+  // com a bola rolando, o vestiário cobriria a partida de todos a cada entrada ou saída: ali só vale o "state"
+  if (room.event) return room.phase === "match" ? undefined : sendEvRoom(room, ws, c);
   send(ws, {
     type: "lobby",
     phase: room.phase,
@@ -1143,6 +1144,11 @@ httpServer.on("request", async (req, res) => {
 
 const wss = new WebSocketServer({ noServer: true });
 
+// a hospedagem derruba conexão parada (~2 min): sem isto, quem espera no vestiário cai sozinho. O navegador responde sem código.
+setInterval(() => {
+  for (const ws of wss.clients) if (ws.readyState === ws.OPEN) ws.ping();
+}, 30_000);
+
 httpServer.on("upgrade", (req, socket, head) => {
   const url = new URL(req.url ?? "/", "http://x");
   if (url.pathname !== "/ws") return socket.destroy();
@@ -1265,7 +1271,11 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         if (c.drill) return err("Saia do treino primeiro.");
         if (r.phase === "match" && r.match && !r.match.finished && r.match.players.some((p) => p.human === c.userId)) return err("Termine (ou saia) da partida atual primeiro.");
         const target = msg.src === "bl" ? blueLockRoomFor(Number(msg.matchId)) : eventRoomFor(Number(msg.matchId));
-        if (typeof target === "string") return err(target);
+        if (typeof target === "string") {
+          // redesenha o saguão: o botão "Entrar na partida" fica desligado depois do clique
+          sendLobby(r, ws, c);
+          return err(target);
+        }
         moveTo(target);
         return;
       }
@@ -1528,6 +1538,10 @@ function leaveRoom(room: Room, ws: WebSocket, conn: Conn) {
   broadcast(room, null, null);
   lobbyAll(room);
 }
+
+// reinício no meio de uma partida oficial: a sala se perdeu, a partida volta a abrir
+const orphans = repo.events.releaseOrphans() + repo.bluelock.releaseOrphans();
+if (orphans) console.log(`${orphans} partida(s) oficial(is) sem sala depois do reinício: abertas de novo`);
 
 httpServer.listen(PORT, () => {
   startReconcile(repo);
