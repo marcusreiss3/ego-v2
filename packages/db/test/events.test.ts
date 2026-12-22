@@ -148,6 +148,33 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.setLineup(id, 'kanau', '4', null, 'cap').ok).toBe(true);
   });
 
+  it('posições iniciais: só o capitão, só com o time fora de campo, e chegam na partida', () => {
+    const { repo, char } = setup();
+    char('cap');
+    char('x');
+    const ev = repo.events.create({ channelId: null, registrationMin: 10 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const p of ['cap', 'x']) repo.events.join(id, p, 'kanau');
+    expect(repo.events.setSpot(id, 'kanau', '5', { x: 2, y: 3 }, 'cap').ok).toBe(false); // ainda nas inscrições
+    repo.events.close(id);
+    expect(repo.events.setSpot(id, 'kanau', '5', { x: 2, y: 3 }, 'x').ok).toBe(false);
+    expect(repo.events.setSpotPreset(id, 'kanau', 'retranca', 'x').ok).toBe(false);
+    expect(repo.events.setSpotPreset(id, 'kanau', 'nada', 'cap').ok).toBe(false);
+    expect(repo.events.setSpot(id, 'kanau', '5', { x: 2, y: 3 }, 'cap').ok).toBe(true);
+    // mexer na escalação não apaga as posições
+    expect(repo.events.setLineup(id, 'kanau', '1', 'x', 'cap').ok).toBe(true);
+    expect(repo.events.spotsOf(id, 'kanau')['5']).toEqual({ x: 2, y: 3 });
+    const m = repo.events.matches(id).find((x) => x.home === 'kanau' || x.away === 'kanau')!;
+    const sides = repo.events.sides(m);
+    expect((m.home === 'kanau' ? sides.home : sides.away).spots?.['5']).toEqual({ x: 2, y: 3 });
+    expect((m.home === 'kanau' ? sides.away : sides.home).spots?.['5']).toEqual({ x: 3, y: 6 });
+    repo.events.claim(m.id);
+    expect(repo.events.setSpot(id, 'kanau', '5', { x: 1, y: 3 }, 'cap').ok).toBe(false); // em campo
+    repo.events.finish(m.id, { scoreHome: 1, scoreAway: 0, lines: [], simulated: true });
+    expect(repo.events.setSpotPreset(id, 'kanau', 'padrao', 'cap').ok).toBe(true);
+    expect(repo.events.spotsOf(id, 'kanau')['5']).toEqual({ x: 3, y: 6 });
+  });
+
   it('reivindicação da partida: só um processo fica com ela; simulação por ausência', () => {
     const { repo, clock, char } = setup();
     char('a');

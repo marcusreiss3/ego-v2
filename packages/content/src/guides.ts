@@ -925,6 +925,7 @@ export const GUIDES: Guide[] = [
       { t: 'list', items: [
         'Inscreva-se por uma escola: 6 vagas, 5 de linha e 1 só de goleiro (goleiro não ocupa vaga de linha, e linha não ocupa a do gol). O primeiro inscrito é o **capitão** e monta a escalação.',
         'O capitão marca o próprio time com `/marcar`, em qualquer canal onde possa escrever, com um recado opcional.',
+        'O capitão também escolhe **onde cada um começa** a cada saída de bola: arrastando no campo pela Activity → **Eventos**, ou em `/evento` → **Posições**. Tem formações prontas. O goleiro fica no gol, e quem dá a saída é sempre o atacante, no meio-campo.',
         'Partidas oficiais no campo 5+G (5 na linha + goleiro), 2 tempos de 10 minutos de relógio.',
         'Toda segunda às 10h saem os Regionais da semana. As inscrições vão até terça ao meio-dia, quando os grupos são sorteados; depois é uma rodada por dia, das 15h às 20h: grupos de terça a quinta, semifinais na sexta e final no sábado.',
         `Cada rodada tem uma janela das ${EVENT_RULES.defaults.startHour}h às ${EVENT_RULES.defaults.endHour}h (horário de Brasília). Entre na sala e toque em **Aceitar e jogar agora**: a partida começa quando a maioria dos escalados de cada escola aceitar, ou sozinha no limite.`,

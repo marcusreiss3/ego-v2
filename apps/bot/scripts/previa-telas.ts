@@ -95,6 +95,7 @@ for (let k = 6; k < 9; k++) repo.pass.onEvent(uid, `cs:${k}`, "missao-semanal");
   await guarda("ev-escolas", () => EAx.escolasArt(repo.events.teams(id), "Inscrições abertas"));
   await guarda("ev-escalacao", () => EAx.escalacaoArt(repo, ev(), REGIONAL_TEAMS[0].id));
   repo.events.close(id);
+  await guarda("ev-posicoes", () => EAx.posicoesArt(repo, ev(), REGIONAL_TEAMS[0].id, "4"));
   await guarda("ev-grupos", () => EAx.gruposArt(repo, ev()));
   const line = (m: ReturnType<typeof repo.events.matches>[number]) => repo.events.linesFrom(m, ["A1", "A2", "B1", "B2"].map((pid) => ({ id: pid, team: pid[0] as "A", name: pid, human: null, stats: { ...emptyLine(), goals: 2, assists: 1, tacklesOk: 2 } })));
   let s = 0;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, forceHalfEnd, quickSetup, rosterSetup, rosterSlots, shootout, simulateMatch, type RosterData } from '../src/index';
+import { SPOT_PRESETS, defaultSpots, moveSpot, spotsProblem } from '@ego/content';
+import { createMatch, forceHalfEnd, kickoff, quickSetup, rosterSetup, rosterSlots, shootout, simulateMatch, type RosterData } from '../src/index';
 
 const star: RosterData = {
   name: 'Fulano',
@@ -50,5 +51,40 @@ describe('partida oficial com fichas', () => {
     const a = shootout(s, 'pen-1');
     expect(a.A).not.toBe(a.B);
     expect(shootout(s, 'pen-1')).toEqual(a);
+  });
+});
+
+describe('posições iniciais do capitão', () => {
+  const at = (s: ReturnType<typeof createMatch>, id: string) => s.players.find((p) => p.id === id)!.pos;
+
+  it('valem em toda saída de bola, espelhadas no visitante; quem dá a saída vai para o meio', () => {
+    const spots = SPOT_PRESETS.find((p) => p.id === 'ofensiva')!.spots;
+    const s = createMatch(rosterSetup('6v6', { seed: 'p', home: { slots: {}, level: 10, spots }, away: { slots: {}, level: 10, spots } }));
+    expect(at(s, 'A5')).toEqual({ x: 4, y: 6 });
+    expect(at(s, 'B5')).toEqual({ x: 12, y: 6 });
+    expect(at(s, 'A1')).toEqual({ x: 8, y: 6 }); // Azul dá a saída
+    expect(at(s, 'B1')).toEqual({ x: 9, y: 6 });
+    at(s, 'A5').x = 10;
+    kickoff(s, 'B'); // depois de um gol
+    expect(at(s, 'A5')).toEqual({ x: 4, y: 6 });
+    expect(at(s, 'B1')).toEqual({ x: 8, y: 6 });
+    expect(at(s, 'A1')).toEqual({ x: 7, y: 6 });
+  });
+
+  it('as formações prontas valem e partidas com elas terminam', () => {
+    for (const p of SPOT_PRESETS) {
+      expect(spotsProblem(p.spots, '6v6'), p.id).toBeNull();
+      const s = simulateMatch(rosterSetup('6v6', { seed: p.id, home: { slots: {}, level: 10, spots: p.spots }, away: { slots: {}, level: 10 }, turnsPerHalf: 6 }));
+      expect(s.finished).toBe(true);
+    }
+  });
+
+  it('mover: troca com o companheiro e recusa casa proibida', () => {
+    const d = defaultSpots('6v6');
+    const r = moveSpot(d, '5', d['4'], '6v6');
+    expect(r.ok && [r.swapped, r.spots['5'], r.spots['4']]).toEqual(['4', d['4'], d['5']]);
+    for (const c of [{ x: 8, y: 0 }, { x: 0, y: 3 }, { x: 3, y: 13 }, { x: 2.5, y: 1 }, { x: NaN, y: 1 }]) expect(moveSpot(d, '5', c, '6v6').ok).toBe(false);
+    expect(moveSpot(d, '4', { x: 7, y: 5 }, '6v6').ok).toBe(false); // o atacante já está colado na bola
+    expect(moveSpot(d, 'G', { x: 3, y: 3 }, '6v6').ok).toBe(false);
   });
 });

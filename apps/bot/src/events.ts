@@ -2,7 +2,7 @@
 // evento sozinho (fecha inscrições, chama as rodadas, simula ausências, publica resultados, cria semis e final,
 // paga os prêmios). O convite do Blue Lock, no fim, sai por bluelock.ts. As partidas ao vivo rodam na Activity.
 
-import { EVENT_RULES, getRegionalTeam } from "@ego/content";
+import { EVENT_RULES, LINEUP_TAG, getRegionalTeam } from "@ego/content";
 import { atHourOn, dayKey, defaultSchedule, localClock, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
 import {
@@ -19,6 +19,7 @@ import {
 } from "discord.js";
 import {
   EVENT_COLOR,
+  SPOT_STEP,
   LIVE_COLOR,
   adminStatusScreen,
   championScreen,
@@ -30,7 +31,7 @@ import {
   ts,
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
-import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
+import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, spotsCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
 import type { BlueLock } from "./bluelock";
 import { CARGO_ESCOLA, CHAMADA_EVENTOS, SEM_CLUBE, type Cargos } from "./cargos";
@@ -649,6 +650,26 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
         const v = i.values[0];
         const r = repo.events.setLineup(ev.id, entry.team, args[0], v === "-" ? null : v, uid, isStaff(i));
         return show(async () => (await lineupCena(repo, ev, uid, r.ok ? `${e("check-in")} Escalação salva.` : `${e("area-trancada")} ${r.error}`))!);
+      }
+      case "campo":
+      case "mv":
+      case "forma": {
+        const entry = repo.events.entryOf(ev.id, uid);
+        if (!entry) return i.reply(notice("Você não está inscrito."));
+        const slot = args[0];
+        const at = repo.events.spotsOf(ev.id, entry.team)[slot];
+        if (!at) return i.reply(notice("Posição inválida."));
+        let msg = "";
+        if (action === "mv") {
+          const [dx, dy] = SPOT_STEP[args[1]] ?? [0, 0];
+          const r = repo.events.setSpot(ev.id, entry.team, slot, { x: at.x + dx, y: at.y + dy }, uid, isStaff(i));
+          msg = !r.ok ? `${e("area-trancada")} ${r.error}` : r.swapped ? `${e("check-in")} ${LINEUP_TAG[slot]} trocou de lugar com ${LINEUP_TAG[r.swapped]}.` : "";
+        } else if (action === "forma") {
+          if (!i.isStringSelectMenu()) return;
+          const r = repo.events.setSpotPreset(ev.id, entry.team, i.values[0], uid, isStaff(i));
+          msg = r.ok ? `${e("check-in")} Formação aplicada.` : `${e("area-trancada")} ${r.error}`;
+        }
+        return show(async () => (await spotsCena(repo, ev, uid, slot, msg))!);
       }
     }
   }
