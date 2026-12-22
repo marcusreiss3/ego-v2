@@ -26,11 +26,12 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 const VERSAO = "Patch Note 1.2";
 const SUBTITULO = "Código 700MEMBROS, missões pagando todo mundo, essências com uso e o painel novo da partida.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "2c72951";
+const DESDE = "1f5824e";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
 // (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
+// 1.2 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584747099533213757,1584747102389669940
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
