@@ -3,14 +3,13 @@
 //
 // Lê output/molduras/<id>.png (raiz do projeto; pedido em docs/codex/pedido-molduras.md): moldura com fundo e miolo em
 // magenta #FF00FF ou transparentes. Acha a abertura da foto e leva para a geometria única de site/moldura.ts
-// (600 x 690, com a foto 4:5 em x 140, y 145, 320 x 400). Depois, ligue `arte: true` no item em content/premium.ts.
-// Sem arte nova da Desafiante, usa a do ícone do passe, sem a silhueta e esticada só na faixa reta das laterais.
+// (520 x 640, com a foto 4:5 em x 60, y 70, 400 x 500). Depois, ligue `arte: true` no item em content/premium.ts.
 import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { MOLDURA_GEO as G } from "../client/site/moldura";
 
-const ESC = 1.5;
+const ESC = 2;
 const saida = fileURLToPath(new URL("../client/public/molduras/", import.meta.url));
 const entrada = fileURLToPath(new URL("../../../output/molduras/", import.meta.url));
 
@@ -58,21 +57,6 @@ async function posicionar(img: Buffer, ax: number, ay: number) {
   return sharp(folga).extract({ left, top, width: G.w * ESC, height: G.h * ESC }).png().toBuffer();
 }
 
-async function desafianteDoIcone() {
-  const icone = fileURLToPath(new URL("../../../assets/icons/cosmetico-moldura-desafiante.png", import.meta.url));
-  // abertura no ícone (512 x 512): por dentro do filete dourado, com o bico do escudo embaixo
-  const ab = { x: 123.7, y: 135.7, w: 244.8, h: 237.3 };
-  const buraco = "157.5,135.7 368.5,135.7 368.5,347 342.5,373 274,373 252.5,361.5 231.5,373 123.7,373 123.7,168.7";
-  const vazado = await sharp(icone).composite([{ input: Buffer.from(`<svg width="512" height="512"><polygon points="${buraco}"/></svg>`), blend: "dest-out" }]).png().toBuffer();
-  const k = (G.fw / ab.w) * ESC, y0 = 205, y1 = 312, larg = Math.round(512 * k);
-  const faixa = (top: number, height: number, h: number) => sharp(vazado).extract({ left: 0, top, width: 512, height }).resize(larg, h, { fit: "fill", kernel: "lanczos3" }).png().toBuffer();
-  const topo = Math.round(y0 * k), pe = Math.round((512 - y1) * k), meio = Math.round(G.fh * ESC - (ab.h - (y1 - y0)) * k);
-  const img = await sharp({ create: { width: larg, height: topo + meio + pe, channels: 4, background: "#0000" } })
-    .composite([{ input: await faixa(0, y0, topo), left: 0, top: 0 }, { input: await faixa(y0, y1 - y0, meio), left: 0, top: topo }, { input: await faixa(y1, 512 - y1, pe), left: 0, top: topo + meio }])
-    .png().toBuffer();
-  return posicionar(img, ab.x * k, ab.y * k);
-}
-
 mkdirSync(saida, { recursive: true });
 const novas = existsSync(entrada) ? readdirSync(entrada).filter((f) => /^moldura-[\w-]+\.png$/.test(f)).map((f) => f.slice(0, -4)) : [];
 const grava = async (id: string, arte: Buffer) => console.log(`${id}: ${Math.round((await sharp(arte).webp({ quality: 88, alphaQuality: 95 }).toFile(`${saida}${id}.webp`)).size / 1024)} KB`);
@@ -84,4 +68,4 @@ for (const id of novas) {
     process.exitCode = 1;
   }
 }
-if (!novas.includes("moldura-desafiante") && !existsSync(`${saida}moldura-desafiante.webp`)) await grava("moldura-desafiante", await desafianteDoIcone());
+if (!novas.length) console.log(`nada em ${entrada}`);

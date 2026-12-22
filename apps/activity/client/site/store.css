@@ -33,19 +33,19 @@
 .pz-est { width: var(--est); height: var(--est); margin: calc(var(--est) / -2 + var(--pk) / 3); background: radial-gradient(circle, #fff 0 12%, #fff0 40%), #fff; clip-path: polygon(50% 0, 55% 45%, 100% 50%, 55% 55%, 50% 100%, 45% 55%, 0 50%, 45% 45%); animation: prismaEst 2.6s ease-in-out infinite; }
 .pz-est.a { left: 0; top: 0; } .pz-est.b { right: 0; top: 0; animation-delay: .65s; } .pz-est.c { right: 0; bottom: 0; animation-delay: 1.3s; } .pz-est.d { left: 0; bottom: 0; animation-delay: 1.95s; }
 @keyframes prismaEst { 0%, 50%, 100% { transform: scale(.25) rotate(0); opacity: .35; } 22% { transform: scale(1.15) rotate(45deg); opacity: 1; } }
-/* Molduras com arte própria (épicas para cima; site/moldura.ts). A arte tem 600x690 com a foto em 140,145 320x400: os
+/* Molduras com arte própria (épicas para cima; site/moldura.ts). A arte tem 520x640 com a foto em 60,70 400x500: os
    números abaixo são essa conta. A foto fica atrás, a silhueta passa para fora e um reflexo corre só pela moldura. */
-.mold { position: absolute; z-index: 2; left: -43.75%; top: -36.25%; width: 187.5%; height: 172.5%; pointer-events: none; }
+.mold { position: absolute; z-index: 2; left: -15%; top: -14%; width: 130%; height: 128%; pointer-events: none; }
 .mold img, .jg-foto .mold img { display: block; width: 100%; height: 100%; object-fit: fill; filter: drop-shadow(0 8px 12px #050a1c80); }
 .mold i { position: absolute; inset: 0; -webkit-mask: var(--arte) 0 0 / 100% 100% no-repeat; mask: var(--arte) 0 0 / 100% 100% no-repeat; background: linear-gradient(115deg, #fff0 42%, #ffffffb3 50%, #fff0 58%) 130% 0 / 260% 100% no-repeat; animation: moldLuz 4.5s ease-in-out infinite; }
 @keyframes moldLuz { 0%, 35% { background-position: 130% 0; } 85%, 100% { background-position: -30% 0; } }
 .jg-foto.com-arte, .t-portrait.com-arte { overflow: visible; isolation: isolate; background: none; box-shadow: none; }
 .jg-foto.com-arte::after, .t-portrait.com-arte::after { display: none; }
-.jg-foto.com-arte::before, .t-portrait.com-arte::before { content: ""; position: absolute; z-index: -1; inset: -32%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c1) 60%, transparent), transparent); }
-.jg-foto.com-arte { width: 172px; margin: 86px auto 84px; transform: none; } .jg-foto.com-arte:hover { transform: scale(1.04); }
+.jg-foto.com-arte::before, .t-portrait.com-arte::before { content: ""; position: absolute; z-index: -1; inset: -14%; background: radial-gradient(closest-side, color-mix(in srgb, var(--c1) 60%, transparent), transparent); }
+.jg-foto.com-arte { width: 240px; margin: 50px auto; transform: none; } .jg-foto.com-arte:hover { transform: scale(1.04); }
 .jg-foto.camisa { background: linear-gradient(#1c49d8, #0b1738); } .jg-foto.camisa.com-arte { background: none; }
 .jg-foto.camisa > .jg-cam { width: 100%; height: 100%; clip-path: inset(0); background: linear-gradient(#1c49d8, #0b1738); animation: none !important; } .jg-foto.camisa > .jg-cam > img { width: auto; height: 132%; object-fit: fill; }
-.t-stage.alto { height: 232px; } .t-portrait.com-arte { width: 100px; height: 125px; grid-template-rows: 1fr; } .t-portrait.com-arte > small { display: none; }
+.t-stage.alto { height: 232px; } .t-portrait.com-arte { width: 136px; height: 170px; grid-template-rows: 1fr; } .t-portrait.com-arte > small { display: none; }
 .cos-prev .mold-mini { position: absolute; inset: 3px 0; width: 100%; height: calc(100% - 6px); object-fit: contain; z-index: 1; filter: drop-shadow(0 3px 6px #050a1c99); } .cos-prev.com-arte::before { display: none; }
 .jg-foto.fx-prisma > .jg-cam { clip-path: var(--corte) !important; }
 @keyframes auraFlame { from { transform: scale(.94); filter: brightness(1); } to { transform: scale(1.06); filter: brightness(1.35); } }
@@ -211,4 +211,4 @@
 @media (max-width: 700px) { .lj-hero { grid-template-columns: minmax(0, 1fr); padding: 20px 18px 34px; } .lj-tx h1 { font-size: 38px; } .lj-sal b { font-size: 56px; } .lj-sal .ico { width: 50px; height: 50px; } .lj-cofre { position: absolute; z-index: -1; right: -60px; top: 20px; opacity: .55; } .leque { grid-template-columns: 1fr; justify-items: center; justify-content: stretch; text-align: center; } .lq-c { grid-row: auto; } .cz > div { grid-template-columns: minmax(0, 1fr); } .cz-c { min-height: 220px; } .col-t { grid-template-columns: 1fr 1fr; gap: 10px; } }
 @media (max-width: 1320px) and (min-width: 701px) { .leque b { align-self: end; } .leque small { align-self: start; } }
 @media (max-width: 700px) { .jg-foto.fx-prisma { --pz: 8px; --pk: 16px; --est: 34px; } }
-@media (max-width: 700px) { .jg-foto.com-arte { width: 78px; margin: 78px auto 30px; } }
+@media (max-width: 700px) { .jg-foto.com-arte { width: 98px; margin: 68px auto 20px; } }

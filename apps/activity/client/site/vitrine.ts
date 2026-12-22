@@ -566,7 +566,7 @@ function cenaMolduraArte(def: CosmeticDef, c: VtCtx): Cena {
         p.t += dt;
         if (p.t >= p.vida) { brilhos.splice(i, 1); continue; }
         const [ux, uy] = perimetro(0, 0, 1, (p.a! + p.v * p.t) % 1);
-        const e = 27 * k, bx = x - e + ux * (fw + e * 2), by = y - e + uy * (fh + e * 2);
+        const e = 12 * k, bx = x - e + ux * (fw + e * 2), by = y - e + uy * (fh + e * 2);
         const tw = Math.sin((p.t / p.vida) * Math.PI);
         estrela(g, bx, by, p.s * 1.6 * tw, "#ffffff", tw);
         ponto(g, quente, bx, by, p.s * 2.5, tw * 0.7);

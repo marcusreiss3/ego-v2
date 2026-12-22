@@ -4,7 +4,7 @@
 import type { CosmeticDef } from "@ego/content";
 
 /** Geometria de toda arte (scripts/molduras.ts): imagem inteira e a abertura da foto. */
-export const MOLDURA_GEO = { w: 600, h: 690, x: 140, y: 145, fw: 320, fh: 400 } as const;
+export const MOLDURA_GEO = { w: 520, h: 640, x: 60, y: 70, fw: 400, fh: 500 } as const;
 
 export const molduraUrl = (def: CosmeticDef) => `/molduras/${def.id}.webp`;
 
