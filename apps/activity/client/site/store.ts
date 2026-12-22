@@ -24,6 +24,7 @@ import {
 import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon } from "../icons";
 import { faiscas, festa } from "./festa";
 import { cosArte, glyph, visualArte } from "./glyphs";
+import { molduraUrl } from "./moldura";
 import { revelar } from "./vitrine";
 
 // ---------- tipos (o que o servidor manda) ----------
@@ -91,7 +92,7 @@ const dateBR = (ts: number) => new Date(ts).toLocaleString("pt-BR", { day: "2-di
 export function cosPreview(def: CosmeticDef, size = "", tryIt = false) {
   // tryIt: passar o mouse/tocar abre a prévia no jogador da conta (tryon.ts)
   const t = tryIt ? ` data-try="${def.id}" tabindex="0" role="button" aria-label="Ver ${esc(def.name)} no seu jogador"` : "";
-  return `<div class="cos-prev ${def.kind} fx-${def.fx} ${size}"${t} style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${cosArte(def, "gl")}${tryIt ? `<span class="try-hint">Experimentar</span>` : ""}</div>`;
+  return `<div class="cos-prev ${def.kind} fx-${def.fx} ${def.arte ? "com-arte" : ""} ${size}"${t} style="--c1:${def.preview.colors[0]};--c2:${def.preview.colors[1]}">${def.arte ? `<img class="mold-mini" src="${molduraUrl(def)}" alt="" draggable="false">` : cosArte(def, "gl")}${tryIt ? `<span class="try-hint">Experimentar</span>` : ""}</div>`;
 }
 
 // ---------- Passe de Batalha (a trilha fica em passe.ts) ----------

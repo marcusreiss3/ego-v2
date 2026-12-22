@@ -9,6 +9,7 @@
 // Só apresentação: preço, item e compra continuam vindo do servidor.
 
 import type { CosmeticDef, Rarity } from "@ego/content";
+import { MOLDURA_GEO as GEO, MOLDURA_PECA, molduraUrl } from "./moldura";
 
 export type VtCtx = { photo: string | null; name: string; mulher: boolean };
 
@@ -525,7 +526,70 @@ function cenaTrilha(def: CosmeticDef, c: VtCtx): Cena {
 
 // ----- Moldura -----
 
+/** Moldura com arte própria: a foto na abertura, a arte por cima, halo e estrelas correndo pelo contorno. */
+function cenaMolduraArte(def: CosmeticDef, c: VtCtx): Cena {
+  const [c1, c2] = def.preview.colors;
+  const moldura = img(molduraUrl(def));
+  const foto = c.photo ? img(c.photo) : null;
+  const reserva = arte("comemora", c);
+  const reserva2 = img(`/arte/jogador-finalizacao${c.mulher ? "-mulher" : ""}.webp`);
+  const brilhos: P[] = [];
+  return {
+    quadro(g, w, h, t, dt) {
+      fundo(g, w, h, c1, c2, false);
+      const k = Math.min((w * 0.97) / GEO.w, (h * 0.8) / GEO.h);
+      const ox = (w - GEO.w * k) / 2, oy = h * 0.155 + Math.sin(t * 1.6) * 2;
+      const x = ox + GEO.x * k, y = oy + GEO.y * k, fw = GEO.fw * k, fh = GEO.fh * k;
+      const cx = w / 2, cy = y + fh / 2;
+      const quente = viva(c1, c2);
+      g.globalCompositeOperation = "lighter";
+      ponto(g, quente, cx, cy, fh * 0.95, 0.5);
+      g.globalCompositeOperation = "source-over";
+      g.save();
+      g.beginPath();
+      g.rect(x - 1, y - 1, fw + 2, fh + 2);
+      g.clip();
+      g.fillStyle = "#0b1738";
+      g.fillRect(x - 1, y - 1, fw + 2, fh + 2);
+      const fonte = pronta(foto) ? foto! : pronta(reserva) ? reserva : pronta(reserva2) ? reserva2 : null;
+      if (fonte) {
+        const iw = fonte.naturalWidth, ih = fonte.naturalHeight, corpo = fonte !== foto;
+        const s = corpo ? (fw * (fonte === reserva ? 2.3 : 1.9)) / iw : Math.max(fw / iw, fh / ih);
+        g.drawImage(fonte, cx - (iw * s) / 2, corpo ? y - ih * s * (fonte === reserva ? 0.05 : 0.01) : y, iw * s, ih * s);
+      }
+      g.restore();
+      if (pronta(moldura)) g.drawImage(moldura, ox, oy, GEO.w * k, GEO.h * k);
+      const peca = MOLDURA_PECA[def.id];
+      if (peca && pronta(moldura)) {
+        const z = 1 + peca.cresce * (0.5 - 0.5 * Math.cos(t * 3.3));
+        g.save();
+        g.translate(ox + peca.cx * k, oy + peca.cy * k);
+        g.scale(z * k, z * k);
+        g.beginPath();
+        peca.forma.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py)));
+        g.clip();
+        g.drawImage(moldura, -peca.cx, -peca.cy, GEO.w, GEO.h);
+        g.restore();
+      }
+      g.globalCompositeOperation = "lighter";
+      if (Math.random() < dt * 7) brilhos.push({ x: 0, y: 0, vx: 0, vy: 0, v: rnd(0.04, 0.1), vida: rnd(0.8, 1.4), t: 0, s: rnd(4, 8), c: "#ffffff", a: Math.random() });
+      for (let i = brilhos.length - 1; i >= 0; i--) {
+        const p = brilhos[i];
+        p.t += dt;
+        if (p.t >= p.vida) { brilhos.splice(i, 1); continue; }
+        const [ux, uy] = perimetro(0, 0, 1, (p.a! + p.v * p.t) % 1);
+        const e = 12 * k, bx = x - e + ux * (fw + e * 2), by = y - e + uy * (fh + e * 2);
+        const tw = Math.sin((p.t / p.vida) * Math.PI);
+        estrela(g, bx, by, p.s * 1.6 * tw, "#ffffff", tw);
+        ponto(g, quente, bx, by, p.s * 2.5, tw * 0.7);
+      }
+      g.globalCompositeOperation = "source-over";
+    },
+  };
+}
+
 function cenaMoldura(def: CosmeticDef, c: VtCtx): Cena {
+  if (def.arte) return cenaMolduraArte(def, c);
   const [c1, c2] = def.preview.colors;
   const prisma = def.fx === "prisma";
   const foto = c.photo ? img(c.photo) : null;

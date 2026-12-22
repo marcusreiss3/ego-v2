@@ -4,6 +4,7 @@ import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { Arena, type Placar } from "./arena";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
+import { ENTRADA_MS } from "./timing";
 import { Fita, Particulas, ajustarEscala, coroa, decalque, feixe, placa, texturas } from "./fx3d";
 
 const S = 2; // tamanho de uma casa em unidades do mundo
@@ -462,6 +463,8 @@ export class Stage {
   zoom = 1;
   portrait = false;
   followBall = false;
+  /** Câmera emprestada por um instante a um jogador (entrada, comemoração); depois volta sozinha ao foco normal. */
+  private vitrine: { id: string; ate: number } | null = null;
   static touch = matchMedia("(pointer: coarse)").matches;
 
   constructor(private host: HTMLElement) {
@@ -602,6 +605,15 @@ export class Stage {
     const t = id ? this.tokens.get(id) : null;
     if (t) this.focusTarget.copy(t.group.position);
     this.distTarget = close ? 11 : 13;
+  }
+
+  /** Mostra este jogador por `ms`, sem mexer no foco que já estava valendo. */
+  apresentar(id: string, ms: number) {
+    this.vitrine = { id, ate: performance.now() + ms };
+  }
+  /** Volta já ao foco normal (o jogador tocou no campo ou uma jogada começou). */
+  pararApresentacao() {
+    this.vitrine = null;
   }
 
   // ---------- animações ----------
@@ -946,7 +958,11 @@ export class Stage {
   }
 
   /** Animação de entrada no início da partida (para quem tem uma equipada). */
-  playEntrances() {
+  playEntrances(you: string | null = null, actor: string | null = null) {
+    const tem = (id: string | null) => !!id && !!getCosmetic(this.tokens.get(id)?.p.cosmetics?.entrada);
+    // a câmera abre em quem entra: primeiro o próprio jogador, depois quem começa jogando, depois os outros
+    const quem = [you, actor, ...this.tokens.keys()].find(tem);
+    if (quem) this.apresentar(quem, ENTRADA_MS);
     for (const t of this.tokens.values()) {
       const id = t.p.cosmetics?.entrada;
       if (!id || !getCosmetic(id)) continue;
@@ -961,6 +977,8 @@ export class Stage {
     const t = this.tokens.get(playerId);
     const cid = t?.p.cosmetics?.comemoracao;
     if (!t || !cid || !getCosmetic(cid)) return;
+    // sem isto a câmera fica na bola, dentro do gol, e o chute de longe esconde a comemoração
+    this.apresentar(playerId, 2700);
     const [k1, k2] = colorsOf(cid);
     if (fxOf(cid) === "confete") { this.confettiCelebration(t, k1, k2); return; }
     // coroa: cai do alto, quica, assenta brilhando com raios atrás e estrelas em volta, e some
@@ -1167,7 +1185,9 @@ export class Stage {
 
     this.arena?.tick(now);
     if (this.followBall) this.focusTarget.copy(this.ball.position).setY(0);
-    this.focus.lerp(this.focusTarget, 1 - Math.exp(-dt * 4));
+    if (this.vitrine && now > this.vitrine.ate) this.vitrine = null;
+    const alvo = (this.vitrine && this.tokens.get(this.vitrine.id)?.group.position) || this.focusTarget;
+    this.focus.lerp(alvo, 1 - Math.exp(-dt * 4));
     const want = this.distTarget * this.zoom * (this.portrait ? 1.45 : 1);
     this.dist += (want - this.dist) * (1 - Math.exp(-dt * 3));
     const yaw = this.baseYaw + this.yawOffset;

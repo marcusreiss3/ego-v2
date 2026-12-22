@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SPOT_PRESETS, defaultSpots, moveSpot, spotsProblem } from '@ego/content';
-import { createMatch, forceHalfEnd, kickoff, quickSetup, rosterSetup, rosterSlots, shootout, simulateMatch, type RosterData } from '../src/index';
+import { applyRosterLive, createMatch, forceHalfEnd, kickoff, quickSetup, restoreSetupLive, rosterSetup, rosterSlots, shootout, simulateMatch, type RosterData } from '../src/index';
 
 const star: RosterData = {
   name: 'Fulano',
@@ -34,6 +34,19 @@ describe('partida oficial com fichas', () => {
     const s = simulateMatch(setup);
     expect(s.finished).toBe(true);
     expect(s.half).toBe(2);
+  });
+
+  it('quem sai devolve o lugar ao bot sem deixar visual, linhagem nem técnica', () => {
+    const setup = quickSetup('3v3', { seed: 'volta' });
+    const s = createMatch(setup);
+    const p = s.players.find((x) => x.id === 'A1')!;
+    const antes = structuredClone(p);
+    applyRosterLive(p, { ...star, variants: { x: 'A' }, cosmetics: { aura: 'aura-rubra', trilha: 'trilha-cometa', entrada: 'entrada-fenix', comemoracao: 'comemoracao-coroa' } });
+    expect(p.cosmetics?.aura).toBe('aura-rubra');
+    restoreSetupLive(p, setup.players.find((x) => x.id === 'A1')!);
+    expect(Object.values(p.cosmetics ?? {}).filter(Boolean)).toEqual([]);
+    expect(p.variants).toEqual({});
+    for (const k of ['name', 'attrs', 'lineages', 'loadout', 'rarity', 'profile'] as const) expect(p[k]).toEqual(antes[k]);
   });
 
   it('relógio encerra o tempo: 1º vai ao intervalo, 2º acaba o jogo', () => {

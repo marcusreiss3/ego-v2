@@ -10,6 +10,8 @@ export const ROLL_READ_MS = 1200;
 export const ROLL_MS = ROLL_SPIN_MS + ROLL_READ_MS + 100;
 export const CUTIN_MS = 1250;
 export const AWAKEN_MS = 1850;
+/** Câmera em quem tem Animação de Entrada, no apito inicial. */
+export const ENTRADA_MS = 2300;
 
 const dist = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 

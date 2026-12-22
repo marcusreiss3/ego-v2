@@ -59,6 +59,11 @@ export interface CosmeticDef {
   exclusive?: 'passe';
   /** Arte própria do visual (assets/icons/<icon>.png). Sem o arquivo, o bot e o portal desenham a prévia de cores. */
   icon?: string;
+  /**
+   * Moldura com arte e silhueta próprias (imagem do Codex): apps/activity/client/public/molduras/<id>.webp, encaixada por
+   * `npm run molduras`. Sem isso, a moldura é desenhada em CSS.
+   */
+  arte?: boolean;
   /** Caixas e giros: chances mostradas ANTES da compra (obrigatório para qualquer item com sorteio). */
   odds?: { label: string; chance: number }[];
 }
@@ -91,7 +96,7 @@ const RAW: (Omit<CosmeticDef, 'price'> & { price?: number })[] = [
   // ---------- épicas ----------
   { id: 'aura-rubra', kind: 'aura', fx: 'chamas', rarity: 'epica', name: 'Aura Rubra', desc: 'Chamas vermelhas e laranja em volta do jogador.', preview: { colors: ['#ff4d5e', '#ffb86b'] }, live: true },
   { id: 'aura-abissal', kind: 'aura', fx: 'agua', rarity: 'epica', name: 'Aura Abissal', desc: 'Azul profundo com brilho ciano, como água em movimento.', preview: { colors: ['#1e3a8a', '#22d3ee'] }, live: true },
-  { id: 'moldura-ouro', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura de Ouro', desc: 'Contorno dourado de campeão.', preview: { colors: ['#f5c542', '#b8860b'] }, live: true },
+  { id: 'moldura-ouro', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura de Ouro', desc: 'Ouro escovado, louros subindo pelos lados e uma luz que corre até o topo.', preview: { colors: ['#f5c542', '#b8860b'] }, live: true, arte: true },
   { id: 'entrada-holofote', kind: 'entrada', fx: 'holofote', rarity: 'epica', name: 'Entrada Holofote', desc: 'Luz forte sobre o jogador no apito inicial.', preview: { colors: ['#e8eaf0', '#3b6cff'] }, live: true },
   // ---------- lendárias ----------
   { id: 'aura-dourada', kind: 'aura', fx: 'faiscas-ouro', rarity: 'lendaria', name: 'Aura Dourada', desc: 'Brilho de ouro para quem decide jogos.', preview: { colors: ['#f5c542', '#fff3c4'] }, live: true },
@@ -99,7 +104,7 @@ const RAW: (Omit<CosmeticDef, 'price'> & { price?: number })[] = [
   { id: 'trilha-cometa', kind: 'trilha', fx: 'cometa', rarity: 'lendaria', name: 'Trilha Cometa', desc: 'Uma cauda de luz branca e violeta que acompanha cada corrida.', preview: { colors: ['#c4b5fd', '#ffffff'] }, live: true },
   { id: 'entrada-fenix', kind: 'entrada', fx: 'pilar', rarity: 'lendaria', name: 'Entrada Fênix', desc: 'Um pilar de fogo sobe do gramado no apito inicial.', preview: { colors: ['#ff7a18', '#ffd166'] }, live: true },
   // ---------- exclusivos do passe de batalha (nunca na loja semanal) ----------
-  { id: 'moldura-desafiante', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura Desafiante', desc: 'Exclusiva do Passe Premium da Temporada 1: contorno violeta do passe correndo até o ciano.', preview: { colors: ['#7c5cff', '#22d3ee'] }, live: true, exclusive: 'passe', icon: 'cosmetico-moldura-desafiante' },
+  { id: 'moldura-desafiante', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura Desafiante', desc: 'Exclusiva do Passe Premium da Temporada 1: metal violeta que vira ciano, lâminas nos cantos e uma estrela de ouro que pulsa.', preview: { colors: ['#7c5cff', '#22d3ee'] }, live: true, arte: true, exclusive: 'passe', icon: 'cosmetico-moldura-desafiante' },
   { id: 'aura-desafiante', kind: 'aura', fx: 'faiscas-ouro', rarity: 'lendaria', name: 'Aura do Desafiante', desc: 'Exclusiva do nível 50 do Passe Premium da Temporada 1: faíscas violeta e ouro subindo em volta do jogador.', preview: { colors: ['#7c5cff', '#f5c542'] }, live: true, exclusive: 'passe', icon: 'cosmetico-aura-desafiante' },
   // ---------- míticas (só aparecem por chance na loja semanal) ----------
   { id: 'aura-eclipse', kind: 'aura', fx: 'eclipse', rarity: 'mitica', name: 'Aura Eclipse', desc: 'Violeta escuro com borda clara.', preview: { colors: ['#4c1d95', '#e9d5ff'] }, live: true },

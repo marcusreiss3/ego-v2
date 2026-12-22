@@ -84,6 +84,24 @@ export function applyRosterLive(p: PlayerState, r: RosterData): void {
   p.profile = { ...DICE_BY_RARITY[p.rarity] };
 }
 
+/** Devolve o lugar ao bot da montagem: nada da ficha de quem saiu fica nele (nem os visuais). */
+export function restoreSetupLive(p: PlayerState, o: PlayerSetup): void {
+  p.name = o.name;
+  p.attrs = { ...o.attrs };
+  p.lineages = [...o.lineages];
+  p.loadout = [...o.loadout];
+  p.techs = { ...(o.techs ?? {}) };
+  p.variants = { ...(o.variants ?? {}) };
+  p.traits = [...(o.traits ?? [])];
+  p.flow = o.flow ?? null;
+  p.portrait = o.portrait ?? null;
+  p.cosmetics = o.cosmetics ? { ...o.cosmetics } : undefined;
+  p.folegoMax = maxFolegoOf(p);
+  p.folego = Math.min(p.folego, p.folegoMax);
+  p.rarity = o.rarity;
+  p.profile = { ...DICE_BY_RARITY[o.rarity] };
+}
+
 export interface RosterSide {
   /** Ficha por lugar ('G', '1'…'5'); lugar ausente ou null = bot comum. */
   slots: Record<string, RosterData | null | undefined>;
