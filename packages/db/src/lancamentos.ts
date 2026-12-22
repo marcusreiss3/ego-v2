@@ -28,6 +28,21 @@ function devolverGiros(discordId: string, n: number): Lancamento {
   };
 }
 
+/** Visuais mais raros de cada tipo, fora a moldura. Empate de aura Mítica: entrega as duas, a última fica equipada. */
+const VISUAIS_RAROS = ['aura-eclipse', 'aura-singularidade', 'trilha-cometa', 'entrada-fenix', 'comemoracao-coroa'];
+
+/** Entrega e equipa os visuais mais raros na conta. */
+function visuaisRaros(discordId: string): Lancamento {
+  return {
+    id: `visuais-raros-${discordId}`,
+    aplicar(repo) {
+      for (const v of VISUAIS_RAROS)
+        for (const r of [repo.premium.grant(discordId, v, 'staff'), repo.premium.equip(discordId, v)]) if (!r.ok) throw new Error(`${v}: ${r.error}`);
+      return `${VISUAIS_RAROS.length} visuais entregues, um de cada tipo equipado`;
+    },
+  };
+}
+
 export const LANCAMENTOS: Lancamento[] = [
   {
     id: 'temporada-1',
@@ -123,6 +138,21 @@ export const LANCAMENTOS: Lancamento[] = [
     aplicar(repo) {
       const c = repo.premium.setFirstPurchase(true, 50);
       return `bônus de primeira compra ligado em ${c.firstPurchase.percent}%`;
+    },
+  },
+  // pedido do dono (22/12/2026): visuais mais raros, sem mexer na moldura, na própria conta e na do Hiroki
+  visuaisRaros('935974318523961354'),
+  visuaisRaros('994267309264871564'),
+  {
+    // pedido do dono (22/12/2026): o Ajin não apareceu; ele e o Donk (Zero) trocam de escola nos Regionais em andamento
+    id: 'troca-regionais-ajin-donk',
+    aplicar(repo) {
+      const [ajin, donk] = ['1213597280993677335', '435097463561519115'];
+      const ev = repo.events.active();
+      if (!ev || repo.events.entryOf(ev.id, ajin)?.team !== 'ikarigaoka' || repo.events.entryOf(ev.id, donk)?.team !== 'ichigan') return 'NÃO trocado: os dois não estão mais nas escolas de antes';
+      const r = repo.events.swapPlayers(ev.id, ajin, donk);
+      if (!r.ok) throw new Error(r.error);
+      return `${r.a.name} na ${r.a.team}, ${r.b.name} na ${r.b.team}`;
     },
   },
 ];

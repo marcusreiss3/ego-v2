@@ -1,6 +1,7 @@
-// Bugs relatados no Discord: rebote do goleiro preso, assistência que não contava e drible no goleiro sem gol.
+// Bugs relatados no Discord: rebote do goleiro preso, assistência que não contava e drible no goleiro sem gol
+// e bots que só tocavam a bola na frente de um goleiro forte.
 import { describe, expect, it } from 'vitest';
-import { applyTurn, createMatch, doDribble, doPass, doShot, getPlayer, giveBall, modeOf, quickSetup, type Ctx, type MatchState } from '../src/index';
+import { applyTurn, botTurn, createMatch, doDribble, doPass, doShot, getPlayer, giveBall, modeOf, quickSetup, type Ctx, type MatchState } from '../src/index';
 
 const match = (seed = 'bugs') => createMatch(quickSetup('5v5', { seed, plain: true }));
 
@@ -80,4 +81,21 @@ describe('drible no goleiro', () => {
     expect(ctx.goal).toBe('A');
     expect(s.score.A).toBe(1);
   });
+});
+
+describe('bot na cara do gol', () => {
+  for (const difficulty of ['facil', 'normal', 'dificil', 'infernal'] as const)
+    it(`${difficulty}: chuta mesmo contra um goleiro muito forte, em vez de ficar tocando`, () => {
+      const s = createMatch(quickSetup('5v5', { seed: 'goleiro-forte', plain: true, difficulty }));
+      const m = modeOf(s);
+      const k = s.players.find((p) => p.keeper && p.team === 'B')!;
+      k.attrs.reflexo = 24;
+      const y = m.goalRows[1];
+      // A2 livre ao lado: antes o passe para ele sempre ganhava do chute
+      place(s, { [k.id]: [m.width - 1, y], A1: [m.width - 3, y], A2: [m.width - 3, y + 2] });
+      s.ball = { holder: 'A1', pos: { x: m.width - 3, y } };
+      s.actor = 'A1';
+      // rng alto: sem o plano aleatório das dificuldades baixas
+      expect(botTurn(s, 'A1', () => 0.99).action.kind).toBe('chute');
+    });
 });

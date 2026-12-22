@@ -1,6 +1,6 @@
 import { EVENT_RULES, acceptStatus, REGIONAL_TEAMS } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { atHourOn, emptyLine, localClock, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
+import { aplicarLancamentos, atHourOn, emptyLine, localClock, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
 
 function setup() {
   let t = 1_000_000;
@@ -481,6 +481,33 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.bestOf(repo.events.matches(id).find((m) => m.id === first.id)!)?.discordId).toBe('zag');
   });
 
+  it('lançamento Ajin × Donk: trocam de escola, de vaga e de lugar na escalação, uma vez só', () => {
+    const { repo, char, clock } = setup();
+    const [ajin, donk] = ['1213597280993677335', '435097463561519115'];
+    for (const id of ['cap1', 'cap2', ajin, donk, 'gk']) char(id, id === 'gk' ? 'goleiro' : 'linha');
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const [who, team] of [['cap1', 'ichigan'], [donk, 'ichigan'], ['cap2', 'ikarigaoka'], ['gk', 'ikarigaoka'], [ajin, 'ikarigaoka']]) {
+      expect(repo.events.join(id, who, team).ok).toBe(true);
+      clock.advance(1000);
+    }
+    expect(repo.events.swapPlayers(id, ajin, donk).ok).toBe(false); // ainda em inscrições
+    repo.events.close(id);
+    expect(repo.events.swapPlayers(id, 'gk', donk).ok).toBe(false); // goleiro só com goleiro
+    const slotOf = (team: string, who: string) => Object.entries(repo.events.lineupOf(id, team)).find(([, v]) => v === who)?.[0];
+    const [vagaAjin, vagaDonk] = [slotOf('ikarigaoka', ajin), slotOf('ichigan', donk)];
+    expect(vagaAjin && vagaDonk).toBeTruthy();
+
+    expect(aplicarLancamentos(repo).join('\n')).toContain('troca-regionais-ajin-donk: ' + `${ajin} na ichigan, ${donk} na ikarigaoka`);
+    expect(slotOf('ikarigaoka', donk)).toBe(vagaAjin);
+    expect(slotOf('ichigan', ajin)).toBe(vagaDonk);
+    expect(slotOf('ichigan', donk)).toBeUndefined();
+    const cap = (team: string) => repo.events.teams(id).find((t) => t.team.id === team)!.captain?.discordId;
+    expect([cap('ichigan'), cap('ikarigaoka')]).toEqual(['cap1', 'cap2']);
+    aplicarLancamentos(repo);
+    expect(repo.events.entryOf(id, donk)?.team).toBe('ikarigaoka');
+  });
+
   it('relógio local: dia da semana e hora no fuso', () => {
     expect(localClock(Date.parse('2026-12-21T10:00:00-03:00'))).toEqual({ wd: 1, hour: 10 });
     expect(localClock(Date.parse('2026-12-21T01:30:00Z'))).toEqual({ wd: 0, hour: 22 });
@@ -494,4 +521,23 @@ describe('eventos: Jogos Regionais', () => {
     expect(acceptStatus(['a', 'b'], on('a')).ok).toBe(false);
     expect(acceptStatus(['a', 'b', 'c', 'd', 'e'], on('a', 'b', 'c'))).toEqual({ accepted: 3, need: 3, ok: true });
   });
+});
+
+it('reinício da Activity: partida "jogando" sem sala volta a abrir; a encerrada fica como está', () => {
+  const { repo, clock, char } = setup();
+  char('a');
+  const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+  const id = ev.ok ? ev.event.id : 0;
+  repo.events.join(id, 'a', 'akudo');
+  repo.events.close(id);
+  const [presa, feita] = repo.events.matches(id);
+  clock.advance(1);
+  repo.events.claim(presa.id);
+  repo.events.claim(feita.id);
+  repo.events.finish(feita.id, { scoreHome: 2, scoreAway: 0, lines: homeWins(repo, feita), simulated: false });
+  expect(repo.events.releaseOrphans()).toBe(1);
+  expect(repo.events.match(presa.id)).toMatchObject({ status: 'agendada', startedAt: null });
+  expect(repo.events.match(feita.id)).toMatchObject({ status: 'encerrada', scoreHome: 2 });
+  expect(repo.events.claim(presa.id)).toBe(true);
+  expect(repo.events.releaseOrphans() + repo.bluelock.releaseOrphans()).toBe(1);
 });

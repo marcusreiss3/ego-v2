@@ -1034,6 +1034,10 @@ export function createBlueLockStore(d: BlDeps) {
     claim(matchId: number): boolean {
       return db.prepare("UPDATE bl_match SET status = 'jogando', started_at = ? WHERE id = ? AND status = 'agendada'").run(now(), matchId).changes === 1;
     },
+    /** Igual aos Regionais: a Activity subiu, então toda partida "jogando" ficou sem sala e volta para agendada. */
+    releaseOrphans(): number {
+      return db.prepare("UPDATE bl_match SET status = 'agendada', started_at = NULL WHERE status = 'jogando'").run().changes as number;
+    },
     finish(matchId: number, r: { scoreHome: number; scoreAway: number; pens?: { home: number; away: number } | null; lines: BlLine[]; simulated: boolean }): EvResult<{ match: BlMatch }> {
       return tx(() => {
         const m = match(matchId);
