@@ -122,20 +122,26 @@ function botShot(rng: Rng, shooter: PlayerState, keeper: PlayerState): Zone {
   return 3;
 }
 
+/** Sorteia o resultado de uma cobrança (quem não escolheu, a IA escolhe). */
+export function rollPenalty(rng: Rng, shooter: PlayerState, keeper: PlayerState, shot: Zone | null, guess: Zone | null): { result: PenaltyResult; event: MatchEvent; text: string } {
+  const zone = shot ?? botShot(rng, shooter, keeper);
+  const jump = guess ?? (Math.floor(rng() * 6) as Zone);
+  const result: PenaltyResult = rng() < missChance(shooter, zone) ? 'fora' : rng() < saveChance(shooter, keeper, zone, jump) ? 'defesa' : 'gol';
+  const text = result === 'gol' ? `${shooter.name} converte!` : result === 'defesa' ? `${keeper.name} defende!` : `${shooter.name} manda para fora!`;
+  return { result, text, event: { t: 'penalti', shooter: shooter.id, keeper: keeper.id, zone, guess: jump, result } };
+}
+
 /** Bate o pênalti (quem não escolheu, a IA escolhe) e prepara o próximo. */
 export function resolvePenalty(s: MatchState, pen: PenState): { events: MatchEvent[]; summary: string } {
   if (pen.finished) return { events: [], summary: '' };
   const rng = rngFrom(pen.rng);
   const shooter = getPlayer(s, pen.shooter), keeper = getPlayer(s, pen.keeper);
-  const zone = pen.shot ?? botShot(rng, shooter, keeper);
-  const guess = pen.guess ?? (Math.floor(rng() * 6) as Zone);
-  const result: PenaltyResult = rng() < missChance(shooter, zone) ? 'fora' : rng() < saveChance(shooter, keeper, zone, guess) ? 'defesa' : 'gol';
+  const { result, text, event } = rollPenalty(rng, shooter, keeper, pen.shot, pen.guess);
   if (result === 'gol') pen.score[pen.team]++;
   pen.kicks.push({ team: pen.team, shooter: shooter.id, result });
 
-  const events: MatchEvent[] = [{ t: 'penalti', shooter: shooter.id, keeper: keeper.id, zone, guess, result }];
+  const events: MatchEvent[] = [event];
   if (result === 'gol') events.push({ t: 'goal', team: pen.team, scorer: shooter.id, assist: null });
-  const text = result === 'gol' ? `${shooter.name} converte!` : result === 'defesa' ? `${keeper.name} defende!` : `${shooter.name} manda para fora!`;
   events.push({ t: 'text', text, tone: result === 'gol' ? 'good' : 'bad' });
 
   pen.winner = penaltyWinner(pen.kicks);

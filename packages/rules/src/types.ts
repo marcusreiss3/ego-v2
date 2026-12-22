@@ -184,6 +184,8 @@ export interface MatchState {
   rng: RngState;
   /** Acréscimos: o tempo acabou com um ataque em andamento; o lance continua até terminar (ou acabar o limite). */
   stoppage?: { team: Team; left: number } | null;
+  /** Pênalti marcado durante o jogo, esperando a cobrança. As escolhas ficam no servidor: este estado vai para todos. */
+  penalty?: { shooter: string; keeper: string } | null;
 }
 
 // ---------- entrada do turno ----------

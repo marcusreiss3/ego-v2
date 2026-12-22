@@ -4,6 +4,8 @@ import { PENALTY, getPlayer, penaltyChance, type MatchState, type Team, type Zon
 
 /** Espelha `penView` do servidor. `chose` é só a escolha de quem recebe: a do outro lado nunca vem. */
 export interface PenView {
+  /** Falta na área durante o jogo: uma cobrança só, sem marcador. */
+  live: boolean;
   n: number;
   kicks: { team: Team; result: "gol" | "defesa" | "fora" }[];
   score: Record<Team, number>;

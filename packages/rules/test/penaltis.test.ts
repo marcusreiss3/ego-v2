@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMatch, getPlayer, penaltyChance, penaltyWinner, quickSetup, resolvePenalty, startPenalties, type PenaltyResult, type Team, type Zone } from '../src/index';
+import { applyTurn, createMatch, forceHalfEnd, getPlayer, penaltyChance, penaltyWinner, quickSetup, resolvePenalty, startPenalties, takePenalty, type PenaltyResult, type Team, type Zone } from '../src/index';
 
 const kicks = (a: string, b: string) => {
   const of = (team: Team, s: string) => [...s].map((c) => ({ team, result: (c === 'g' ? 'gol' : 'fora') as PenaltyResult }));
@@ -78,5 +78,81 @@ describe('disputa de pênaltis jogável', () => {
     }
     expect(bateu.slice(0, 3)).toEqual(['A1', 'A2', 'A1']);
     expect(luvas.slice(0, 3)).toEqual(['A1', 'A2', 'A1']);
+  });
+});
+
+describe('falta na área', () => {
+  /** B1 com a bola na área do Azul e A2 colado, na vez dele. */
+  const cena = (seed: string, x = 1) => {
+    const s = createMatch(quickSetup('5v5', { seed }));
+    getPlayer(s, 'B1').pos = { x, y: 4 };
+    getPlayer(s, 'A2').pos = { x, y: 3 };
+    getPlayer(s, 'A2').attrs.defesa = 1;
+    s.ball = { holder: 'B1', pos: { x, y: 4 } };
+    s.actor = 'A2';
+    return s;
+  };
+  const bote = (s: ReturnType<typeof cena>) => applyTurn(s, { action: { kind: 'desarme', target: 'B1' } });
+  const comFalta = (pre?: (s: ReturnType<typeof cena>) => void) => {
+    for (let i = 0; i < 500; i++) {
+      const s = cena(`f${i}`);
+      pre?.(s);
+      bote(s);
+      if (s.penalty) return s;
+    }
+    throw new Error('nenhuma falta');
+  };
+
+  it('só acontece dentro da própria área, numa parte dos botes errados', () => {
+    let dentro = 0, fora = 0;
+    for (let i = 0; i < 400; i++) {
+      const a = cena(`a${i}`), b = cena(`a${i}`, 6);
+      bote(a);
+      bote(b);
+      if (a.penalty) dentro++;
+      if (b.penalty) fora++;
+    }
+    expect(fora).toBe(0);
+    expect(dentro / 400).toBeGreaterThan(0.15);
+    expect(dentro / 400).toBeLessThan(0.45);
+  });
+
+  it('quem sofreu bate, com a área livre e ninguém na mesma casa', () => {
+    const s = comFalta();
+    expect(s.penalty).toEqual({ shooter: 'B1', keeper: 'AG' });
+    expect(getPlayer(s, 'B1').pos).toEqual({ x: 3, y: 5 });
+    expect(getPlayer(s, 'AG').pos).toEqual({ x: 0, y: 5 });
+    expect(new Set(s.players.map((p) => `${p.pos.x},${p.pos.y}`)).size).toBe(s.players.length);
+    for (const p of s.players) if (p.id !== 'B1' && p.id !== 'AG') expect(p.pos.x).toBeGreaterThan(3);
+  });
+
+  it('gol conta no placar e dá a saída; defesa ou para fora deixa a bola com o goleiro', () => {
+    const vistos = new Set<string>();
+    for (let i = 0; i < 60; i++) {
+      const s = comFalta((x) => (x.rng.s += i * 7919));
+      const r = takePenalty(s, { shot: 3, guess: i % 2 ? 3 : 5 });
+      const e = r.events.find((x) => x.t === 'penalti')!;
+      if (e.t !== 'penalti') continue;
+      vistos.add(e.result);
+      expect(s.penalty).toBeNull();
+      expect(s.score.B).toBe(e.result === 'gol' ? 1 : 0);
+      expect(getPlayer(s, 'B1').stats.goals).toBe(e.result === 'gol' ? 1 : 0);
+      expect(s.ball.holder).toBe(e.result === 'gol' ? 'A1' : 'AG');
+    }
+    expect(vistos.has('gol') && vistos.has('defesa')).toBe(true);
+  });
+
+  it('com o tempo esgotado o pênalti ainda é batido, e só depois o jogo acaba', () => {
+    const turnos = comFalta((s) => { s.half = 2; s.setup.turnsPerHalf = 1; s.teamTurns = { A: 0, B: 1 }; });
+    expect(turnos.finished).toBe(false);
+    takePenalty(turnos);
+    expect(turnos.finished).toBe(true);
+
+    const relogio = comFalta((s) => { s.half = 2; s.setup.turnsPerHalf = 999; });
+    expect(forceHalfEnd(relogio).stoppage).toBe(true);
+    expect(relogio.finished).toBe(false);
+    takePenalty(relogio);
+    expect(relogio.finished).toBe(true);
+    expect(relogio.stoppage).toBeNull();
   });
 });

@@ -46,6 +46,13 @@ export const SHOT = {
   keeperCritReposicao: 2,
 } as const;
 
+/** Falta no desarme errado dentro da própria área: vira pênalti. Falha crítica no dado é sempre falta. */
+export const FOUL = {
+  tackle: 0.35,
+  /** Carrinho e técnicas que derrubam. */
+  slide: 0.5,
+} as const;
+
 export const STATUS = {
   desequilibrado: -2,
   marcado: -1,

@@ -5,6 +5,7 @@ import {
   actionOptions,
   dribbleChance,
   eq,
+  foulRisk,
   getPlayer,
   hasStatus,
   inArea,
@@ -111,7 +112,7 @@ function freshPlan(): Plan {
 }
 
 function myTurn() {
-  return !!s && !s.finished && !!you && s.actor === you && !animating && !aula?.cleared;
+  return !!s && !s.finished && !pen && !!you && s.actor === you && !animating && !aula?.cleared;
 }
 const me = (): PlayerState | null => (s && you ? getPlayer(s, you) : null);
 /** Roda `fn` com o jogador na casa planejada e já no Fluxo, se ele vai ativar (para as opções e chances mostradas). */
@@ -377,7 +378,8 @@ function renderPlan() {
   } else {
     const tk = o.tackle[0];
     const batido = hasStatus(p, "batido");
-    list.push(btn("Desarme", tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    const risco = tk ? atPlan(() => foulRisk(s!, p)) : 0;
+    list.push(btn(risco ? "Desarme (área)" : "Desarme", tk ? `${pct(atPlan(() => tackleChance(s!, p, tk)))}${risco ? ` · na sua área: errar tem ${pct(risco)} de chance de pênalti` : ""}` : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
     list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => pick("mark") }));
     list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
@@ -700,7 +702,7 @@ function renderHud(msg: StateMsg) {
   stoppageNow = !!st.stoppage && !st.finished;
   if (stoppageNow && !wasStoppage) banner("+ Acréscimos", "stoppage", 1600);
   $("clock").classList.toggle("acrescimo", stoppageNow);
-  clockBase = msg.aula ? "Tutorial" : pv ? `${evView ? `${evView.label} · ` : ""}Pênaltis` : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
+  clockBase = msg.aula ? "Tutorial" : pv && !pv.live ? `${evView ? `${evView.label} · ` : ""}Pênaltis` : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
   drawClock();
   stage.setPlacar({
     a: evView?.home.name ?? "Azul",
@@ -709,7 +711,7 @@ function renderHud(msg: StateMsg) {
     corB: evView?.away.color ?? TEAM_COLOR.B,
     golsA: placar.A,
     golsB: placar.B,
-    tempo: penOn ? "Pênaltis" : st.finished ? "Fim de jogo" : matchClock?.golden ? "Gol de ouro" : matchClock?.single ? "Tempo único" : `${st.half}º tempo`,
+    tempo: penOn ? (pv!.live ? "Pênalti!" : "Pênaltis") : st.finished ? "Fim de jogo" : matchClock?.golden ? "Gol de ouro" : matchClock?.single ? "Tempo único" : `${st.half}º tempo`,
   });
   $("afk").classList.toggle("show", !!msg.afk && !over);
   const actor = getPlayer(st, st.actor);
@@ -718,8 +720,9 @@ function renderHud(msg: StateMsg) {
   $("turnText").textContent = msg.aula?.cleared ? "Boa jogada!" : pv ? penTurn(st, pv, you) : st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
   // fila: quem age depois (se nada mudar em campo); ★ = turno de foco (portador ou o mais perto da bola)
   const fila = $("fila");
-  fila.classList.toggle("pens", !!pv);
-  if (pv) { delete fila.dataset.k; renderPenDots(fila, pv); }
+  fila.classList.toggle("pens", !!pv && !pv.live);
+  if (pv?.live) { delete fila.dataset.k; fila.replaceChildren(); }
+  else if (pv) { delete fila.dataset.k; renderPenDots(fila, pv); }
   else if (st.finished || msg.aula) fila.replaceChildren();
   else {
     const prox = upcomingActors(st, 4);
@@ -823,7 +826,7 @@ function mmss(ms: number) {
 /** Relógio do topo: turnos (partida comum) ou tempo de jogo (partida oficial, 2 × 10 min). */
 function drawClock() {
   const el = $("clock");
-  if (!matchClock || !evView || pen) { el.textContent = clockBase; el.classList.remove("live"); return; }
+  if (!matchClock || !evView || (pen && !pen.live)) { el.textContent = clockBase; el.classList.remove("live"); return; }
   const now = Date.now() + clockSkew;
   el.classList.add("live");
   el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.golden ? "Gol de ouro" : matchClock.single ? "Tempo único" : `${matchClock.half}º tempo`} · ${stoppageNow ? "Acréscimos" : mmss(matchClock.endsAt - now)}`;
@@ -919,13 +922,13 @@ async function applyState(msg: StateMsg) {
   const antes = !!pen;
   pen = msg.pen ?? null;
   if (!!pen !== antes) stage.camPenalti(!!pen);
-  if (pen && !antes && !pen.finished) banner("Pênaltis!", "info", 1400);
+  if (pen && !antes && !pen.live && !pen.finished) banner("Pênaltis!", "info", 1400);
   you = msg.you;
   deadline = msg.deadline;
   if (msg.cfg) lastCfg = msg.cfg;
   if (you || msg.ev) hideLobby();
   stage.setMode(getMode(s.setup.mode), msg.cfg?.campo);
-  stage.setViewTeam(you && !pen ? getPlayer(s, you).team : "A");
+  stage.setViewTeam(pen?.live ? pen.team : you && !pen ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
   void preloadCutins(s.players.flatMap((p) => p.lineages));
   if (kickoff) stage.playEntrances(you, s.actor);

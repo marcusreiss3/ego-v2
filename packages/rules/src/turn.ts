@@ -10,14 +10,17 @@ import {
   doTackle,
   dropBall,
   dribbleDest,
+  gainFlow,
   giveBall,
   holderOf,
   moveTo,
+  scoreGoal,
   type Ctx,
 } from './actions';
 import type { Mod } from './dice';
 import { applyEffects, condHolds, effectiveTech, hasSpecial, passiveEffects, rangeBonus } from './effects';
-import { cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, opponents, ownGoalX, playerAt, teammates } from './grid';
+import { attackDir, attackGoalX, cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, line, midY, opponents, ownGoalX, playerAt, teammates } from './grid';
+import { rollPenalty } from './penaltis';
 import { addStatus, advanceActor, baseMoveRange, expireBeaten, hasStatus, isExhausted, isTired, kickoff, modeOf, removeStatus, rngOf } from './state';
 import type { ActionInput, Cell, DribbleType, MatchState, PlayerState, Team, TurnInput, TurnResult, Zone } from './types';
 
@@ -552,6 +555,10 @@ export function forceHalfEnd(s: MatchState): TurnResult & { stoppage?: boolean }
   if (s.finished) return { actor: s.actor, events: [], summary: 'Partida encerrada' };
   const ctx: Ctx = { s, m: modeOf(s), rng: rngOf(s), ev: [], goal: null, ok: null };
   if (s.stoppage) return { actor: s.actor, events: [], summary: 'Acréscimos', stoppage: true };
+  if (s.penalty) {
+    s.stoppage = { team: getPlayer(s, s.penalty.shooter).team, left: 1 };
+    return { actor: s.actor, events: [], summary: 'Acréscimos', stoppage: true };
+  }
   if (startStoppage(s, ctx)) return { actor: s.actor, events: ctx.ev, summary: 'Acréscimos', stoppage: true };
   const first = s.half === 1;
   endHalf(s, ctx);
@@ -562,6 +569,76 @@ function finish(s: MatchState, ctx: Ctx): void {
   s.finished = true;
   s.winner = s.score.A > s.score.B ? 'A' : s.score.B > s.score.A ? 'B' : 'draw';
   ctx.ev.push({ t: 'end', winner: s.winner });
+}
+
+/** Marca o pênalti: bola na marca, goleiro na linha e a área livre. Quem sofreu a falta bate. */
+function awardPenalty(ctx: Ctx, victim: string): void {
+  const s = ctx.s, m = ctx.m;
+  const shooter = getPlayer(s, victim);
+  const keeper = s.players.find((x) => x.team !== shooter.team && x.keeper);
+  if (!keeper) return;
+  const gx = attackGoalX(shooter.team, m);
+  const spot = { x: gx - attackDir(shooter.team) * 3, y: midY(m) };
+  const goal = { x: gx, y: midY(m) };
+  removeStatus(shooter, 'caido');
+  removeStatus(keeper, 'caido');
+  shooter.pos = spot;
+  keeper.pos = goal;
+  // o resto sai da área e da frente da bola, cada um para a casa livre mais perto
+  const taken = [spot, goal];
+  const out = (c: Cell) => !inArea(c, keeper.team, m) && Math.abs(c.x - gx) > 3;
+  const rest = s.players.filter((x) => x !== shooter && x !== keeper);
+  const stay = rest.filter((x) => out(x.pos));
+  taken.push(...stay.map((x) => x.pos));
+  for (const x of rest.filter((q) => !stay.includes(q))) {
+    let best: Cell | null = null;
+    for (let cx = 0; cx < m.width; cx++) for (let cy = 0; cy < m.height; cy++) {
+      const c = { x: cx, y: cy };
+      if (out(c) && !taken.some((t) => eq(t, c)) && (!best || cheb(c, x.pos) < cheb(best, x.pos))) best = c;
+    }
+    x.pos = best!;
+    taken.push(best!);
+  }
+  s.ball = { holder: shooter.id, pos: { ...spot } };
+  s.lastPass = null;
+  s.actor = shooter.id;
+  s.penalty = { shooter: shooter.id, keeper: keeper.id };
+}
+
+/** Cobra o pênalti marcado (quem não escolheu, a IA escolhe). Não gasta turno; o tempo que já tinha acabado fecha aqui. */
+export function takePenalty(s: MatchState, pick: { shot?: Zone | null; guess?: Zone | null } = {}): TurnResult {
+  if (s.finished || !s.penalty) return { actor: s.actor, events: [], summary: '' };
+  const m = modeOf(s);
+  const ctx: Ctx = { s, m, rng: rngOf(s), ev: [], goal: null, ok: null };
+  const p = getPlayer(s, s.penalty.shooter), k = getPlayer(s, s.penalty.keeper);
+  s.penalty = null;
+  const r = rollPenalty(ctx.rng, p, k, pick.shot ?? null, pick.guess ?? null);
+  ctx.ev.push(r.event);
+  p.stats.shots++;
+  const summary = `Pênalti: ${r.text}`;
+  if (r.result === 'gol') {
+    scoreGoal(ctx, p);
+    if (s.setup.firstTo && s.score[p.team] >= s.setup.firstTo) {
+      s.stoppage = null;
+      finish(s, ctx);
+      return { actor: p.id, events: ctx.ev, summary };
+    }
+    afterGoal(ctx);
+    for (const x of s.players) x.folego = clampFolego(x, x.folego + STAMINA.goalRecover);
+  } else {
+    ctx.ev.push({ t: 'text', text: r.text, tone: 'bad' });
+    if (r.result === 'defesa') {
+      k.stats.saves++;
+      gainFlow(ctx, k, FLOW.defesa);
+    }
+    giveBall(ctx, k, k.pos);
+  }
+  const perHalf = s.setup.turnsPerHalf ?? m.turnsPerHalf;
+  if (s.stoppage || (s.teamTurns.A >= perHalf && s.teamTurns.B >= perHalf)) {
+    s.stoppage = null;
+    endHalf(s, ctx);
+  } else if (!ctx.goal) advanceActor(s);
+  return { actor: p.id, events: ctx.ev, summary };
 }
 
 /** Valida o turno inteiro; partes inválidas são descartadas (ação inválida vira "ficar parado"). */
@@ -593,6 +670,8 @@ export function sanitizeTurn(s: MatchState, input: TurnInput): TurnInput {
 
 export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (s.finished) return { actor: s.actor, events: [], summary: 'Partida encerrada' };
+  // simulação: pênalti pendente é batido pela IA (o servidor chama takePenalty com as escolhas)
+  if (s.penalty) return takePenalty(s);
   const m = modeOf(s);
   const ctx: Ctx = { s, m, rng: rngOf(s), ev: [], goal: null, ok: null };
   const p = getPlayer(s, s.actor);
@@ -631,6 +710,11 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
 
   s.turn++;
   s.teamTurns[p.team]++;
+  if (ctx.foul) {
+    // o pênalti é batido mesmo com o tempo esgotado: quem fecha o tempo é o takePenalty
+    awardPenalty(ctx, ctx.foul);
+    if (s.penalty) return { actor: p.id, events: ctx.ev, summary };
+  }
   if (ctx.goal) {
     const firstTo = s.setup.firstTo;
     if (firstTo && s.score[ctx.goal] >= firstTo) {

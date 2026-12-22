@@ -73,6 +73,7 @@ import {
   startGolden,
   startPenalties,
   swapSide,
+  takePenalty,
   type DrillState,
   type LessonPlayer,
   type MatchEvent,
@@ -80,7 +81,9 @@ import {
   type PenState,
   type PlayerState,
   type RollView,
+  type TurnResult,
   type TurnInput,
+  type Zone,
 } from "@ego/rules";
 import { ENTRADA_MS, eventsMs } from "../client/timing";
 import { blMatchLabel, blTeamInfo, blueLockInfo, blueLockRooms, provaView, type PegaRoom } from "./bluelock";
@@ -218,6 +221,9 @@ type Progress = {
   picked: { index: number; cards: Drop[] } | null;
 };
 
+/** Uma cobrança esperando escolha: da disputa ou de uma falta na área. `n` identifica a cobrança. */
+type Kick = { n: number; shooter: string; keeper: string; guard: string; shot: Zone | null; guess: Zone | null };
+
 type Room = {
   id: string;
   phase: "lobby" | "match";
@@ -226,6 +232,8 @@ type Room = {
   match: MatchState | null;
   /** Disputa de pênaltis depois do apito final (ou avulsa). A partida já está encerrada enquanto ela corre. */
   pen: PenState | null;
+  /** Escolhas do pênalti marcado durante o jogo (ficam fora da partida, que vai inteira para o cliente). */
+  spot: Kick | null;
   timer: NodeJS.Timeout | null;
   /** Antes disso o cliente ainda está animando o lance anterior. */
   readyAt: number;
@@ -472,9 +480,19 @@ const inInterval = (room: Room) => !!room.event?.clock && room.event.clock.inter
 
 // ---------- disputa de pênaltis ----------
 
+/** Cobrança de agora: a da disputa, a da falta na área ou nenhuma. */
+function kickOf(room: Room): Kick | PenState | null {
+  if (pensOn(room)) return room.pen;
+  const s = room.match;
+  if (!s?.penalty || s.finished) return null;
+  if (room.spot?.n !== s.turn) room.spot = { n: s.turn, ...s.penalty, guard: s.penalty.keeper, shot: null, guess: null };
+  return room.spot;
+}
+const kickNo = (k: Kick | PenState) => ("n" in k ? k.n : k.kicks.length);
+
 /** Quem escolhe o canto e quem escolhe o pulo nesta cobrança (null = IA). */
 function penControl(room: Room): { shot: string | null; guess: string | null } {
-  const pen = room.pen!;
+  const pen = kickOf(room)!;
   const uid = (id: string) => {
     const h = getPlayer(room.match!, id).human;
     return h && !room.afk.has(h) ? h : null;
@@ -484,19 +502,25 @@ function penControl(room: Room): { shot: string | null; guess: string | null } {
 
 /** O que o cliente vê. A escolha de cada lado nunca sai daqui antes da cobrança, só o aviso de que já escolheu. */
 function penView(room: Room, you: string | null) {
+  const k = kickOf(room);
+  const roleIn = (x: Kick | PenState) => (!you ? null : you === x.shooter ? "bate" : you === x.guard ? "defende" : null);
+  const choseIn = (x: Kick | PenState) => (roleIn(x) === "bate" ? x.shot : roleIn(x) === "defende" ? x.guess : null);
+  if (k && !pensOn(room)) {
+    const team = getPlayer(room.match!, k.shooter).team;
+    return { live: true, n: kickNo(k), kicks: [], score: { A: 0, B: 0 }, team, shooter: k.shooter, keeper: k.keeper, role: roleIn(k), chose: choseIn(k), free: false, finished: false, winner: null };
+  }
   const pen = room.pen;
   if (!pen) return null;
-  const on = !pen.finished;
-  const role = !on || !you ? null : you === pen.shooter ? "bate" : you === pen.guard ? "defende" : null;
   return {
+    live: false,
     n: pen.kicks.length,
     kicks: pen.kicks.map((k) => ({ team: k.team, result: k.result })),
     score: pen.score,
     team: pen.team,
     shooter: pen.shooter,
     keeper: pen.keeper,
-    role,
-    chose: role === "bate" ? pen.shot : role === "defende" ? pen.guess : null,
+    role: pen.finished ? null : roleIn(pen),
+    chose: pen.finished ? null : choseIn(pen),
     free: pen.free,
     finished: pen.finished,
     winner: pen.winner,
@@ -516,7 +540,7 @@ function toPenalties(room: Room): boolean {
 
 /** Espera as escolhas desta cobrança; sem ninguém para escolher, bate sozinha. */
 function schedulePenalty(room: Room) {
-  const pen = room.pen!;
+  const pen = kickOf(room)!;
   const { shot, guess } = penControl(room);
   const waiting = [shot && pen.shot === null ? shot : null, guess && pen.guess === null ? guess : null].filter((x): x is string => !!x);
   const now = Date.now();
@@ -534,7 +558,13 @@ function schedulePenalty(room: Room) {
 }
 
 function kickPenalty(room: Room) {
-  if (!room.match || !pensOn(room)) return;
+  const k = kickOf(room);
+  if (!room.match || !k) return;
+  if (!pensOn(room)) {
+    // falta na área: o jogo continua depois da cobrança
+    room.spot = null;
+    return afterTurn(room, takePenalty(room.match, k));
+  }
   const shooter = room.pen!.shooter;
   const r = resolvePenalty(room.match, room.pen!);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
@@ -553,7 +583,7 @@ function schedule(room: Room) {
   if (room.timer) clearTimeout(room.timer);
   room.timer = null;
   const s = room.match;
-  if (s && pensOn(room)) return schedulePenalty(room);
+  if (s && kickOf(room)) return schedulePenalty(room);
   if (!s || s.finished) {
     room.deadline = 0;
     return;
@@ -717,7 +747,14 @@ function toGolden(room: Room): boolean {
 
 function play(room: Room, input: TurnInput) {
   if (!room.match) return;
-  const r = applyTurn(room.match, input);
+  // pênalti pendente: só as escolhas da cobrança andam o jogo
+  if (kickOf(room)) return;
+  afterTurn(room, applyTurn(room.match, input));
+}
+
+/** Depois de um turno (ou de um pênalti): fecha o tempo ou a partida, agenda o próximo e manda para todos. */
+function afterTurn(room: Room, r: TurnResult) {
+  if (!room.match) return;
   // partida oficial nos acréscimos: o lance acabou e o tempo fechou aqui (intervalo, ou fim de jogo logo abaixo)
   const ck = room.event?.clock;
   if (ck?.stoppage && !room.match.stoppage) {
@@ -727,6 +764,7 @@ function play(room: Room, input: TurnInput) {
   if (room.match.finished && !toGolden(room) && !toPenalties(room)) finishMatch(room);
   room.feed = [r.summary, ...room.feed].slice(0, 6);
   room.readyAt = Date.now() + eventsMs(r.events);
+  if (room.match.penalty) room.deadline = 0;
   schedule(room);
   broadcast(room, r.events, r.actor);
 }
@@ -800,7 +838,7 @@ function releaseSlot(room: Room, userId: string) {
   if (room.event) p.human = null;
   else restoreBot(room, p);
   repo.progress.builds.setInMatch(userId, null);
-  if (room.match!.actor === p.id || pensOn(room)) schedule(room);
+  if (room.match!.actor === p.id || kickOf(room)) schedule(room);
 }
 
 const FOE_RARITY: Record<BotDifficulty, "rara" | "epica" | "lendaria"> = { facil: "rara", normal: "epica", dificil: "epica", infernal: "lendaria" };
@@ -831,7 +869,7 @@ function newMatch(room: Room, cfg: MatchCfg) {
         })
       : quickSetup(cfg.mode, { seed, level: base, rarity: "epica", firstTo });
   room.match = createMatch(setup);
-  room.pen = null;
+  room.pen = room.spot = null;
   room.matchRef = seed;
   room.startLineage = {};
   // quem escolheu lugar entra primeiro, para a ordem automática não ocupar o lugar dele
@@ -863,7 +901,7 @@ function toLobby(room: Room) {
   room.phase = "lobby";
   for (const p of room.match?.players ?? []) if (p.human) repo.progress.builds.setInMatch(p.human, null);
   room.match = null;
-  room.pen = null;
+  room.pen = room.spot = null;
   room.pending = {};
   lobbyAll(room);
 }
@@ -882,7 +920,7 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
 // ---------- partida oficial de evento ----------
 
 function newRoom(id: string): Room {
-  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, pen: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map(), pick: { mode: "5v5", kind: "bots" } };
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, pen: null, spot: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map(), pick: { mode: "5v5", kind: "bots" } };
 }
 
 /** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
@@ -1330,7 +1368,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
         }
         if (room.phase === "match") {
           assignSlot(room, conn);
-          if (room.match && (pensOn(room) || getPlayer(room.match, room.match.actor).human === conn.userId)) schedule(room);
+          if (room.match && (kickOf(room) || getPlayer(room.match, room.match.actor).human === conn.userId)) schedule(room);
           broadcast(room, null, null);
         }
         // ficha nova cai direto na aula; nos testes (dev), só com ?aula=1
@@ -1355,7 +1393,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       next.sockets.set(ws, c);
       if (next.phase === "match" && next.match) {
         assignSlot(next, c);
-        if (pensOn(next) || getPlayer(next.match, next.match.actor).human === c.userId) schedule(next);
+        if (kickOf(next) || getPlayer(next.match, next.match.actor).human === c.userId) schedule(next);
         broadcast(next, null, null);
       }
       lobbyAll(next);
@@ -1479,7 +1517,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       case "afk_back": {
         r.afk.delete(c.userId);
         r.misses[c.userId] = 0;
-        if (r.match && (pensOn(r) || (!r.match.finished && getPlayer(r.match, r.match.actor).human === c.userId))) schedule(r);
+        if (r.match && (kickOf(r) || (!r.match.finished && getPlayer(r.match, r.match.actor).human === c.userId))) schedule(r);
         broadcast(r, null, null);
         return;
       }
@@ -1489,7 +1527,7 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           return;
         }
         const s = r.match;
-        if (!s || c.drill || inInterval(r)) return;
+        if (!s || c.drill || inInterval(r) || kickOf(r)) return;
         const actor = getPlayer(s, s.actor);
         if (s.finished || actor.human !== c.userId) return;
         if (Date.now() < r.readyAt - 150) return;
@@ -1502,8 +1540,8 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
       }
       case "pen": {
         // `n`: a cobrança que estava na tela; um toque atrasado não vale para a próxima
-        const pen = r.pen;
-        if (!pen || !pensOn(r) || busy(c) || msg.n !== pen.kicks.length || !isZone(msg.zone)) return;
+        const pen = kickOf(r);
+        if (!pen || busy(c) || msg.n !== kickNo(pen) || !isZone(msg.zone)) return;
         if (Date.now() < r.readyAt - 150) return;
         const uid = (id: string) => getPlayer(r.match!, id).human;
         if (uid(pen.shooter) === c.userId && pen.shot === null) pen.shot = msg.zone;

@@ -666,9 +666,10 @@ export class Stage {
     this.followBall = false;
     const t = shooter ? this.tokens.get(shooter) : null;
     if (t) {
-      this.focusTarget.set(cellToWorld({ x: W - 3, y: 0 }).x, 0, 0);
-      // os dois times batem no mesmo gol: a bola fica sempre do lado dele
-      t.face(new THREE.Vector3(1, 0, 0));
+      // na disputa os dois times batem no gol da direita; na falta em jogo, cada um no que ataca
+      const dir = Math.sign(cellToWorld(t.p.pos).x) || 1;
+      this.focusTarget.set(dir * cellToWorld({ x: W - 3, y: 0 }).x, 0, 0);
+      t.face(new THREE.Vector3(dir, 0, 0));
     }
     this.distTarget = 10;
   }
@@ -678,26 +679,28 @@ export class Stage {
     const k = this.tokens.get(e.shooter), g = this.tokens.get(e.keeper);
     if (!k || !g) return wait(PENALTI_MS);
     // ponto do gol de cada zona (3 casas de largura, trave a 2,3 de altura)
-    const ponto = (z: number) => ({ y: z < 3 ? 1.75 : 0.35, z: ((z % 3) - 1) * 2.15 });
+    // `dir`: lado do gol. Esquerda e direita são as de quem bate
+    const dir = Math.sign(g.group.position.x) || 1;
+    const ponto = (z: number) => ({ y: z < 3 ? 1.75 : 0.35, z: dir * ((z % 3) - 1) * 2.15 });
     const alvo = ponto(e.zone), pulo = ponto(e.guess);
     const linha = (W * S) / 2;
     const fora = e.result === "fora";
-    const fim = new THREE.Vector3(linha + 0.9, alvo.y, alvo.z);
+    const fim = new THREE.Vector3(dir * (linha + 0.9), alvo.y, alvo.z);
     if (fora) {
       // baixo no canto passa ao lado da trave; o resto sobe demais
       if (e.zone === 3 || e.zone === 5) fim.z = Math.sign(alvo.z) * 4;
       else fim.y = 3.5;
-      fim.x += 1.2;
+      fim.x += dir * 1.2;
     }
-    if (e.result === "defesa") fim.x = linha - 1.6;
+    if (e.result === "defesa") fim.x = dir * (linha - 1.6);
 
     const casa = k.group.position.clone();
-    k.face(new THREE.Vector3(1, 0, 0));
+    k.face(new THREE.Vector3(dir, 0, 0));
     this.ballHolder = null;
     this.ballFlying = true;
-    const bola = casa.clone().add(new THREE.Vector3(1.08, 0.22, 0));
+    const bola = casa.clone().add(new THREE.Vector3(dir * 1.08, 0.22, 0));
     this.ball.position.copy(bola);
-    await tween(PEN_RUN_MS, (t) => { k.group.position.x = casa.x + (t < 0.45 ? -1.5 * ease(t / 0.45) : -1.5 + 1.75 * ease((t - 0.45) / 0.55)); });
+    await tween(PEN_RUN_MS, (t) => { k.group.position.x = casa.x + dir * (t < 0.45 ? -1.5 * ease(t / 0.45) : -1.5 + 1.75 * ease((t - 0.45) / 0.55)); });
 
     // na defesa ele alcança a bola; no gol pelo mesmo canto, chega atrasado
     const de = g.group.position.clone();
@@ -710,14 +713,14 @@ export class Stage {
       const d = ease(t);
       g.group.position.z = de.z + (vai.z - de.z) * d * alcance;
       g.figure.position.y = (vai.y > 1 ? 1.15 : 0.5) * d;
-      g.figure.rotation.z = 1.2 * d;
+      g.figure.rotation.z = dir * 1.2 * d;
     });
     const rebote = this.ball.position.clone();
     const lado = Math.sign(alvo.z) || 1;
     await tween(PENALTI_MS - PEN_RUN_MS - PEN_BALL_MS, (t) => {
-      if (e.result === "defesa") this.ball.position.set(rebote.x - 2.2 * t, Math.max(0.22, rebote.y * (1 - t) + Math.sin(t * Math.PI) * 0.5), rebote.z + lado * 1.4 * t);
+      if (e.result === "defesa") this.ball.position.set(rebote.x - dir * 2.2 * t, Math.max(0.22, rebote.y * (1 - t) + Math.sin(t * Math.PI) * 0.5), rebote.z + lado * 1.4 * t);
       else if (!fora) this.ball.position.y = Math.max(0.22, rebote.y * (1 - t * t));
-      else this.ball.position.x = rebote.x + 2.5 * t;
+      else this.ball.position.x = rebote.x + dir * 2.5 * t;
     });
     this.ballFlying = false;
   }

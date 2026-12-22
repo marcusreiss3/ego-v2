@@ -767,7 +767,7 @@ export const GUIDES: Guide[] = [
       ] },
       { t: 'h', text: 'Sem bola' },
       { t: 'table', head: ['Ação', 'Como funciona', 'Fôlego'], rows: [
-        ['Desarmar', 'd20 + Defesa contra d20 + Drible do portador (Físico +3 se ele estiver protegendo). Errou: fica Desequilibrado. Acertou: quem perdeu a bola fica **Batido**.', String(ACTION_STAMINA.desarme)],
+        ['Desarmar', 'd20 + Defesa contra d20 + Drible do portador (Físico +3 se ele estiver protegendo). Errou: fica Desequilibrado, e **dentro da própria área** pode ser falta e pênalti. Acertou: quem perdeu a bola fica **Batido**.', String(ACTION_STAMINA.desarme)],
         ['Marcar', 'O alvo fica Marcado (−1).', `recupera ${-ACTION_STAMINA.marcar}`],
         ['Pedir bola', 'Próximo passe para você: +1.', `recupera ${-ACTION_STAMINA.pedir}`],
         ['Ficar parado', 'Sem mover e sem ação: descansa.', `recupera ${STAMINA.restBonus}`],

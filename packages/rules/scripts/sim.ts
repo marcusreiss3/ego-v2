@@ -12,6 +12,8 @@ export interface SimReport {
   winB: number;
   draws: number;
   shotRate: number;
+  /** Pênaltis marcados por partida. */
+  penalties: number;
   minTurnsPerPlayer: number;
   avgTurnsPerPlayer: number;
   actions: Record<string, number>;
@@ -28,7 +30,7 @@ function invariants(s: MatchState): string | null {
 }
 
 export function simulate(mode: ModeId, n: number, opts: QuickOpts = {}): SimReport {
-  const r: SimReport = { mode, matches: n, goalsPerMatch: 0, winA: 0, winB: 0, draws: 0, shotRate: 0, minTurnsPerPlayer: Infinity, avgTurnsPerPlayer: 0, actions: {}, errors: [] };
+  const r: SimReport = { mode, matches: n, goalsPerMatch: 0, winA: 0, winB: 0, draws: 0, shotRate: 0, penalties: 0, minTurnsPerPlayer: Infinity, avgTurnsPerPlayer: 0, actions: {}, errors: [] };
   let goals = 0, possessions = 0, shots = 0, turnsSum = 0, playersSum = 0;
   for (let i = 0; i < n; i++) {
     const s = createMatch(quickSetup(mode, { seed: `sim-${mode}-${i}`, ...opts }));
@@ -38,6 +40,7 @@ export function simulate(mode: ModeId, n: number, opts: QuickOpts = {}): SimRepo
       const input = botTurn(s);
       r.actions[input.action.kind] = (r.actions[input.action.kind] ?? 0) + 1;
       applyTurn(s, input);
+      if (s.penalty) r.penalties += 1 / n;
       const err = invariants(s);
       if (err) { r.errors.push(`partida ${i} turno ${s.turn}: ${err}`); break; }
       const holderTeam = s.ball.holder ? s.players.find((p) => p.id === s.ball.holder)!.team : null;
@@ -57,6 +60,7 @@ export function simulate(mode: ModeId, n: number, opts: QuickOpts = {}): SimRepo
     }
   }
   r.goalsPerMatch = +(goals / n).toFixed(2);
+  r.penalties = +r.penalties.toFixed(2);
   r.shotRate = +(shots / possessions).toFixed(2);
   r.avgTurnsPerPlayer = +(turnsSum / playersSum).toFixed(1);
   return r;
