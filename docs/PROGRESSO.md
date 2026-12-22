@@ -310,3 +310,8 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - **Trava da estreia**: enquanto nenhuma edição (nem ensaio) foi até o fim, a primeira começa uma segunda-feira depois. Um ensaio completo com `/bluelockadm` libera a próxima segunda.
 - **Conferir** (de `apps/bot`): `node --import tsx scripts/check-bluelock.ts 34 <pasta>` roda convite, inscrição e semana inteira num relógio falso. `apps/activity/scripts/bluelock-e2e.ts` joga a semana ao vivo contra o servidor. `packages/rules/scripts/sim-bluelock.ts` mede o equilíbrio.
 - **Arte**: capas `bl-*`, emblemas `time-*`, `selecao-sub20`, `cinco-do-mundo` e 12 retratos do Codex (`docs/codex/pedido-blue-lock.md`). Emblema de cada time em `blTeamIcon`.
+
+## Dados legíveis e /personagem (22/12/2026)
+
+- **Dado**: o resultado fica 1,2 s parado (`ROLL_READ_MS` em `apps/activity/client/timing.ts`; o servidor usa o mesmo tempo). As últimas rolagens ficam no canto de cima, à esquerda (`#dados`): 5 no PC, 3 no celular.
+- **`/personagem`** (`apps/bot/src/personagem.ts`, tabela `ficha_swap`): troca de nome, aparência ou os dois, com análise no canal das fichas. Uma troca aprovada a cada `FICHA_RULES.swapDays` (14) dias; recusa e cancelamento não contam.

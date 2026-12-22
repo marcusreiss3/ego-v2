@@ -20,6 +20,8 @@ export const FICHA_RULES = {
   imageMaxBytes: 8 * 1024 * 1024,
   workMax: 60,
   characterMax: 60,
+  /** Troca de nome/aparência (/personagem): dias entre uma troca aprovada e o próximo pedido. */
+  swapDays: 14,
 } as const;
 
 export interface Appearance {
@@ -105,6 +107,33 @@ export interface FichaTraitRoll {
   createdAt: number;
 }
 
+export type SwapStatus = FichaStatus | 'cancelada';
+
+/** Pedido de troca de nome e/ou aparência de quem já tem ficha de jogo. */
+export interface SwapRecord {
+  id: number;
+  discordId: string;
+  status: SwapStatus;
+  /** Novos valores (null = não muda). */
+  name: string | null;
+  appearance: Appearance | null;
+  /** Como estava no pedido, para a staff comparar. */
+  before: { name: string; appearance: Appearance | null };
+  reviewChannel: string | null;
+  reviewMessage: string | null;
+  reviewer: string | null;
+  reason: string | null;
+  createdAt: number;
+  decidedAt: number | null;
+}
+
+export interface SwapInput {
+  name?: string;
+  appearance?: Appearance;
+  /** Obrigatória junto com a aparência. */
+  image?: FichaImage;
+}
+
 export interface FichaWipe {
   threadId: string | null;
   reviews: { channelId: string; messageId: string }[];
@@ -148,6 +177,23 @@ export interface FichaStore {
   /** Apaga rascunho e fichas do jogador (staff). Com `rolls`, zera também os giros iniciais.
    *  Devolve o chat de criação e as mensagens de análise que sobraram, para o bot apagar. */
   wipe(discordId: string, opts?: { rolls?: boolean }): FichaWipe;
+
+  // ----- troca de nome e aparência (/personagem) -----
+  /** Quando o jogador pode pedir de novo (0 = já pode). Só troca aprovada conta. */
+  swapReadyAt(discordId: string, now?: number): number;
+  requestSwap(discordId: string, input: SwapInput, now?: number): FichaResult<{ swap: SwapRecord }>;
+  getSwap(id: number): SwapRecord | null;
+  swapImage(id: number): FichaImage | null;
+  /** Último pedido do jogador, em qualquer estado. */
+  lastSwap(discordId: string): SwapRecord | null;
+  /** Pedidos em análise cuja mensagem não chegou ao canal da staff. */
+  swapsUnposted(): SwapRecord[];
+  setSwapMessage(id: number, channelId: string, messageId: string): void;
+  /** Aprova (só se ainda pendente) e já muda a ficha de jogo e a ficha aprovada. */
+  approveSwap(id: number, reviewer: string, now?: number): FichaResult<{ swap: SwapRecord }>;
+  rejectSwap(id: number, reviewer: string, reason: string, now?: number): FichaResult<{ swap: SwapRecord }>;
+  /** O próprio jogador desiste do pedido em análise. */
+  cancelSwap(id: number, discordId: string): FichaResult<{ swap: SwapRecord }>;
 }
 
 export const FICHA_MIGRATIONS = [
@@ -190,6 +236,25 @@ export const FICHA_MIGRATIONS = [
      data TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
+  `CREATE TABLE IF NOT EXISTS ficha_swap (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     discord_id TEXT NOT NULL,
+     status TEXT NOT NULL,
+     data TEXT NOT NULL,
+     image BLOB,
+     image_name TEXT,
+     appearance_key TEXT,
+     review_channel TEXT,
+     review_message TEXT,
+     reviewer TEXT,
+     reason TEXT,
+     created_at INTEGER NOT NULL,
+     decided_at INTEGER
+   )`,
+  `CREATE INDEX IF NOT EXISTS ficha_swap_discord ON ficha_swap(discord_id)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS ficha_swap_one_pending ON ficha_swap(discord_id) WHERE status = 'pendente'`,
+  // a aparência nova fica reservada durante a análise (contra as fichas, a conferência é no appearanceTaken)
+  `CREATE UNIQUE INDEX IF NOT EXISTS ficha_swap_appearance ON ficha_swap(appearance_key) WHERE status = 'pendente'`,
 ];
 
 /** Texto comparável: sem acento, minúsculo, espaços extras fora. */
@@ -215,6 +280,7 @@ export function fichaNameProblem(raw: string): string | null {
   const name = tidy(raw);
   if (name.length < FICHA_RULES.nameMin || name.length > FICHA_RULES.nameMax) return `O nome precisa ter de ${FICHA_RULES.nameMin} a ${FICHA_RULES.nameMax} caracteres.`;
   if (!/\p{L}/u.test(name)) return 'O nome precisa ter letras.';
+  if (/[<>]/.test(name)) return 'O nome não pode ter < nem >.';
   const words = normalizeText(name).split(/[^a-z0-9]+/).filter(Boolean);
   const hit = allLineages().find((l) => words.includes(normalizeText(l.name)));
   if (hit) return `O nome não pode ter nome de linhagem (**${hit.name}**).`;
@@ -264,6 +330,8 @@ type FichaRow = {
   decided_at: number | null;
 };
 
+type SwapRow = Omit<FichaRow, 'status' | 'appearance_key'> & { status: SwapStatus };
+
 const toImage = (r: { image: Uint8Array | null; image_name: string | null } | undefined): FichaImage | null =>
   r?.image && r.image_name ? { data: r.image, name: r.image_name } : null;
 
@@ -274,6 +342,9 @@ export function createFichaStore(
   db: DatabaseSync,
   hooks: {
     onApprove(discordId: string, data: FichaData, pity: PityState): void;
+    /** Nome e aparência atuais da ficha de jogo (null = não tem). */
+    current(discordId: string): { name: string; appearance: Appearance | null } | null;
+    onSwap(discordId: string, to: Pick<SwapRecord, 'name' | 'appearance'>): void;
   },
 ): FichaStore {
   for (const sql of FICHA_MIGRATIONS) db.exec(sql);
@@ -291,6 +362,30 @@ export function createFichaStore(
     createdAt: r.created_at,
     decidedAt: r.decided_at,
   });
+
+  const toSwap = (r: SwapRow): SwapRecord => ({
+    id: r.id,
+    discordId: r.discord_id,
+    status: r.status,
+    ...(JSON.parse(r.data) as Pick<SwapRecord, 'name' | 'appearance' | 'before'>),
+    reviewChannel: r.review_channel,
+    reviewMessage: r.review_message,
+    reviewer: r.reviewer,
+    reason: r.reason,
+    createdAt: r.created_at,
+    decidedAt: r.decided_at,
+  });
+
+  /** Fecha um pedido ainda pendente; roda `then` só para quem conseguiu fechar. */
+  const closeSwap = (id: number, status: SwapStatus, by: string | null, reason: string | null, now: number, then?: (s: SwapRecord) => void): FichaResult<{ swap: SwapRecord }> =>
+    tx(() => {
+      const res = db.prepare("UPDATE ficha_swap SET status = ?, reviewer = ?, reason = ?, decided_at = ? WHERE id = ? AND status = 'pendente'").run(status, by, reason, now, id);
+      const swap = store.getSwap(id);
+      if (!swap) return { ok: false as const, error: 'Pedido não encontrado.' };
+      if (!res.changes) return { ok: false as const, error: `Esse pedido já foi ${swap.status === 'aprovada' ? 'aprovado' : swap.status === 'recusada' ? 'recusado' : 'cancelado'}.` };
+      then?.(swap);
+      return { ok: true as const, swap };
+    });
 
   const tx = <T>(fn: () => T): T => {
     db.exec('BEGIN IMMEDIATE');
@@ -433,7 +528,11 @@ export function createFichaStore(
       const r = db
         .prepare("SELECT discord_id AS discordId, status FROM ficha WHERE appearance_key = ? AND status IN ('pendente', 'aprovada') AND discord_id != ? LIMIT 1")
         .get(appearanceKey(a), exceptDiscordId ?? '') as { discordId: string; status: FichaStatus } | undefined;
-      return r ? { ...r } : null;
+      if (r) return { ...r };
+      const s = db
+        .prepare("SELECT discord_id AS discordId, status FROM ficha_swap WHERE appearance_key = ? AND status = 'pendente' AND discord_id != ? LIMIT 1")
+        .get(appearanceKey(a), exceptDiscordId ?? '') as { discordId: string; status: FichaStatus } | undefined;
+      return s ? { ...s } : null;
     },
 
     submit(discordId) {
@@ -534,11 +633,14 @@ export function createFichaStore(
 
     wipe(discordId, opts = {}) {
       const threadId = store.getDraft(discordId)?.threadId ?? null;
-      const reviews = (
-        db
-          .prepare('SELECT review_channel AS channelId, review_message AS messageId FROM ficha WHERE discord_id = ? AND review_channel IS NOT NULL AND review_message IS NOT NULL')
-          .all(discordId) as { channelId: string; messageId: string }[]
-      ).map((r) => ({ channelId: r.channelId, messageId: r.messageId }));
+      const reviews = ['ficha', 'ficha_swap'].flatMap((t) =>
+        (
+          db
+            .prepare(`SELECT review_channel AS channelId, review_message AS messageId FROM ${t} WHERE discord_id = ? AND review_channel IS NOT NULL AND review_message IS NOT NULL`)
+            .all(discordId) as { channelId: string; messageId: string }[]
+        ).map((r) => ({ channelId: r.channelId, messageId: r.messageId })),
+      );
+      db.prepare('DELETE FROM ficha_swap WHERE discord_id = ?').run(discordId);
       db.prepare('DELETE FROM ficha_draft WHERE discord_id = ?').run(discordId);
       db.prepare('DELETE FROM ficha WHERE discord_id = ?').run(discordId);
       if (opts.rolls) {
@@ -546,6 +648,84 @@ export function createFichaStore(
         db.prepare('DELETE FROM ficha_trait WHERE discord_id = ?').run(discordId);
       }
       return { threadId, reviews };
+    },
+
+    swapReadyAt(discordId, now = Date.now()) {
+      const r = db.prepare("SELECT decided_at AS at FROM ficha_swap WHERE discord_id = ? AND status = 'aprovada' ORDER BY id DESC LIMIT 1").get(discordId) as { at: number } | undefined;
+      const at = r ? Number(r.at) + FICHA_RULES.swapDays * 86_400_000 : 0;
+      return at > now ? at : 0;
+    },
+
+    requestSwap(discordId, input, now = Date.now()) {
+      return tx(() => {
+        const fail = (error: string) => ({ ok: false as const, error });
+        const cur = hooks.current(discordId);
+        if (!cur) return fail('Você ainda não tem ficha aprovada.');
+        if (store.lastSwap(discordId)?.status === 'pendente') return fail('Você já tem um pedido em análise.');
+        if (store.swapReadyAt(discordId, now)) return fail(`Só dá para trocar uma vez a cada ${FICHA_RULES.swapDays} dias.`);
+        const name = input.name === undefined ? null : tidy(input.name);
+        const appearance = input.appearance ? { character: tidy(input.appearance.character), work: tidy(input.appearance.work) } : null;
+        if (name === null && !appearance) return fail('Nada para trocar.');
+        if (name !== null) {
+          const prob = fichaNameProblem(name);
+          if (prob) return fail(prob);
+          if (name === cur.name) return fail('Esse já é o nome do seu personagem.');
+        }
+        if (appearance) {
+          if (appearance.character.length < 2 || appearance.work.length < 2) return fail('Preencha o personagem e a obra.');
+          if (!input.image) return fail('Envie a imagem da aparência nova.');
+          // a foto mora na ficha aprovada: personagem de antes do /ficha guiado não tem onde guardar
+          if (!store.approvedOf(discordId)) return fail('Seu personagem é de antes das fichas com imagem, então só dá para mudar o nome por aqui. Fale com a staff.');
+          if (store.appearanceTaken(appearance, discordId)) return fail('Essa aparência já está em uso por outra ficha.');
+        }
+        const img = appearance ? input.image! : null;
+        const res = db
+          .prepare('INSERT INTO ficha_swap (discord_id, status, data, image, image_name, appearance_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(discordId, 'pendente', JSON.stringify({ name, appearance, before: cur }), img?.data ?? null, img?.name ?? null, appearance ? appearanceKey(appearance) : null, now);
+        return { ok: true as const, swap: store.getSwap(Number(res.lastInsertRowid))! };
+      });
+    },
+
+    getSwap(id) {
+      const r = db.prepare('SELECT * FROM ficha_swap WHERE id = ?').get(id) as SwapRow | undefined;
+      return r ? toSwap(r) : null;
+    },
+
+    swapImage(id) {
+      return toImage(db.prepare('SELECT image, image_name FROM ficha_swap WHERE id = ?').get(id) as { image: Uint8Array | null; image_name: string | null } | undefined);
+    },
+
+    lastSwap(discordId) {
+      const r = db.prepare('SELECT * FROM ficha_swap WHERE discord_id = ? ORDER BY id DESC LIMIT 1').get(discordId) as SwapRow | undefined;
+      return r ? toSwap(r) : null;
+    },
+
+    swapsUnposted() {
+      return (db.prepare("SELECT * FROM ficha_swap WHERE status = 'pendente' AND review_message IS NULL ORDER BY id").all() as SwapRow[]).map(toSwap);
+    },
+
+    setSwapMessage(id, channelId, messageId) {
+      db.prepare('UPDATE ficha_swap SET review_channel = ?, review_message = ? WHERE id = ?').run(channelId, messageId, id);
+    },
+
+    approveSwap(id, reviewer, now = Date.now()) {
+      return closeSwap(id, 'aprovada', reviewer, null, now, (s) => {
+        const f = store.approvedOf(s.discordId);
+        if (f) {
+          const data: FichaData = { ...f.data, name: s.name ?? f.data.name, appearance: s.appearance ?? f.data.appearance };
+          db.prepare('UPDATE ficha SET data = ?, appearance_key = ? WHERE id = ?').run(JSON.stringify(data), appearanceKey(data.appearance), f.id);
+          const img = s.appearance ? store.swapImage(id) : null;
+          if (img) db.prepare('UPDATE ficha SET image = ?, image_name = ? WHERE id = ?').run(img.data, img.name, f.id);
+        }
+        hooks.onSwap(s.discordId, s);
+      });
+    },
+
+    rejectSwap: (id, reviewer, reason, now = Date.now()) => closeSwap(id, 'recusada', reviewer, reason, now),
+
+    cancelSwap(id, discordId) {
+      if (store.getSwap(id)?.discordId !== discordId) return { ok: false, error: 'Pedido não encontrado.' };
+      return closeSwap(id, 'cancelada', null, null, Date.now());
     },
   };
   return store;

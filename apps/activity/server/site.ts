@@ -284,7 +284,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
       return true;
     }
     const ext = img.name.split(".").pop()?.toLowerCase() ?? "";
-    res.writeHead(200, { "Content-Type": IMAGE_TYPE[ext] ?? "application/octet-stream", "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" });
+    res.writeHead(200, { "Content-Type": IMAGE_TYPE[ext] ?? "application/octet-stream", "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" });
     res.end(Buffer.from(img.data));
     return true;
   }

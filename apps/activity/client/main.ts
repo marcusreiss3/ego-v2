@@ -29,7 +29,7 @@ import {
 } from "@ego/rules";
 import { hideCoach, pulse, showCoach, type AulaStep, type AulaView } from "./aula";
 import { playCutin, preloadCutins } from "./cutin";
-import { playRoll } from "./dice";
+import { clearRolls, playRoll, pushRoll } from "./dice";
 import { renderEfeitos } from "./efeitos";
 import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
 import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
@@ -846,7 +846,8 @@ async function playEvent(e: MatchEvent) {
       stage.giveBall(e.id, e.pos);
       return;
     case "roll":
-      return playRoll(e.roll, names());
+      await playRoll(e.roll, names());
+      return pushRoll(e.roll, names(), you);
     case "status":
       if (e.status === "caido" && e.on) return stage.fall(e.id);
       if (e.status === "batido" && e.on) { stage.popTag(e.id, "Batido!", "#ffb86b"); return wait(350); }
@@ -885,7 +886,10 @@ async function applyState(msg: StateMsg) {
     for (const e of msg.events) await playEvent(e);
     animating = false;
   }
-  if (s && s.setup.seed !== msg.match.setup.seed) stage.resetTokens();
+  if (s && s.setup.seed !== msg.match.setup.seed) {
+    stage.resetTokens();
+    clearRolls();
+  }
   // partida nova no apito inicial: animações de entrada de quem tem uma equipada
   const kickoff = (!s || s.setup.seed !== msg.match.setup.seed) && msg.match.turn <= 1 && !msg.match.finished;
   s = msg.match;

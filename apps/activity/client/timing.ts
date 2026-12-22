@@ -3,7 +3,11 @@
 import type { MatchEvent } from '@ego/rules';
 
 export const MOVE_STEP_MS = 190;
-export const ROLL_MS = 1100;
+/** Números trocando antes de o dado parar. */
+export const ROLL_SPIN_MS = 520;
+/** Resultado parado na tela, para dar tempo de ler a conta. */
+export const ROLL_READ_MS = 1200;
+export const ROLL_MS = ROLL_SPIN_MS + ROLL_READ_MS + 100;
 export const CUTIN_MS = 1250;
 export const AWAKEN_MS = 1850;
 

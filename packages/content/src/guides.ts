@@ -92,6 +92,7 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/codigo', what: 'Resgata um código de recompensa (os giros grátis ficam guardados até você usar).', reqs: 'Ficha aprovada. Uma vez por conta; só o código mais recente vale.', guide: 'giros' },
   { name: '/guias', what: 'Link para um artigo desta central.', reqs: 'Nenhum.', guide: 'primeiros-passos' },
   { name: '/perfil [usuario]', what: 'Cartão do jogador: nível, XP, atributos, linhagens, traço, Flow, equipamento e partidas.', reqs: 'Ficha aprovada (a sua ou a de quem você escolher).', guide: 'atributos' },
+  { name: '/personagem', what: 'Pede a troca do nome ou da aparência do personagem.', reqs: 'Ficha aprovada. Uma troca a cada 14 dias.', guide: 'criar-ficha' },
   { name: '/atributos', what: 'Distribui pontos de atributo, liga o automático ou redistribui.', reqs: 'Ficha aprovada.', guide: 'atributos' },
   { name: '/giro', what: `Gira uma linhagem nova (${SPIN_COST} moedas, 10× por ${n(SPIN10_COST)}).`, reqs: 'Ficha aprovada e moedas.', guide: 'giros' },
   { name: '/linhagens', what: 'Sua coleção e os espaços de linhagem (principal e secundárias).', reqs: 'Ficha aprovada. 2ª linhagem no nível 10, 3ª no 30.', guide: 'linhagens' },
@@ -190,7 +191,7 @@ export const GUIDES: Guide[] = [
     status: 'ativo',
     where: 'Discord → canal de fichas → `/ficha` (abre um chat privado só seu)',
     reqs: ['Usar no canal de fichas.', 'Uma ficha em análise por vez.'],
-    tags: ['/ficha', 'ficha', 'aprovação', 'análise', 'recusada', 'aparência'],
+    tags: ['/ficha', 'ficha', 'aprovação', 'análise', 'recusada', 'aparência', '/personagem', 'trocar nome', 'mudar aparência'],
     body: [
       { t: 'h', text: 'Etapas' },
       { t: 'table', head: ['Etapa', 'O que pede'], rows: [
@@ -210,6 +211,9 @@ export const GUIDES: Guide[] = [
         '**Recusada:** a DM traz o motivo. Seus dados ficam guardados; use `/ficha` para ajustar e reenviar.',
         'Enquanto está em análise, a aparência fica reservada para você.',
       ] },
+      { t: 'h', text: 'Mudar nome ou aparência depois' },
+      { t: 'p', text: 'Use `/personagem` para trocar o nome, a aparência ou os dois. O pedido passa pela staff e o personagem continua igual até a aprovação. Nível, linhagem, traços e itens não mudam.' },
+      { t: 'tip', text: 'Dá para trocar **uma vez a cada 14 dias**. Pedido recusado ou cancelado não conta.' },
     ],
     related: ['primeiros-passos', 'linhagens', 'tracos'],
   },

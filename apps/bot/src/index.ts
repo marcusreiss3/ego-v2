@@ -46,6 +46,7 @@ import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaSce
 import { faixaFixa } from "./art/telas";
 import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
+import { PERSONAGEM_COMMAND, setupPersonagem } from "./personagem";
 import { setupAcademias } from "./academias";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
@@ -88,6 +89,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
     options: [{ name: "assunto", description: "Sistema ou comando (ex.: giro, goleiro, fôlego)", type: ApplicationCommandOptionType.String, autocomplete: true }],
   },
   { name: "perfil", description: "Perfil de um jogador", options: [userOpt()] },
+  PERSONAGEM_COMMAND,
   { name: "atributos", description: "Distribui seus pontos de atributo" },
   { name: "giro", description: "Gira uma linhagem nova" },
   { name: "linhagens", description: "Sua coleção de linhagens e os espaços" },
@@ -283,6 +285,7 @@ const client = new Client({
 });
 const cargos = setupCargos(repo, client, FICHA_CFG.channel);
 const ficha = setupFicha(repo, client, cargos);
+const personagem = setupPersonagem(repo, client);
 const blueLock = setupBlueLock(repo, client, cargos);
 const events = setupEvents(repo, client, cargos, blueLock);
 const metro = setupMetro(repo, client, cargos);
@@ -321,6 +324,7 @@ client.once(Events.ClientReady, async (c) => {
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
+  await personagem.postMissing().catch((err) => console.error("trocas sem análise:", err));
   // a lista de membros só vem com o intent "Server Members"
   if (WELCOME_ON) await cargos.conferir().catch((err) => console.error("conferência de cargos:", err));
   if (WELCOME_ON) await academias.start().catch((err) => console.error("academias:", err));
@@ -367,6 +371,8 @@ client.on(Events.InteractionCreate, async (i) => {
     if (i.isModalSubmit()) {
       if (i.customId.startsWith("fcm|")) return await ficha.onModal(i);
       if (i.customId.startsWith("frm|")) return await ficha.onReviewModal(i);
+      if (i.customId.startsWith("psm|")) return await personagem.onModal(i);
+      if (i.customId.startsWith("prm|")) return await personagem.onReviewModal(i);
       if (i.customId === "vagam") return await vagas.onModal(i);
     }
   } catch (err) {
@@ -387,6 +393,8 @@ async function onCommand(i: ChatInputCommandInteraction) {
       if (c) return mostrar(i, profileColor(repo, uid), () => profileScene(repo, whoOf(i.user), true));
       return ficha.onCommand(i);
     }
+    case "personagem":
+      return personagem.onCommand(i);
     case "tutorial":
       return tutorial.onCommand(i);
     case "codigo":
@@ -664,6 +672,8 @@ async function onComponent(i: ButtonInteraction | StringSelectMenuInteraction) {
   const [cmd, owner, action, ...args] = i.customId.split("|");
   if (cmd === "fc") return ficha.onComponent(i);
   if (cmd === "fr") return i.isButton() ? ficha.onReviewButton(i) : undefined;
+  if (cmd === "ps") return i.isButton() ? personagem.onButton(i) : undefined;
+  if (cmd === "pr") return i.isButton() ? personagem.onReviewButton(i) : undefined;
   if (cmd === "ev" || cmd === "eva") return events.onComponent(i);
   if (cmd === "bl" || cmd === "bla") return blueLock.onComponent(i);
   if (cmd === "tut") return tutorial.onComponent(i);

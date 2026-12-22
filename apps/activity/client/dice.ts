@@ -1,7 +1,7 @@
 // Dado animado + conta completa da rolagem (docs/PLANO.md 12.1).
 
 import type { RollView } from "@ego/rules";
-import { ROLL_MS } from "./timing";
+import { ROLL_READ_MS, ROLL_SPIN_MS } from "./timing";
 
 const sign = (n: number) => (n >= 0 ? `+ ${n}` : `− ${Math.abs(n)}`);
 
@@ -33,7 +33,7 @@ export async function playRoll(r: RollView, names: Record<string, string>): Prom
   root.className = "hud panel dice show";
   // sorteio visual: números trocando rápido, depois a face real
   const slot = root.querySelector(".die-roll")!;
-  const spinEnd = performance.now() + 520;
+  const spinEnd = performance.now() + ROLL_SPIN_MS;
   await new Promise<void>((done) => {
     const tick = () => {
       if (performance.now() >= spinEnd) {
@@ -47,6 +47,31 @@ export async function playRoll(r: RollView, names: Record<string, string>): Prom
     tick();
   });
   root.querySelector(".dice-result")?.classList.add("show");
-  await new Promise((r2) => setTimeout(r2, ROLL_MS - 620));
+  await new Promise((r2) => setTimeout(r2, ROLL_READ_MS));
   root.className = "hud panel dice";
 }
+
+// ---------- últimas rolagens (canto da tela) ----------
+
+const HISTORICO_MAX = 5;
+
+/** Guarda a rolagem na lista do canto, a mais nova em cima. */
+export function pushRoll(r: RollView, names: Record<string, string>, you: string | null): void {
+  const el = (tag: string, cls: string, txt: string) => Object.assign(document.createElement(tag), { className: cls, textContent: txt });
+  const quem = (id: string) => (id === you ? "Você" : (names[id] ?? "").split(" ")[0]);
+  const alvo = r.vs ? ("dc" in r.vs ? String(r.vs.dc) : `${r.vs.total} ${quem(r.vs.who) || r.vs.label}`) : "";
+  const bonus = r.total - r.die.face;
+  const li = document.createElement("li");
+  li.className = `${r.vs ? (r.success ? "ok" : "bad") : ""}${r.who === you ? " eu" : ""}`;
+  li.append(
+    el("b", "", String(r.total)),
+    el("span", "", `${quem(r.who)} · ${r.label}`),
+    el("i", "", r.vs ? (r.success ? "✓" : "✗") : ""),
+    el("small", "", `d20 ${r.die.face}${bonus ? ` ${sign(bonus)}` : ""}${alvo ? ` · contra ${alvo}` : ""}`),
+  );
+  const lista = document.getElementById("dados")!;
+  lista.prepend(li);
+  while (lista.children.length > HISTORICO_MAX) lista.lastElementChild!.remove();
+}
+
+export const clearRolls = () => document.getElementById("dados")!.replaceChildren();

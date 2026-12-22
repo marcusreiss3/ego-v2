@@ -6,6 +6,7 @@ import { estacaoCena } from "../src/metro";
 import { attributes, backpack, gacha, gachaResult, itemDetail, lineages, materialsScreen, profile, ranking, spinning } from "../src/screens";
 import { adminMasteryScreen, adminMissionsScreen, adminTrainingScreen, adminXpScreen, buildsScreen, missionsScreen, notificationCard, trainingScreen } from "../src/progress-screens";
 import { fichaPanel, reviewCard, type Panel } from "../src/ficha";
+import { personagemCard, swapReviewCard } from "../src/personagem";
 import { readdirSync } from "node:fs";
 import sharp from "sharp";
 import { card, fakeEmojis, gallery, type Part } from "../src/ui";
@@ -90,6 +91,19 @@ if (sent.ok) {
   F.reject(sent.ficha.id, uid, "Motivo ".repeat(140));
   panels["ficha:recusada"] = await reviewCard(F.get(sent.ficha.id)!, IMG, 1, "analise");
   panels["ficha:final"] = await reviewCard(sent.ficha, IMG, 1, "final");
+}
+
+// troca de nome e aparência: cada estado do painel e da análise
+panels["personagem:livre"] = { container: personagemCard(repo, uid), files: [] };
+for (const fim of ["recusada", "aprovada"] as const) {
+  const t = F.requestSwap(uid, { name: "Nome Novo Bem Comprido Aqui" });
+  if (!t.ok) throw new Error(t.error);
+  panels[`personagem:pendente-${fim}`] = { container: personagemCard(repo, uid), files: [] };
+  panels[`personagem:analise-${fim}`] = swapReviewCard({ ...t.swap, appearance: { character: "x".repeat(60), work: "y".repeat(60) } }, IMG);
+  if (fim === "recusada") F.rejectSwap(t.swap.id, uid, "m".repeat(1000));
+  else F.approveSwap(t.swap.id, uid);
+  panels[`personagem:${fim}`] = { container: personagemCard(repo, uid), files: [] };
+  panels[`personagem:staff-${fim}`] = swapReviewCard(F.getSwap(t.swap.id)!, null);
 }
 
 /** Versões com imagem: medidas como as outras, e cada attachment:// precisa do arquivo junto (e vice-versa). */

@@ -26,7 +26,7 @@
       #stage canvas { display: block; touch-action: none; }
       .hud { position: fixed; pointer-events: none; }
       /* escala única do HUD, calculada em main.ts pelo tamanho da janela (a Activity abre de 600 px até tela cheia) */
-      #top, #me, #efeitos, #jogada, #banner, #afk, #hint, #plan, #menu, #zones, #dice, #feed, #help, #recenter, #coach { zoom: var(--hud, 1); }
+      #top, #me, #efeitos, #jogada, #banner, #afk, #hint, #plan, #menu, #zones, #dice, #dados, #feed, #help, #recenter, #coach { zoom: var(--hud, 1); }
       .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; backdrop-filter: blur(6px); }
       button { font: inherit; }
 
@@ -533,6 +533,7 @@
     <div id="menu" class="menu panel"></div>
     <div id="zones" class="panel"><div class="cap" id="zonesCap">Escolha o canto (chance sem contar a leitura do goleiro)</div><div class="goal" id="goal"></div><button id="zonesBack" type="button">Voltar</button></div>
     <div id="dice" class="hud panel dice"></div>
+    <ol id="dados" class="hud" aria-label="Últimas rolagens"></ol>
     <div id="cutin" class="cutin"></div>
     <div id="feed" class="hud panel"></div>
     <div id="help" class="hud panel">Arraste pra girar · roda do mouse ou pinça aproxima · duplo clique recentra</div>

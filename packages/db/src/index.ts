@@ -1501,6 +1501,17 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       }
       repo.createCharacter({ discordId, name: data.name, lineage: data.lineage, pity, profile, traits: data.trait ? [data.trait] : [] });
     },
+    current(discordId) {
+      const c = repo.getCharacter(discordId);
+      return c ? { name: c.name, appearance: c.profile?.appearance ?? null } : null;
+    },
+    onSwap(discordId, to) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return;
+      if (to.name) c.name = to.name;
+      if (to.appearance && c.profile) c.profile.appearance = to.appearance;
+      repo.saveCharacter(c);
+    },
   });
   return repo;
 }

@@ -30,6 +30,7 @@ import {
   PermissionFlagsBits,
   TextInputBuilder,
   TextInputStyle,
+  type Attachment,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Client,
@@ -106,6 +107,23 @@ const lineageLine = (id: string) => {
   return l ? `${e(`raridade-${l.rarity}`)} **${l.name}** · ${RARITY_LABEL[l.rarity]} · ${l.position === "goleiro" ? "Goleiro" : "Linha"} · ${l.style}` : id;
 };
 const appearanceLine = (a: Appearance) => `**${a.character}** — *${a.work}*`;
+
+// ---------- imagem enviada ----------
+
+const IMAGE_EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" };
+const extOf = (att: Attachment) => IMAGE_EXT[(att.contentType ?? "").split(";")[0]];
+
+export function imageProblem(att: Attachment): string | null {
+  if (!extOf(att)) return "🖼️ Envie uma imagem PNG, JPG, WEBP ou GIF.";
+  if (att.size > FICHA_RULES.imageMaxBytes) return "🖼️ A imagem passa de 8 MB.";
+  return null;
+}
+
+export async function downloadImage(att: Attachment): Promise<FichaImage | null> {
+  const res = await fetch(att.url).catch(() => null);
+  if (!res?.ok) return null;
+  return { data: new Uint8Array(await res.arrayBuffer()), name: `aparencia.${extOf(att)}` };
+}
 
 // ---------- tela principal ----------
 
@@ -694,7 +712,7 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
   }
 
   const takenNotice = (a: Appearance, status: string) =>
-    notice(`## ⛔ Aparência já em uso\n${appearanceLine(a)} já está ${status === "pendente" ? "reservado por uma ficha em análise" : "registrado em uma ficha aprovada"}.\nTroque a aparência para continuar.`);
+    notice(`## ⛔ Aparência já em uso\n${appearanceLine(a)} já está ${status === "pendente" ? "reservado por um pedido em análise" : "registrado em uma ficha aprovada"}.\nTroque a aparência para continuar.`);
 
   // ---------- envio dos modais do painel ----------
 
@@ -733,15 +751,12 @@ export function setupFicha(repo: Repo, client: Client, cargos: Cargos) {
         const files = i.fields.getUploadedFiles("img", true);
         const att = files.first();
         if (!att) return i.reply(notice("Nenhuma imagem recebida."));
-        const type = (att.contentType ?? "").split(";")[0];
-        const ext = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[type];
-        if (!ext) return i.reply(notice("🖼️ Envie uma imagem PNG, JPG, WEBP ou GIF."));
-        if (att.size > FICHA_RULES.imageMaxBytes) return i.reply(notice("🖼️ A imagem passa de 8 MB."));
+        const prob = imageProblem(att);
+        if (prob) return i.reply(notice(prob));
         await i.deferUpdate();
-        const res = await fetch(att.url);
-        if (!res.ok) return i.followUp(notice("Não consegui baixar a imagem. Tente de novo."));
-        const data = new Uint8Array(await res.arrayBuffer());
-        F.setDraftImage(owner, { data, name: `aparencia.${ext}` });
+        const img = await downloadImage(att);
+        if (!img) return i.followUp(notice("Não consegui baixar a imagem. Tente de novo."));
+        F.setDraftImage(owner, img);
         d.hasImage = true;
         d.appearance = null;
         d.appearanceConfirmed = false;
