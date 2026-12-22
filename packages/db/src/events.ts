@@ -850,6 +850,28 @@ export function createEventStore(d: EventDeps) {
       });
     },
 
+    /**
+     * Staff troca dois inscritos de equipe com o evento em andamento. Cada um herda a ordem de inscrição do outro
+     * (a capitania não muda de vaga) e o lugar dele na escalação. Só entre quem joga na mesma função.
+     */
+    swapPlayers(eventId: number, a: string, b: string): EvResult<{ a: EntryRow; b: EntryRow }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'A troca vale com o evento em andamento.' };
+        const x = entryOf(eventId, a);
+        const y = entryOf(eventId, b);
+        if (!x || !y) return { ok: false as const, error: 'Os dois precisam estar inscritos.' };
+        if (x.team === y.team) return { ok: false as const, error: 'Os dois já são da mesma equipe.' };
+        if (x.position !== y.position) return { ok: false as const, error: 'Goleiro só troca com goleiro.' };
+        const lineups = [x.team, y.team].map((team) => [team, lineupOf(eventId, team)] as const);
+        const move = db.prepare('UPDATE event_entry SET team = ?, joined_at = ? WHERE event_id = ? AND discord_id = ?');
+        move.run(y.team, y.joinedAt, eventId, a);
+        move.run(x.team, x.joinedAt, eventId, b);
+        for (const [team, l] of lineups) saveLineup(eventId, team, Object.fromEntries(Object.entries(l).map(([s, id]) => [s, id === a ? b : id === b ? a : id])));
+        return { ok: true as const, a: entryOf(eventId, a)!, b: entryOf(eventId, b)! };
+      });
+    },
+
     /** Fecha as inscrições: sorteia os grupos, monta a agenda dos grupos e as escalações padrão. */
     close(eventId: number, rng: () => number = Math.random): EvResult<{ event: EventRow }> {
       return tx(() => {

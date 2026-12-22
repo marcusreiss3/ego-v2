@@ -1,6 +1,6 @@
 import { EVENT_RULES, acceptStatus, REGIONAL_TEAMS } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { atHourOn, emptyLine, localClock, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
+import { aplicarLancamentos, atHourOn, emptyLine, localClock, openDb, type EventMatch, type PlayerLine, type Repo } from '../src/index';
 
 function setup() {
   let t = 1_000_000;
@@ -479,6 +479,33 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.computeAwards(id).find((a) => a.award === 'mvp')?.discordId).toBe('zag');
     expect(repo.events.computeAwards(id).find((a) => a.award === 'artilheiro')?.discordId).toBe('ata');
     expect(repo.events.bestOf(repo.events.matches(id).find((m) => m.id === first.id)!)?.discordId).toBe('zag');
+  });
+
+  it('lançamento Ajin × Donk: trocam de escola, de vaga e de lugar na escalação, uma vez só', () => {
+    const { repo, char, clock } = setup();
+    const [ajin, donk] = ['1213597280993677335', '435097463561519115'];
+    for (const id of ['cap1', 'cap2', ajin, donk, 'gk']) char(id, id === 'gk' ? 'goleiro' : 'linha');
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const [who, team] of [['cap1', 'ichigan'], [donk, 'ichigan'], ['cap2', 'ikarigaoka'], ['gk', 'ikarigaoka'], [ajin, 'ikarigaoka']]) {
+      expect(repo.events.join(id, who, team).ok).toBe(true);
+      clock.advance(1000);
+    }
+    expect(repo.events.swapPlayers(id, ajin, donk).ok).toBe(false); // ainda em inscrições
+    repo.events.close(id);
+    expect(repo.events.swapPlayers(id, 'gk', donk).ok).toBe(false); // goleiro só com goleiro
+    const slotOf = (team: string, who: string) => Object.entries(repo.events.lineupOf(id, team)).find(([, v]) => v === who)?.[0];
+    const [vagaAjin, vagaDonk] = [slotOf('ikarigaoka', ajin), slotOf('ichigan', donk)];
+    expect(vagaAjin && vagaDonk).toBeTruthy();
+
+    expect(aplicarLancamentos(repo).join('\n')).toContain('troca-regionais-ajin-donk: ' + `${ajin} na ichigan, ${donk} na ikarigaoka`);
+    expect(slotOf('ikarigaoka', donk)).toBe(vagaAjin);
+    expect(slotOf('ichigan', ajin)).toBe(vagaDonk);
+    expect(slotOf('ichigan', donk)).toBeUndefined();
+    const cap = (team: string) => repo.events.teams(id).find((t) => t.team.id === team)!.captain?.discordId;
+    expect([cap('ichigan'), cap('ikarigaoka')]).toEqual(['cap1', 'cap2']);
+    aplicarLancamentos(repo);
+    expect(repo.events.entryOf(id, donk)?.team).toBe('ikarigaoka');
   });
 
   it('relógio local: dia da semana e hora no fuso', () => {
