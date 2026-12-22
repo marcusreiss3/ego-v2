@@ -9,7 +9,7 @@
 // Só apresentação: preço, item e compra continuam vindo do servidor.
 
 import type { CosmeticDef, Rarity } from "@ego/content";
-import { MOLDURA_GEO as GEO, molduraUrl } from "./moldura";
+import { MOLDURA_GEO as GEO, MOLDURA_PECA, molduraUrl } from "./moldura";
 
 export type VtCtx = { photo: string | null; name: string; mulher: boolean };
 
@@ -559,6 +559,18 @@ function cenaMolduraArte(def: CosmeticDef, c: VtCtx): Cena {
       }
       g.restore();
       if (pronta(moldura)) g.drawImage(moldura, ox, oy, GEO.w * k, GEO.h * k);
+      const peca = MOLDURA_PECA[def.id];
+      if (peca && pronta(moldura)) {
+        const z = 1 + peca.cresce * (0.5 - 0.5 * Math.cos(t * 3.3));
+        g.save();
+        g.translate(ox + peca.cx * k, oy + peca.cy * k);
+        g.scale(z * k, z * k);
+        g.beginPath();
+        peca.forma.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py)));
+        g.clip();
+        g.drawImage(moldura, -peca.cx, -peca.cy, GEO.w, GEO.h);
+        g.restore();
+      }
       g.globalCompositeOperation = "lighter";
       if (Math.random() < dt * 7) brilhos.push({ x: 0, y: 0, vx: 0, vy: 0, v: rnd(0.04, 0.1), vida: rnd(0.8, 1.4), t: 0, s: rnd(4, 8), c: "#ffffff", a: Math.random() });
       for (let i = brilhos.length - 1; i >= 0; i--) {
