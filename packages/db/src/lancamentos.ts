@@ -106,6 +106,17 @@ export const LANCAMENTOS: Lancamento[] = [
       return 'Moldura Prisma entregue e equipada';
     },
   },
+  {
+    // pedido do dono: Mítica mais frequente na Vitrine Secreta (o 15% antigo ficou gravado na configuração)
+    id: 'vitrine-mitica-30',
+    aplicar(repo) {
+      const pct = repo.weekly.config().rarity.mythicChancePct;
+      if (pct !== 15) return `chance de Mítica mantida em ${pct}%`;
+      const r = repo.weekly.setConfig({ rarity: { mythicChancePct: 30 } });
+      if (!r.ok) throw new Error(r.error);
+      return 'chance de Mítica: 15% → 30%';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
