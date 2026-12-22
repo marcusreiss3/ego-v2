@@ -164,7 +164,7 @@ use apenas `avancar`, dez vezes ou mais.
 
 | Semana | Turma 1 | Turma 2 | Turma 3 |
 | --- | --- | --- | --- |
-| 21/12 | Regionais 1 | | |
+| 21/12 (sem jogo em 25/12, final em 27/12) | Regionais 1 | | |
 | 28/12 (com pausa, até 6/1) | Blue Lock 1 | Regionais 2 | |
 | 11/1 | NEL 1 | Blue Lock 2 | Regionais 3 |
 
@@ -186,8 +186,8 @@ em andamento. A NEL precisa estar pronta em 11/1.
 
 A pausa já funciona nos Regionais: `EVENT_RULES.pauses` em `packages/content/src/events.ts`.
 
-**Trava para 28/12**: um ensaio da staff levado até o fim **antes do convite de sábado, 26/12**. O bot confere sozinho: com ensaio, o convite sai para
-28/12; sem ensaio, para 4/1. Fez o ensaio só no domingo? `/bluelockadm data dia:28/12` antecipa. O convite cancela um ensaio que esteja aberto.
+**Trava para 28/12**: um ensaio da staff levado até o fim **antes do convite de domingo, 27/12** (a final do Regionais 1 passou de sábado para domingo por causa do Natal). O bot confere sozinho: com ensaio, o convite sai para
+28/12; sem ensaio, para 4/1. Fez o ensaio depois do convite? `/bluelockadm data dia:28/12` antecipa. O convite cancela um ensaio que esteja aberto.
 
 ## Fontes das regras da obra
 

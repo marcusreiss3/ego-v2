@@ -79,8 +79,8 @@ export const EVENT_RULES = {
     startHour: 15,
     endHour: 20,
   },
-  /** Dias sem jogo (fuso do servidor): a rodada que cairia neles vai para o próximo dia livre. */
-  pauses: ['2026-12-30', '2026-12-31', '2027-01-01'] as readonly string[],
+  /** Dias sem jogo, Natal e virada do ano (fuso do servidor): a rodada que cairia neles vai para o próximo dia livre. */
+  pauses: ['2026-12-25', '2026-12-30', '2026-12-31', '2027-01-01'] as readonly string[],
   /** Com janela: aviso de última chamada antes do limite. */
   lastCallMs: 60 * 60_000,
 } as const;

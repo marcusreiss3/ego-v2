@@ -301,7 +301,7 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 ## Nota por posição e pausa no calendário (21/12/2026)
 
 - **MVP, Destaque da Final e melhor em campo** usam `matchNote` (`packages/content/src/events.ts`): cada um é comparado com quem jogou na mesma posição no campeonato, com uma tabela simulada como base para os primeiros jogos. O MVP é a média das partidas, puxada para 50 em quem jogou pouco. Em 210 campeonatos simulados, o atacante caiu de 98–100% dos MVPs para cerca de 30%.
-- **Pausas** (`EVENT_RULES.pauses`): sem rodada de 30/12 a 1/1; a que cairia ali vai para o próximo dia livre. Só vale para evento com janela.
+- **Pausas** (`EVENT_RULES.pauses`): sem rodada em 25/12 (Natal) nem de 30/12 a 1/1; a que cairia ali vai para o próximo dia livre. Só vale para evento com janela.
 
 ## Blue Lock no ar (21/12/2026)
 

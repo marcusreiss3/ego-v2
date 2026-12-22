@@ -927,7 +927,7 @@ export const GUIDES: Guide[] = [
         'O capitão marca o próprio time com `/marcar`, em qualquer canal onde possa escrever, com um recado opcional.',
         'O capitão também escolhe **onde cada um começa** a cada saída de bola: arrastando no campo pela Activity → **Eventos**, ou em `/evento` → **Posições**. Tem formações prontas. O goleiro fica no gol, e quem dá a saída é sempre o atacante, no meio-campo.',
         'Partidas oficiais no campo 5+G (5 na linha + goleiro), 2 tempos de 10 minutos de relógio.',
-        'Toda segunda às 10h saem os Regionais da semana. As inscrições vão até terça ao meio-dia, quando os grupos são sorteados; depois é uma rodada por dia, das 15h às 20h: grupos de terça a quinta, semifinais na sexta e final no sábado.',
+        'Toda segunda às 10h saem os Regionais da semana. As inscrições vão até terça ao meio-dia, quando os grupos são sorteados; depois é uma rodada por dia, das 15h às 20h: grupos de terça a quinta, semifinais na sexta e final no sábado. Não há jogo no Natal (25/12) nem de 30/12 a 1/1: a rodada passa para o próximo dia livre.',
         `Cada rodada tem uma janela das ${EVENT_RULES.defaults.startHour}h às ${EVENT_RULES.defaults.endHour}h (horário de Brasília). Entre na sala e toque em **Aceitar e jogar agora**: a partida começa quando a maioria dos escalados de cada escola aceitar, ou sozinha no limite.`,
         'Dois grupos, 3 rodadas, semifinais e final. Vaga sem jogador é coberta pelo bot da escola.',
         'Não apareceu? A IA joga com a sua ficha.',

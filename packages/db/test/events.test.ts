@@ -341,12 +341,12 @@ describe('eventos: Jogos Regionais', () => {
 
   it('janela padrão: uma rodada por dia das 15h às 20h, de segunda a domingo', () => {
     const { repo, clock, char } = setup();
-    clock.advance(Date.parse('2026-12-21T20:30:00-03:00') - clock.now()); // segunda
+    clock.advance(Date.parse('2026-12-14T20:30:00-03:00') - clock.now()); // segunda
     char('a');
     const ev = repo.events.create({ channelId: null, registrationMin: EVENT_RULES.defaults.registrationMin });
     const id = ev.ok ? ev.event.id : 0;
     repo.events.join(id, 'a', 'akudo');
-    const first = Date.parse('2026-12-23T15:00:00-03:00'); // quarta
+    const first = Date.parse('2026-12-16T15:00:00-03:00'); // quarta
     expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(first);
     clock.advance(24 * 3600_000 + 8_000); // o bot fecha com alguns segundos de atraso
     repo.events.close(id);
@@ -379,11 +379,11 @@ describe('eventos: Jogos Regionais', () => {
 
   it('calendário padrão: anúncio na segunda, grupos de terça a quinta, semis na sexta e final no sábado', () => {
     const { repo, clock } = setup();
-    clock.advance(Date.parse('2026-12-21T10:00:00-03:00') - clock.now()); // segunda 10h
+    clock.advance(Date.parse('2026-12-14T10:00:00-03:00') - clock.now()); // segunda 10h
     const ev = repo.events.create({ channelId: null });
     const id = ev.ok ? ev.event.id : 0;
-    const terca = Date.parse('2026-12-22T15:00:00-03:00');
-    expect(repo.events.get(id)!.closesAt).toBe(Date.parse('2026-12-22T12:00:00-03:00'));
+    const terca = Date.parse('2026-12-15T15:00:00-03:00');
+    expect(repo.events.get(id)!.closesAt).toBe(Date.parse('2026-12-15T12:00:00-03:00'));
     expect(repo.events.firstRoundAt(repo.events.get(id)!)).toBe(terca);
     clock.advance(repo.events.get(id)!.closesAt - clock.now() + 8_000);
     repo.events.close(id);
@@ -391,7 +391,7 @@ describe('eventos: Jogos Regionais', () => {
     expect(days).toEqual([0, 1, 2, 3, 4].map((d) => terca + d * 86_400_000));
     // anunciado de noite: continua no dia seguinte
     const r2 = setup();
-    r2.clock.advance(Date.parse('2026-12-21T23:30:00-03:00') - r2.clock.now());
+    r2.clock.advance(Date.parse('2026-12-14T23:30:00-03:00') - r2.clock.now());
     const e2 = r2.repo.events.create({ channelId: null });
     expect(r2.repo.events.firstRoundAt(e2.ok ? e2.event : null!)).toBe(terca);
   });
@@ -413,10 +413,33 @@ describe('eventos: Jogos Regionais', () => {
     repo.events.close(id);
     const quarta16 = atHourOn('2026-12-23', 16);
     const r2 = repo.events.reschedule(id, quarta16);
-    expect(r2.ok && r2.times).toEqual([0, 1, 2].map((d) => quarta16 + d * 86_400_000));
+    expect(r2.ok && r2.times).toEqual([0, 1, 3].map((d) => quarta16 + d * 86_400_000)); // pula o Natal
     expect(repo.events.get(id)!.cfg.startHour).toBe(16);
-    expect(repo.events.plannedKnockout(id)[0].at).toBe(quarta16 + 3 * 86_400_000);
+    expect(repo.events.plannedKnockout(id)[0].at).toBe(quarta16 + 4 * 86_400_000);
     expect(repo.events.reschedule(id, atHourOn('2026-12-23', 22)).ok).toBe(false); // janela passaria da meia-noite
+  });
+
+  it('hiato de Natal: sem jogo em 25/12; semis em 26, final em 27 e a chamada de 28/12 fica livre', () => {
+    const { repo, clock } = setup();
+    clock.advance(Date.parse('2026-12-21T10:00:00-03:00') - clock.now()); // segunda 10h
+    const ev = repo.events.create({ channelId: null });
+    const id = ev.ok ? ev.event.id : 0;
+    clock.advance(repo.events.get(id)!.closesAt - clock.now() + 8_000);
+    repo.events.close(id);
+    const dias = ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-26', '2026-12-27'].map((d) => atHourOn(d, 15));
+    expect([...new Set([...repo.events.matches(id).map((m) => m.scheduledAt), ...repo.events.plannedKnockout(id).map((k) => k.at)])]).toEqual(dias);
+    // joga cada rodada no limite (20h): as fases criadas de verdade caem nos dias previstos
+    for (const at of dias) {
+      clock.advance(at + 5 * 3_600_000 - clock.now());
+      const rodada = repo.events.matches(id).filter((m) => m.status === 'agendada' && m.scheduledAt <= clock.now());
+      expect(rodada.map((m) => m.scheduledAt)).toEqual(rodada.map(() => at));
+      expect(rodada.length).toBeGreaterThan(0);
+      rodada.forEach((m) => { repo.events.claim(m.id); repo.events.finish(m.id, { scoreHome: 1, scoreAway: 0, simulated: true, lines: [] }); });
+      repo.events.advance(id);
+    }
+    expect(repo.events.get(id)!.status).toBe('encerrado');
+    clock.advance(Date.parse('2026-12-28T10:00:00-03:00') - clock.now());
+    expect(repo.events.create({ channelId: null }).ok).toBe(true);
   });
 
   it('pausa de fim de ano: nenhuma rodada de 30/12 a 1/1; o resto volta no dia seguinte', () => {

@@ -20,6 +20,7 @@ import {
   type EventReward,
 } from "@ego/content";
 import { botRefId, getLineage, getSchoolBot, isBotRef, schoolBots, SLOT_TAG } from "@ego/content";
+import { atHourOn, dayKey } from "@ego/db";
 import type { EntryRow, EventMatch, EventRow, Lineup, PayoutLine, PlannedMatch, PlayerLine, Repo, TeamView } from "@ego/db";
 import type { ArtMatch } from "./event-art";
 import { CARGO_ESCOLA } from "./cargos";
@@ -415,6 +416,14 @@ export function diasText(times: number[]): string {
   return l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l.at(-1)}` : (l[0] ?? "");
 }
 
+/** "Sem jogo em 25/12": as pausas do calendário entre o primeiro e o último jogo; vazio se não houver. */
+export function pausaText(times: number[]): string {
+  if (!times.length) return "";
+  const [de, ate] = [dayKey(Math.min(...times)), dayKey(Math.max(...times))];
+  const dias = EVENT_RULES.pauses.filter((d) => d > de && d < ate).map((d) => atHourOn(d, 12));
+  return dias.length ? `Sem jogo em ${diasText(dias)}` : "";
+}
+
 /** Datas do torneio em poucas linhas: com janela, o horário aparece uma vez só; sem ela, uma linha por rodada. */
 function datesBlock(repo: Repo, ev: EventRow, times: number[]): string {
   const ko = repo.events.plannedKnockout(ev.id);
@@ -423,10 +432,11 @@ function datesBlock(repo: Repo, ev: EventRow, times: number[]): string {
   const janela = repo.events.windowMs(ev);
   const taca = e("trofeu-copa");
   const todos = [...times, semi, final].filter((t): t is number => t != null);
+  const pausa = janela ? pausaText(todos) : "";
   const hora = (t: number) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() }).format(t);
   if (janela && new Set(todos.map(hora)).size === 1)
-    return [`**${e("calendario-evento")} Datas** · sempre das ${ts(times[0], "t")} às ${ts(times[0] + janela, "t")}`, `**${diasText(times)}** · fase de grupos`, semi ? `**${diasText([semi])}** · semifinais` : "", final ? `**${diasText([final])}** · final ${taca}` : ""].filter(Boolean).join("\n");
-  return [`**${e("calendario-evento")} Datas** · horários no seu fuso`, ...times.map((t, i) => `**${ordinal(i + 1)} rodada** · ${quando(repo, ev, t)}`), semi ? `**Semifinais** · ${quando(repo, ev, semi)}` : "", final ? `**Final** ${taca} · ${quando(repo, ev, final)}` : ""].filter(Boolean).join("\n");
+    return [`**${e("calendario-evento")} Datas** · sempre das ${ts(times[0], "t")} às ${ts(times[0] + janela, "t")}`, `**${diasText(times)}** · fase de grupos`, semi ? `**${diasText([semi])}** · semifinais` : "", final ? `**${diasText([final])}** · final ${taca}` : "", pausa && `-# ${pausa}`].filter(Boolean).join("\n");
+  return [`**${e("calendario-evento")} Datas** · horários no seu fuso`, ...times.map((t, i) => `**${ordinal(i + 1)} rodada** · ${quando(repo, ev, t)}`), semi ? `**Semifinais** · ${quando(repo, ev, semi)}` : "", final ? `**Final** ${taca} · ${quando(repo, ev, final)}` : "", pausa && `-# ${pausa}`].filter(Boolean).join("\n");
 }
 
 /**

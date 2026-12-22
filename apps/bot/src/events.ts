@@ -29,6 +29,7 @@ import {
   roundCallScreen,
   teamName,
   ts,
+  pausaText,
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, spotsCena, tableCena } from "./event-cenas";
@@ -206,10 +207,11 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
     const escolas = Object.values(CARGO_ESCOLA);
     const roles = ev.status === "inscricoes" ? [SEM_CLUBE, ...escolas] : escolas;
     const janela = repo.events.windowMs(ev);
+    const pausa = janela ? pausaText([...times, ...repo.events.plannedKnockout(ev.id).map((k) => k.at)]) : "";
     const linhas =
       ev.status === "inscricoes"
         ? `${e("bola")} 1ª rodada: **${ts(times[0], "F")}** (${ts(times[0], "R")})\n${e("calendario-evento")} Inscrições agora fecham ${ts(ev.closesAt, "f")} (${ts(ev.closesAt, "R")})`
-        : times.map((t, k) => `${e("bola")} ${k + 1}ª rodada: **${ts(t, "F")}**`).join("\n") + `\n-# Semifinais e final continuam um dia depois de cada fase.`;
+        : times.map((t, k) => `${e("bola")} ${k + 1}ª rodada: **${ts(t, "F")}**`).join("\n") + `\n-# Depois, semifinais e final, uma fase por dia.${pausa ? ` ${pausa}.` : ""}`;
     const parts = [
       text(`## ${e("calendario-evento")} Mudança no cronograma — Jogos Regionais\nA 1ª rodada mudou de horário.\n\n${linhas}${janela ? `\n-# A sala abre nesse horário e a partida pode começar até ${duracao(janela / 60_000)} depois.` : ""} · horários no seu fuso`),
       text(roles.map((r) => `<@&${r}>`).join(" ")),
@@ -373,7 +375,27 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
     console.log(`regionais: anúncio do evento #${ev.id} republicado com a vaga de goleiro (${velhas.length} mensagem(ns) antiga(s) apagada(s))`);
   }
 
+  /**
+   * Hiato de Natal: a mensagem dos grupos já publicada mostra semifinais em 25/12 e final em 26/12. Edita com as datas
+   * novas, sem notificar ninguém. Roda uma vez por evento; se a edição falhar, tenta de novo quando o bot subir.
+   */
+  async function atualizarDatasDeNatal() {
+    const ev = repo.events.active();
+    if (!ev?.channelId || !ev.data.groups || dayKey(ev.createdAt) > "2026-12-25") return;
+    const key = `regionais_natal:${ev.id}`;
+    if (repo.getSetting(key)) return;
+    const ch = await client.channels.fetch(canalDeEventos(ev.channelId));
+    if (!ch?.isTextBased()) return;
+    const recentes = await ch.messages.fetch({ limit: 100 });
+    const msg = recentes.find((m) => m.author.id === client.user?.id && m.createdTimestamp >= ev.createdAt && JSON.stringify(m.components).includes("ev|-|elencos"));
+    if (!msg) return console.warn("regionais: mensagem dos grupos não encontrada para atualizar as datas de Natal");
+    await msg.edit(cenaEdit(LIVE_COLOR, await groupsCena(repo, ev)));
+    repo.setSetting(key, msg.id);
+    console.log(`regionais: datas do evento #${ev.id} atualizadas com o hiato de Natal`);
+  }
+
   function start() {
+    void atualizarDatasDeNatal().catch((err) => console.error("datas de Natal dos Regionais:", err));
     void republishForKeeperSlot().catch((err) => console.error("republicar Regionais:", err));
     setInterval(() => void tick().catch((err) => console.error("evento:", err)), 10_000);
     void tick().catch((err) => console.error("evento:", err));
