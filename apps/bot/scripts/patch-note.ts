@@ -23,15 +23,18 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.2";
-const SUBTITULO = "Código 700MEMBROS, missões pagando todo mundo, essências com uso e o painel novo da partida.";
+const VERSAO = "Patch Note 1.3";
+const SUBTITULO = "Posições do time nos Regionais, troca de nome e aparência, mais XP nas missões e bônus na primeira compra.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "1f5824e";
+const DESDE = "14a1df6";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
 // (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
 // 1.2 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584747099533213757,1584747102389669940
+// 1.3 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1584985427192971387
+// (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
+// (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
@@ -54,46 +57,34 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "bau", titulo: "Código 700MEMBROS", linhas: [
-    "[+] **Somos 700 membros!** Use `/codigo` e digite **`700MEMBROS`**.",
-    "[+] Recompensa: {giro} **3 giros de linhagem** e {ficha-traco} **1 giro de traço**. Os dois dá para usar **desde o nível 1**.",
-    "[~] Vale **uma vez por conta**, com ficha aprovada. Os giros ficam guardados até você usar: linhagem no `/giro` e traço no `/perfil` ou no portal.",
-    "[~] No giro de traço, o sorteado **entra no lugar** do que você escolher.",
-    "[-] O código **RELANÇAMENTO** foi removido. Os giros que você já resgatou continuam valendo.",
-  ] },
-  { icone: "missao", titulo: "Missões", linhas: [
-    "[~] **Corrigido:** só o primeiro jogador a concluir cada missão no período recebia. Agora **todo mundo recebe**.",
-    "[+] **Os atrasados foram pagos**: o XP, as moedas e os materiais que faltaram já entraram na sua conta.",
-    "[~] Na área Regional, vencer bots no **Normal** vale para a semanal Competitiva, e o treino **nível 1** vale para a semanal de treino.",
-  ] },
-  { icone: "chuteira", titulo: "Equipamento e materiais", linhas: [
-    "[+] **Lapidar**: 1 essência da raridade da peça e moedas dão **+10% de qualidade**. A {essencia-mitica} essência mítica leva direto a **100%**.",
-    "[+] **Fundir**: **5 essências iguais** viram 1 da raridade seguinte, sem custo.",
-    "[+] **Cristal de ascensão**: gasta 1 e o aprimoramento é **garantido**, do +6 ao +10.",
-    "[+] A tela mostra **o que muda no próximo nível** antes de você gastar.",
-    "[~] Onde: `/mochila` ou a Mochila do portal. O guia **Materiais e essências** explica de onde vem cada um.",
-  ] },
-  { icone: "giro", titulo: "Maestria de linhagem", linhas: [
-    "[+] Os marcos dos níveis **5, 10, 15, 20, 25 e 30** pagam materiais, uma vez por linhagem. Os que você já tinha alcançado também.",
-    "[+] **Molduras** da linhagem no `/perfil`: bronze no 5, prata no 15 e ouro no 30.",
-    "[+] **Ressonância**: cada repetida da linhagem dá **+5% de XP de maestria** nela.",
-  ] },
-  { icone: "acao-chute", titulo: "Partida", novaParte: true, linhas: [
-    "[+] Painel **Ao confirmar**: mostra a jogada na ordem em que ela acontece, e o **X** cancela só aquela parte.",
-    "[+] A tela mostra o efeito e **quanto falta** do Fluxo e do Flow. As chances já contam o Fluxo ligado.",
-    "[+] Escolher o canto do gol agora tem **Voltar**.",
-    "[~] **Corrigido:** o Chute comum saía como **Chute Predador**, porque a técnica escolhida ficava presa.",
-    "[~] **Corrigido:** o Flow de Velocidade oferecia, no último turno, casas para onde não dava para ir.",
-    "[~] **No celular**, os painéis e a placa do jogador abrem e fecham com um toque, e a escolha fica salva.",
-  ] },
   { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[~] **MVP**, Destaque da Final e melhor em campo comparam cada um com quem joga na **mesma posição**. Antes, quase só atacante ganhava.",
-    "[+] Quem disputa um Regionais até o fim libera a dificuldade **Difícil**, o treino **nível 2** e os drops {raridade-epica} **épicos**.",
-    "[~] **Pausa de fim de ano**: sem rodada de **30/12 a 01/01**. A que cairia ali passa para o próximo dia livre.",
+    "[+] {chefe} O **capitão** escolhe **onde cada jogador de linha começa** em campo. Vale no início, no 2º tempo e depois de cada gol.",
+    "[+] {portal} **Na Activity**, aba **Eventos**: arraste o jogador até a casa. Solte em cima de um companheiro para **trocar os dois de lugar**.",
+    "[+] {trocar} **No Discord**, `/evento` → **Posições**: escolha o jogador e mova com as setas, vendo o campo na imagem.",
+    "[+] **5 formações prontas**: Padrão, Ofensiva, Retranca, Pelas pontas e Pelo meio.",
+    "[~] Dá para mexer **depois do sorteio dos grupos**, menos com o time em campo. O goleiro fica no gol, e só **1 jogador por time** começa colado na bola.",
+    "[+] `/marcar`: o capitão **chama o próprio time** no canal, com um recado opcional. Espera de **2 minutos** entre um e outro.",
+    "[~] A mensagem dos grupos ficou mais curta: cronograma, elencos e tabela agora abrem **nos botões**.",
   ] },
-  { icone: "escola-hakuho", titulo: "Academias", linhas: [
-    "[+] As **oito academias** têm ficha própria em <#1584708893702103255>, com arte, história e campanha no Regional de junho.",
-    "[+] O **elenco** de cada uma se atualiza sozinho quando alguém entra ou sai.",
+  { icone: "ficha-nome", titulo: "Personagem", linhas: [
+    "[+] `/personagem`: peça para trocar o **nome**, a **aparência** ou os dois. A staff analisa, e nada muda até a aprovação.",
+    "[~] Vale **1 troca aprovada a cada 14 dias**. Pedido recusado ou cancelado não conta. Nível, linhagem, traços e itens continuam iguais.",
+    "[~] **Corrigido:** a lentidão do Discord podia gastar um giro inicial da ficha sem mostrar o resultado.",
+    "[~] Quem está em uma **academia** não fica mais com o cargo **Sem Clube**.",
+  ] },
+  { icone: "acao-chute", titulo: "Partida", linhas: [
+    "[~] O resultado do **dado** fica **1,2 segundo** parado na tela, para dar tempo de ler.",
+    "[+] As **últimas rolagens** ficam no canto da tela: 5 no computador e 3 no celular.",
+  ] },
+  { icone: "missao", titulo: "Missões e guias", linhas: [
+    "[~] **Mais XP nas missões**: diárias **50 → 125**, semanais **150 → 500** e bônus semanal **200 → 700**.",
+    "[+] Quem já tinha feito missões de 21/12 ou da semana no valor antigo **recebeu a diferença**.",
+    "[+] Guia novo **Tudo que dá para evoluir**, em Progressão: o que cada atividade dá, os limites e as dúvidas comuns.",
+  ] },
+  { icone: "loja", titulo: "Loja", linhas: [
+    "[+] **Primeira compra**: **+50%** de {moeda-premium} Ego Shards, até {moeda-jogo} **6.000 moedas** e um {bau} baú de materiais. Uma vez por conta.",
+    "[~] O conteúdo do baú é **fixo, sem sorteio**, e aparece antes de pagar. Quanto maior o pacote, melhor o baú.",
+    "[~] **Vitrine Secreta**: a chance de aparecer uma {raridade-mitica} **Mítica** na semana subiu de **15% para 30%**.",
   ] },
 ];
 
