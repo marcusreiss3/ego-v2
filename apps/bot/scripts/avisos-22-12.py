@@ -36,6 +36,11 @@ def e(nome):
     return f"<:{n}:{EMOJIS[n]}>"  # emoji que não existe: para aqui, antes de postar
 
 
+def ou(nome, reserva):
+    """Ícone novo pedido ao Codex; enquanto não subir como emoji do bot, usa o de reserva."""
+    return e(nome) if nome.replace("-", "_") in EMOJIS else (e(reserva) if reserva else "")
+
+
 def vagas():
     """(escolas com vaga na linha, escolas com o gol livre), ou None se as inscrições não estiverem mais abertas."""
     if time.time() >= FECHA:
@@ -111,19 +116,31 @@ def loja():
         t(f"## {e('loja')} Loja de Ego Shards\n-# {e('moeda-premium')} Os Shards ficam na sua conta: não expiram e continuam seus se a ficha for refeita."),
         SEP,
         t(f"**{e('passe-temporada')} Passe Premium · Temporada 1** · **550** Shards\n"
-          f"**50** níveis, com Moldura Desafiante no nível 1 e Aura do Desafiante no 50. Vai até <t:{FIM_PASSE}:D>.\n\n"
-          f"**{e('loja')} Vitrine Secreta** · de **150** a **1.500** Shards\n"
-          f"Até **5** visuais por semana, sorteados só para você. Só aparência, não mudam nada em campo.\n\n"
-          f"**{e('ficha-traco')} Traços e Flow**\n"
-          f"Giro de Flow **100** · Regirar traço **150** · Espaço de traço **250** (2º) e **500** (3º)"),
+          f"{e('cosmetico-moldura-desafiante')} Moldura Desafiante no nível **1**\n"
+          f"{e('cosmetico-aura-desafiante')} Aura do Desafiante no nível **50**\n"
+          f"{e('relogio')} Vai até <t:{FIM_PASSE}:D>"),
         SEP,
-        t(f"**{e('moeda-premium')} Pacotes**\n"
-          "**100** · R$ 4,90\n**250** · R$ 9,90\n**550** · R$ 19,90 (o valor exato do Passe)\n**1.200** · R$ 39,90\n**2.600** · R$ 79,90"),
+        t(f"**{e('carta-virada')} Vitrine Secreta** · de **150** a **1.500** Shards\n"
+          f"{e('visual-aura')} Auras · {e('visual-moldura')} Molduras · {e('visual-trilha')} Trilhas · {e('visual-entrada')} Entradas · {e('visual-comemoracao')} Comemorações\n"
+          f"-# Até 5 visuais por semana, sorteados só para você. Só aparência, não mudam nada em campo."),
+        SEP,
+        t(f"**{e('fluxo')} Traços e Flow**\n"
+          f"{e('giro')} Giro de Flow · **100**\n"
+          f"{e('ficha-traco')} Regirar traço · **150**\n"
+          f"{ou('espaco-traco', 'area-trancada')} Espaço de traço · **250** (2º) e **500** (3º)"),
+        SEP,
+        t(f"**{e('bau')} Pacotes**\n"
+          f"{e('moeda-premium')} **100** · R$ 4,90\n"
+          f"{e('pacote-punhado')} **250** · R$ 9,90\n"
+          f"{e('pacote-bolsa')} **550** · R$ 19,90 (o valor exato do Passe)\n"
+          f"{e('pacote-bau')} **1.200** · R$ 39,90\n"
+          f"{e('pacote-cofre')} **2.600** · R$ 79,90"),
         SEP,
         t(f"**{e('portal')} Como comprar**\n"
           "1. Use `/site` no Discord para entrar com a sua conta.\n"
           "2. Abra a aba **Shards** e escolha o pacote.\n"
-          "3. Pague por **PIX** ou **cartão** (Mercado Pago). O saldo entra depois da confirmação, e o bot avisa na sua DM.\n"
+          f"3. Pague por {(ou('pagamento-pix', None) + ' **PIX**').strip()} ou {(ou('pagamento-cartao', None) + ' **cartão**').strip()} (Mercado Pago).\n"
+          f"{e('concluido')} O saldo entra depois da confirmação, e o bot avisa na sua DM.\n"
           "-# Para ver saldo, passe e vitrine sem sair do Discord: `/loja-premium`."),
         {"type": 1, "components": [link("Abrir o portal", SITE)]},
     ], []
