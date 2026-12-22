@@ -71,6 +71,14 @@ export const LANCAMENTOS: Lancamento[] = [
       return `${r.missions} missão(ões) atrasadas pagas a ${r.players} jogador(es), ${r.xp} XP no total`;
     },
   },
+  {
+    // quem já tinha começado as missões quando o XP aumentou (21/12/2026) ficou no valor antigo. Depois de missoes-atrasadas
+    id: 'missoes-aumento-xp',
+    aplicar(repo) {
+      const r = repo.progress.missions.payRaise();
+      return `diferença de ${r.missions} missão(ões) paga a ${r.players} jogador(es), ${r.xp} XP no total; ${r.raised} missão(ões) em andamento no valor novo`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

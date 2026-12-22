@@ -156,6 +156,41 @@ export function createMissions(ctx: Ctx, xp: XpService) {
       });
     },
 
+    /**
+     * Compensa o aumento de XP de 21/12/2026 para quem já tinha começado as missões e ficou no valor antigo: a missão já
+     * paga rende a diferença, a que está em andamento passa a valer o XP novo. Rodar de novo não paga outra vez.
+     */
+    payRaise(): { missions: number; players: number; xp: number; raised: number } {
+      return ctx.tx(() => {
+        const isPaid = db.prepare("SELECT 1 FROM xp_ledger WHERE kind = 'char' AND discord_id = ? AND ref IN (?, ?)");
+        const setXp = db.prepare('UPDATE mission_progress SET xp = ? WHERE discord_id = ? AND period_key = ? AND mission_id = ?');
+        const rows = db
+          .prepare(
+            `SELECT discord_id AS uid, period_key AS periodKey, mission_id AS missionId, xp, rewarded_at AS rewardedAt FROM mission_progress
+             WHERE (period = 'daily' AND period_key >= 'd:2026-12-21' AND xp = 50) OR (period = 'weekly' AND period_key >= 'w:2026-12-20' AND xp IN (150, 200))`,
+          )
+          .all() as { uid: string; periodKey: string; missionId: string; xp: number; rewardedAt: number | null }[];
+        const novo: Record<number, number> = { 50: 125, 150: 500, 200: 700 };
+        const players = new Set<string>();
+        const out = { missions: 0, players: 0, xp: 0, raised: 0 };
+        for (const r of rows) {
+          const ref = `missao:${r.periodKey}:${r.missionId}`;
+          // marcada como paga sem pagamento no xp_ledger: só sobe o valor, para a diferença não sair em dobro num acerto futuro
+          if (r.rewardedAt && isPaid.get(r.uid, ref, `${ref}:${r.uid}`)) {
+            const name = getMission(r.missionId)?.name ?? r.missionId;
+            const a = xp.award(r.uid, novo[r.xp] - r.xp, 'missao', `missao-aumento:${r.periodKey}:${r.missionId}:${r.uid}`, `missão ${name} (${r.missionId}), diferença do aumento de XP`, { period: r.periodKey });
+            if (!a.applied) continue;
+            players.add(r.uid);
+            out.missions++;
+            out.xp += a.delta;
+          } else out.raised++;
+          setXp.run(novo[r.xp], r.uid, r.periodKey, r.missionId);
+        }
+        out.players = players.size;
+        return out;
+      });
+    },
+
     view(discordId: string, now = ctx.now()): MissionView {
       return ctx.tx(() => {
         const split = (rows: MissionRow[]) => {

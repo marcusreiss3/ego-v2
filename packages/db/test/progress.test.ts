@@ -307,6 +307,53 @@ describe('missões', () => {
     }
   });
 
+  it('aumento de XP: quem já tinha começado recebe a diferença uma vez e segue no valor novo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ego-aumento-'));
+    const file = join(dir, 'ego.db');
+    try {
+      const { db, clock } = clockDb(file);
+      withChars(db, 'a', 'b', 'c');
+      const m = db.progress.missions;
+      const raw = new DatabaseSync(file);
+      const antigo = "UPDATE mission_progress SET xp = CASE WHEN period = 'daily' THEN 50 WHEN mission_id = 'w_bonus' THEN 200 ELSE 150 END";
+      // dia e semana anteriores ao aumento: não entram
+      m.view('a');
+      raw.exec(antigo);
+      m.applyEvent('a', 'treino:velho', 'treino', { trainings: 1 });
+      clock.t = Date.UTC(2026, 11, 21, 15);
+      for (const id of ['a', 'b', 'c']) m.view(id);
+      raw.exec(antigo);
+      m.applyEvent('a', 'treino:1', 'treino', { trainings: 1 }); // diária paga a 50
+      m.applyEvent('a', 'partida:1', 'partida', { competitive: 1 }); // semanal paga a 150
+      m.applyEvent('a', 'rp:1', 'rp-mensagem', { rpMessages: 2 }); // em andamento
+      // 'a' pago com a chave antiga; 'b' marcada como paga sem pagamento
+      raw.exec("UPDATE xp_ledger SET ref = replace(ref, ':w_competitiva:a', ':w_competitiva') WHERE discord_id = 'a'");
+      raw.exec("UPDATE mission_progress SET progress = 1, completed_at = 1, rewarded_at = 1 WHERE discord_id = 'b' AND mission_id = 'd_treino' AND period_key = 'd:2026-12-21'");
+      raw.close();
+      const xpOf = (id: string) => db.getCharacter(id)!.xpTotal;
+      const antes = { a: xpOf('a'), b: xpOf('b'), c: xpOf('c') };
+      expect(m.payRaise()).toMatchObject({ missions: 2, players: 1, xp: 75 + 350 });
+      expect(m.payRaise()).toEqual({ missions: 0, players: 0, xp: 0, raised: 0 });
+      expect(xpOf('a') - antes.a).toBe(425);
+      expect([xpOf('b'), xpOf('c')]).toEqual([antes.b, antes.c]);
+      for (const id of ['a', 'b', 'c']) {
+        const v = m.view(id);
+        expect([...v.daily.missions, v.daily.bonus].map((x) => x.xp)).toEqual([125, 125, 125, 125]);
+        expect([...v.weekly.missions, v.weekly.bonus].map((x) => x.xp)).toEqual([500, 500, 500, 700]);
+      }
+      expect(m.history('a', 'd:2026-12-07').map((x) => x.xp)).toEqual([50, 50, 50, 50]);
+      // a que estava em andamento paga o valor novo ao concluir
+      const meio = xpOf('a');
+      m.applyEvent('a', 'rp:2', 'rp-mensagem', { rpMessages: 3 });
+      expect(xpOf('a') - meio).toBe(125);
+      // a sem pagamento, num acerto futuro, recebe o valor novo inteiro uma vez
+      expect(m.payMissed()).toEqual({ missions: 1, players: 1, xp: 125 });
+      db.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('três diárias completas dão 500 XP no total com o bônus, uma vez só', () => {
     const { db } = clockDb();
     withChars(db, 'a');
