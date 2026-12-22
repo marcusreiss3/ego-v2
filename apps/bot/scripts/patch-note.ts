@@ -24,15 +24,16 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 // ---------- o que muda a cada nota ----------
 
 const VERSAO = "Patch Note 1.3";
-const SUBTITULO = "Posições do time nos Regionais, troca de nome e aparência, e pega-pega mais calmo no Blue Lock.";
+const SUBTITULO = "Posições do time nos Regionais, troca de nome e aparência, mais XP nas missões e bônus na primeira compra.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "1f5824e";
+const DESDE = "14a1df6";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
 // (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
 // 1.2 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584747099533213757,1584747102389669940
-// 1.3 (teste da staff em #chat-adm 1513669757365260500, ainda não publicado): MSG_IDS=1584984583575830729,1584984586193215754
+// 1.3 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1584985427192971387
+// (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
 // (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
@@ -75,14 +76,6 @@ const SECOES: Secao[] = [
     "[~] O resultado do **dado** fica **1,2 segundo** parado na tela, para dar tempo de ler.",
     "[+] As **últimas rolagens** ficam no canto da tela: 5 no computador e 3 no celular.",
   ] },
-  { icone: "trofeu-bluelock", titulo: "Blue Lock", novaParte: true, linhas: [
-    "[~] **Pega-pega mais calmo**: cada turno passou de **8 para 15 segundos**.",
-    "[~] **Pontos do pega-pega**: 1 por turno sem a marca e 1 por defesa (antes, 2). Acertar alguém **não dá mais ponto**, só passa a marca.",
-    "[~] No empate, fica na frente quem jogou mais turnos **perto do marcado** sem ser pego.",
-    "[+] **Placar ao vivo** durante o jogo, e o **último lance** aparece antes do resultado.",
-    "[+] A final contra o **Sub-20** tem uma cena para a **vitória** e outra para a **derrota**.",
-    "[+] O bot entrega sozinho os cargos do **Blue Lock**, do bloco e do time.",
-  ] },
   { icone: "missao", titulo: "Missões e guias", linhas: [
     "[~] **Mais XP nas missões**: diárias **50 → 125**, semanais **150 → 500** e bônus semanal **200 → 700**.",
     "[+] Quem já tinha feito missões de 21/12 ou da semana no valor antigo **recebeu a diferença**.",
@@ -92,7 +85,6 @@ const SECOES: Secao[] = [
     "[+] **Primeira compra**: **+50%** de {moeda-premium} Ego Shards, até {moeda-jogo} **6.000 moedas** e um {bau} baú de materiais. Uma vez por conta.",
     "[~] O conteúdo do baú é **fixo, sem sorteio**, e aparece antes de pagar. Quanto maior o pacote, melhor o baú.",
     "[~] **Vitrine Secreta**: a chance de aparecer uma {raridade-mitica} **Mítica** na semana subiu de **15% para 30%**.",
-    "[~] A **Moldura Prisma** ganhou visual de cristal, e as cores agora **giram** no Perfil.",
   ] },
 ];
 
