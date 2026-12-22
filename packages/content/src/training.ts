@@ -53,9 +53,12 @@ export function drillDc(level: 1 | 2 | 3, attempt: number, option: DrillOption):
   return DRILL_BASE_DC[level] + Math.floor(attempt / 2) + option.dc;
 }
 
+/** XP bruto de maestria de um treino focado. */
+export const drillXp = (level: 1 | 2 | 3, score: number) => 10 + score * 2 * level;
+
 /** Recompensa pela pontuação (máximo 8 × 3 + críticos). */
 export function drillReward(def: DrillDef, level: 1 | 2 | 3, score: number): { material: MaterialId; qty: number; xp: number; coins: number; essence: MaterialId | null } {
   const qty = (1 + Math.floor(score / 4)) * level;
   const essence: MaterialId | null = score >= 18 ? (level === 3 ? 'essencia_epica' : level === 2 ? 'essencia_rara' : 'essencia_comum') : null;
-  return { material: def.material, qty, xp: 10 + score * 2 * level, coins: 10 + score * level, essence };
+  return { material: def.material, qty, xp: drillXp(level, score), coins: 10 + score * level, essence };
 }
