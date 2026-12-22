@@ -24,7 +24,7 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 // ---------- o que muda a cada nota ----------
 
 const VERSAO = "Patch Note 1.3";
-const SUBTITULO = "Nos Regionais, o capitão agora escolhe onde cada jogador começa em campo.";
+const SUBTITULO = "Posições do time nos Regionais, troca de nome e aparência, e pega-pega mais calmo no Blue Lock.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "1f5824e";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
@@ -32,7 +32,8 @@ const DESDE = "1f5824e";
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
 // (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
 // 1.2 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584747099533213757,1584747102389669940
-// 1.3 (teste da staff em #chat-adm 1513669757365260500, ainda não publicado): MSG_IDS=1584984009295790194
+// 1.3 (teste da staff em #chat-adm 1513669757365260500, ainda não publicado): MSG_IDS=1584984583575830729,1584984586193215754
+// (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
@@ -55,19 +56,43 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "calendario-evento", titulo: "Jogos Regionais: posições do time", linhas: [
-    "[+] {chefe} O **capitão** escolhe **onde cada jogador de linha começa** em campo.",
+  { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
+    "[+] {chefe} O **capitão** escolhe **onde cada jogador de linha começa** em campo. Vale no início, no 2º tempo e depois de cada gol.",
     "[+] {portal} **Na Activity**, aba **Eventos**: arraste o jogador até a casa. Solte em cima de um companheiro para **trocar os dois de lugar**.",
     "[+] {trocar} **No Discord**, `/evento` → **Posições**: escolha o jogador e mova com as setas, vendo o campo na imagem.",
     "[+] **5 formações prontas**: Padrão, Ofensiva, Retranca, Pelas pontas e Pelo meio.",
-    "[~] As posições valem no **início da partida**, no **2º tempo** e **depois de cada gol**.",
+    "[~] Dá para mexer **depois do sorteio dos grupos**, menos com o time em campo. O goleiro fica no gol, e só **1 jogador por time** começa colado na bola.",
+    "[+] `/marcar`: o capitão **chama o próprio time** no canal, com um recado opcional. Espera de **2 minutos** entre um e outro.",
+    "[~] A mensagem dos grupos ficou mais curta: cronograma, elencos e tabela agora abrem **nos botões**.",
   ] },
-  { icone: "apito", titulo: "Regras", linhas: [
-    "[~] Dá para mexer **depois do sorteio dos grupos**, menos com o time em campo. Cada mudança já fica salva.",
-    "[~] Todos começam no **próprio campo**, e o {luvas-goleiro} goleiro fica **fixo no gol**.",
-    "[~] Só **1 jogador por time** começa colado na bola do meio-campo.",
-    "[~] Quem dá a saída é sempre o **atacante**, no meio-campo.",
-    "[~] Quem não mexer em nada continua com a **formação de antes**.",
+  { icone: "ficha-nome", titulo: "Personagem", linhas: [
+    "[+] `/personagem`: peça para trocar o **nome**, a **aparência** ou os dois. A staff analisa, e nada muda até a aprovação.",
+    "[~] Vale **1 troca aprovada a cada 14 dias**. Pedido recusado ou cancelado não conta. Nível, linhagem, traços e itens continuam iguais.",
+    "[~] **Corrigido:** a lentidão do Discord podia gastar um giro inicial da ficha sem mostrar o resultado.",
+    "[~] Quem está em uma **academia** não fica mais com o cargo **Sem Clube**.",
+  ] },
+  { icone: "acao-chute", titulo: "Partida", linhas: [
+    "[~] O resultado do **dado** fica **1,2 segundo** parado na tela, para dar tempo de ler.",
+    "[+] As **últimas rolagens** ficam no canto da tela: 5 no computador e 3 no celular.",
+  ] },
+  { icone: "trofeu-bluelock", titulo: "Blue Lock", novaParte: true, linhas: [
+    "[~] **Pega-pega mais calmo**: cada turno passou de **8 para 15 segundos**.",
+    "[~] **Pontos do pega-pega**: 1 por turno sem a marca e 1 por defesa (antes, 2). Acertar alguém **não dá mais ponto**, só passa a marca.",
+    "[~] No empate, fica na frente quem jogou mais turnos **perto do marcado** sem ser pego.",
+    "[+] **Placar ao vivo** durante o jogo, e o **último lance** aparece antes do resultado.",
+    "[+] A final contra o **Sub-20** tem uma cena para a **vitória** e outra para a **derrota**.",
+    "[+] O bot entrega sozinho os cargos do **Blue Lock**, do bloco e do time.",
+  ] },
+  { icone: "missao", titulo: "Missões e guias", linhas: [
+    "[~] **Mais XP nas missões**: diárias **50 → 125**, semanais **150 → 500** e bônus semanal **200 → 700**.",
+    "[+] Quem já tinha feito missões de 21/12 ou da semana no valor antigo **recebeu a diferença**.",
+    "[+] Guia novo **Tudo que dá para evoluir**, em Progressão: o que cada atividade dá, os limites e as dúvidas comuns.",
+  ] },
+  { icone: "loja", titulo: "Loja", linhas: [
+    "[+] **Primeira compra**: **+50%** de {moeda-premium} Ego Shards, até {moeda-jogo} **6.000 moedas** e um {bau} baú de materiais. Uma vez por conta.",
+    "[~] O conteúdo do baú é **fixo, sem sorteio**, e aparece antes de pagar. Quanto maior o pacote, melhor o baú.",
+    "[~] **Vitrine Secreta**: a chance de aparecer uma {raridade-mitica} **Mítica** na semana subiu de **15% para 30%**.",
+    "[~] A **Moldura Prisma** ganhou visual de cristal, e as cores agora **giram** no Perfil.",
   ] },
 ];
 
