@@ -23,8 +23,8 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.2";
-const SUBTITULO = "Código 700MEMBROS, missões pagando todo mundo, essências com uso e o painel novo da partida.";
+const VERSAO = "Patch Note 1.3";
+const SUBTITULO = "Nos Regionais, o capitão agora escolhe onde cada jogador começa em campo.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "1f5824e";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
@@ -32,6 +32,7 @@ const DESDE = "1f5824e";
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
 // (teste da staff em #chat-adm: MSG_IDS=1584694404978049165,1584694407704354937,1584694410975903932)
 // 1.2 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584747099533213757,1584747102389669940
+// 1.3 (teste da staff em #chat-adm 1513669757365260500, ainda não publicado): MSG_IDS=1584984009295790194
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
@@ -54,46 +55,19 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "bau", titulo: "Código 700MEMBROS", linhas: [
-    "[+] **Somos 700 membros!** Use `/codigo` e digite **`700MEMBROS`**.",
-    "[+] Recompensa: {giro} **3 giros de linhagem** e {ficha-traco} **1 giro de traço**. Os dois dá para usar **desde o nível 1**.",
-    "[~] Vale **uma vez por conta**, com ficha aprovada. Os giros ficam guardados até você usar: linhagem no `/giro` e traço no `/perfil` ou no portal.",
-    "[~] No giro de traço, o sorteado **entra no lugar** do que você escolher.",
-    "[-] O código **RELANÇAMENTO** foi removido. Os giros que você já resgatou continuam valendo.",
+  { icone: "calendario-evento", titulo: "Jogos Regionais: posições do time", linhas: [
+    "[+] {chefe} O **capitão** escolhe **onde cada jogador de linha começa** em campo.",
+    "[+] {portal} **Na Activity**, aba **Eventos**: arraste o jogador até a casa. Solte em cima de um companheiro para **trocar os dois de lugar**.",
+    "[+] {trocar} **No Discord**, `/evento` → **Posições**: escolha o jogador e mova com as setas, vendo o campo na imagem.",
+    "[+] **5 formações prontas**: Padrão, Ofensiva, Retranca, Pelas pontas e Pelo meio.",
+    "[~] As posições valem no **início da partida**, no **2º tempo** e **depois de cada gol**.",
   ] },
-  { icone: "missao", titulo: "Missões", linhas: [
-    "[~] **Corrigido:** só o primeiro jogador a concluir cada missão no período recebia. Agora **todo mundo recebe**.",
-    "[+] **Os atrasados foram pagos**: o XP, as moedas e os materiais que faltaram já entraram na sua conta.",
-    "[~] Na área Regional, vencer bots no **Normal** vale para a semanal Competitiva, e o treino **nível 1** vale para a semanal de treino.",
-  ] },
-  { icone: "chuteira", titulo: "Equipamento e materiais", linhas: [
-    "[+] **Lapidar**: 1 essência da raridade da peça e moedas dão **+10% de qualidade**. A {essencia-mitica} essência mítica leva direto a **100%**.",
-    "[+] **Fundir**: **5 essências iguais** viram 1 da raridade seguinte, sem custo.",
-    "[+] **Cristal de ascensão**: gasta 1 e o aprimoramento é **garantido**, do +6 ao +10.",
-    "[+] A tela mostra **o que muda no próximo nível** antes de você gastar.",
-    "[~] Onde: `/mochila` ou a Mochila do portal. O guia **Materiais e essências** explica de onde vem cada um.",
-  ] },
-  { icone: "giro", titulo: "Maestria de linhagem", linhas: [
-    "[+] Os marcos dos níveis **5, 10, 15, 20, 25 e 30** pagam materiais, uma vez por linhagem. Os que você já tinha alcançado também.",
-    "[+] **Molduras** da linhagem no `/perfil`: bronze no 5, prata no 15 e ouro no 30.",
-    "[+] **Ressonância**: cada repetida da linhagem dá **+5% de XP de maestria** nela.",
-  ] },
-  { icone: "acao-chute", titulo: "Partida", novaParte: true, linhas: [
-    "[+] Painel **Ao confirmar**: mostra a jogada na ordem em que ela acontece, e o **X** cancela só aquela parte.",
-    "[+] A tela mostra o efeito e **quanto falta** do Fluxo e do Flow. As chances já contam o Fluxo ligado.",
-    "[+] Escolher o canto do gol agora tem **Voltar**.",
-    "[~] **Corrigido:** o Chute comum saía como **Chute Predador**, porque a técnica escolhida ficava presa.",
-    "[~] **Corrigido:** o Flow de Velocidade oferecia, no último turno, casas para onde não dava para ir.",
-    "[~] **No celular**, os painéis e a placa do jogador abrem e fecham com um toque, e a escolha fica salva.",
-  ] },
-  { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[~] **MVP**, Destaque da Final e melhor em campo comparam cada um com quem joga na **mesma posição**. Antes, quase só atacante ganhava.",
-    "[+] Quem disputa um Regionais até o fim libera a dificuldade **Difícil**, o treino **nível 2** e os drops {raridade-epica} **épicos**.",
-    "[~] **Pausa de fim de ano**: sem rodada de **30/12 a 01/01**. A que cairia ali passa para o próximo dia livre.",
-  ] },
-  { icone: "escola-hakuho", titulo: "Academias", linhas: [
-    "[+] As **oito academias** têm ficha própria em <#1584708893702103255>, com arte, história e campanha no Regional de junho.",
-    "[+] O **elenco** de cada uma se atualiza sozinho quando alguém entra ou sai.",
+  { icone: "apito", titulo: "Regras", linhas: [
+    "[~] Dá para mexer **depois do sorteio dos grupos**, menos com o time em campo. Cada mudança já fica salva.",
+    "[~] Todos começam no **próprio campo**, e o {luvas-goleiro} goleiro fica **fixo no gol**.",
+    "[~] Só **1 jogador por time** começa colado na bola do meio-campo.",
+    "[~] Quem dá a saída é sempre o **atacante**, no meio-campo.",
+    "[~] Quem não mexer em nada continua com a **formação de antes**.",
   ] },
 ];
 
