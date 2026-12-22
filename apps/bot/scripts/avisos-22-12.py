@@ -3,6 +3,8 @@
   python3 apps/bot/scripts/avisos-22-12.py            # mostra os textos, não posta
   python3 apps/bot/scripts/avisos-22-12.py --postar   # posta (uma vez: recusa se o aviso já estiver no canal)
 
+  --bonus: inclui o bônus de primeira compra de 50%. Só use com /admin loja-bonus já ligado em 50.
+
 O token entra pelo proxy (Authorization). As vagas são lidas do anúncio do Regional na hora.
 """
 import json, os, re, subprocess, sys, time
@@ -14,6 +16,8 @@ ANUNCIO = "1584610283140288723"
 REGISTRADO, SEM_REGISTRO = "1511395750553325769", "1511395863191093248"
 GUILD = "1510360408484089987"
 FECHA, COMECA, FIM_PASSE = 1797951600, 1797962400, 1802660400
+BONUS = "--bonus" in sys.argv
+LOJA_LINK = f"<#{LOJA}>"
 SITE = "https://ego-project.squareweb.app/site/"
 
 
@@ -103,11 +107,16 @@ def aviso():
           f"1. Vá em <#{FICHA}> e use `/ficha`: o bot guia cada etapa.\n"
           f"2. Com a ficha aprovada, faça o `/tutorial` e pegue a recompensa inicial.\n"
           f"3. Use `/codigo` com **`700MEMBROS`**: **3** giros de linhagem e **1** giro de traço."),
+        *([SEP, t(f"**{e('presente')} Primeira compra com +50% de Ego Shards**\nVale uma vez por conta, em qualquer pacote. Veja em {LOJA_LINK}.")] if BONUS else []),
         SEP,
         t(f"**{e('apito')} Ficou sem vaga?**\nChame gente em <#{AMISTOSO}> e jogue com `/jogar`.\n\n<@&{REGISTRADO}> <@&{SEM_REGISTRO}>"),
         {"type": 1, "components": [link("Ver o Regional", f"https://discord.com/channels/{GUILD}/{JORNAL}/{ANUNCIO}"),
                                    link("Criar ficha", f"https://discord.com/channels/{GUILD}/{FICHA}")]},
     ], [REGISTRADO, SEM_REGISTRO]
+
+
+PACOTES = [("moeda-premium", 100, "4,90"), ("pacote-punhado", 250, "9,90"), ("pacote-bolsa", 550, "19,90"),
+           ("pacote-bau", 1200, "39,90"), ("pacote-cofre", 2600, "79,90")]
 
 
 def loja():
@@ -130,11 +139,9 @@ def loja():
           f"{ou('espaco-traco', 'area-trancada')} Espaço de traço · **250** (2º) e **500** (3º)"),
         SEP,
         t(f"**{e('bau')} Pacotes**\n"
-          f"{e('moeda-premium')} **100** · R$ 4,90\n"
-          f"{e('pacote-punhado')} **250** · R$ 9,90\n"
-          f"{e('pacote-bolsa')} **550** · R$ 19,90 (o valor exato do Passe)\n"
-          f"{e('pacote-bau')} **1.200** · R$ 39,90\n"
-          f"{e('pacote-cofre')} **2.600** · R$ 79,90"),
+          + (f"{e('presente')} **Primeira compra: +50% de Shards**, uma vez por conta\n" if BONUS else "")
+          + "\n".join(f"{e(i)} **{q:,}**".replace(",", ".") + (f" → **{q * 3 // 2:,}** na 1ª compra".replace(",", ".") if BONUS else "") + f" · R$ {v}"
+                      for i, q, v in PACOTES)),
         SEP,
         t(f"**{e('portal')} Como comprar**\n"
           "1. Use `/site` no Discord para entrar com a sua conta.\n"
