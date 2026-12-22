@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
+import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, PENALTY_TURN_MS, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
 import {
   DRIBBLE_INFO,
   actionOptions,
@@ -35,6 +35,7 @@ import { ACTION_ICON, icon, rarityIcon, RARITY_LABEL } from "./icons";
 import { hideDrill, hideLobby, renderDrill, renderEvRoom, renderLobby, renderPick, renderRewards, type DrillMsg, type EvRoomMsg, type LobbyMsg, type MatchProgress, type TeamInfo, onCampo } from "./lobby";
 import type { ProvaMsg } from "../server/bluelock";
 import { renderPega, renderProva, type PegaMsg } from "./bluelock";
+import { penTurn, renderPenDots, renderPenZones, type PenView } from "./penaltis";
 import { recolhivel } from "./recolher";
 import { Stage, TEAM_COLOR, wait } from "./scene";
 import { ballMs, MOVE_STEP_MS } from "./timing";
@@ -68,10 +69,10 @@ stage.setMode(getMode("5v5"), "bluelock");
 onCampo((modo, campo) => { if (!s) stage.setMode(getMode(modo), campo); });
 const qs = new URLSearchParams(location.search);
 
-type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL; campo?: Area };
+type MatchCfg = { mode: ModeId; kind: "bots" | "jogadores"; difficulty: keyof typeof DIFFICULTY_LABEL; campo?: Area; pens?: boolean };
 type Clock = { half: 1 | 2; endsAt: number; intervalUntil: number; single?: boolean; golden?: boolean };
 type EvView = { label: string; home: TeamInfo; away: TeamInfo; pens: { A: number; B: number } | null };
-type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null; aula?: AulaView | null };
+type StateMsg = { type: "state"; seq: number; match: MatchState; you: string | null; events: MatchEvent[] | null; actor: string | null; feed: string[]; deadline: number; now: number; cfg?: MatchCfg; progress?: MatchProgress | null; afk?: boolean; clock?: Clock | null; ev?: EvView | null; pen?: PenView | null; aula?: AulaView | null };
 
 let s: MatchState | null = null;
 let you: string | null = null;
@@ -82,6 +83,8 @@ let animating = false;
 /** Tutorial jogável em andamento (null = partida normal). */
 let aula: AulaView | null = null;
 let aulaWrong = false;
+/** Disputa de pênaltis (null = partida normal). */
+let pen: PenView | null = null;
 const pct = (x: number) => `${Math.round(x * 100)}%`;
 const names = () => Object.fromEntries((s?.players ?? []).map((p) => [p.id, p.name]));
 
@@ -329,6 +332,7 @@ function renderJogada() {
 
 function render() {
   renderPlan();
+  if (s) renderPenZones(s, pen, !animating, (zone) => sendMsg({ type: "pen", n: pen?.n, zone }));
   renderJogada();
   drawCoach();
 }
@@ -677,8 +681,14 @@ function banner(text: string, tone: string, ms: number) {
 
 function renderHud(msg: StateMsg) {
   const st = msg.match;
-  $("sa").textContent = String(st.score.A);
-  $("sb").textContent = String(st.score.B);
+  const pv = msg.pen ?? null;
+  const penOn = !!pv && !pv.finished;
+  // apito final de verdade: a disputa de pênaltis corre com a partida já encerrada
+  const over = st.finished && !penOn;
+  // disputa avulsa: não houve partida, o placar é o dos pênaltis
+  const placar = pv?.free ? pv.score : st.score;
+  $("sa").textContent = String(placar.A);
+  $("sb").textContent = String(placar.B);
   const m = getMode(st.setup.mode);
   // partida oficial: placar com as escolas e relógio de verdade
   evView = msg.ev ?? null;
@@ -690,25 +700,27 @@ function renderHud(msg: StateMsg) {
   stoppageNow = !!st.stoppage && !st.finished;
   if (stoppageNow && !wasStoppage) banner("+ Acréscimos", "stoppage", 1600);
   $("clock").classList.toggle("acrescimo", stoppageNow);
-  clockBase = msg.aula ? "Tutorial" : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
+  clockBase = msg.aula ? "Tutorial" : pv ? `${evView ? `${evView.label} · ` : ""}Pênaltis` : evView ? "" : `${st.setup.mode === "6v6" ? "5+G" : st.setup.mode} · ${st.half}º tempo · ${stoppageNow ? "Acréscimos" : `${Math.min(st.teamTurns.A, st.teamTurns.B)}/${st.setup.turnsPerHalf ?? m.turnsPerHalf}`}`;
   drawClock();
   stage.setPlacar({
     a: evView?.home.name ?? "Azul",
     b: evView?.away.name ?? "Vermelho",
     corA: evView?.home.color ?? TEAM_COLOR.A,
     corB: evView?.away.color ?? TEAM_COLOR.B,
-    golsA: st.score.A,
-    golsB: st.score.B,
-    tempo: st.finished ? "Fim de jogo" : matchClock?.golden ? "Gol de ouro" : matchClock?.single ? "Tempo único" : `${st.half}º tempo`,
+    golsA: placar.A,
+    golsB: placar.B,
+    tempo: penOn ? "Pênaltis" : st.finished ? "Fim de jogo" : matchClock?.golden ? "Gol de ouro" : matchClock?.single ? "Tempo único" : `${st.half}º tempo`,
   });
-  $("afk").classList.toggle("show", !!msg.afk && !st.finished);
+  $("afk").classList.toggle("show", !!msg.afk && !over);
   const actor = getPlayer(st, st.actor);
-  const mine = actor.id === you;
+  const mine = pv ? !!pv.role && pv.chose === null : actor.id === you;
   $("turn").classList.toggle("mine", mine);
-  $("turnText").textContent = msg.aula?.cleared ? "Boa jogada!" : st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
+  $("turnText").textContent = msg.aula?.cleared ? "Boa jogada!" : pv ? penTurn(st, pv, you) : st.finished ? "Fim de jogo" : mine ? "Sua vez!" : `Vez de ${actor.name}${actor.human ? "" : " (bot)"}`;
   // fila: quem age depois (se nada mudar em campo); ★ = turno de foco (portador ou o mais perto da bola)
   const fila = $("fila");
-  if (st.finished || msg.aula) fila.replaceChildren();
+  fila.classList.toggle("pens", !!pv);
+  if (pv) { delete fila.dataset.k; renderPenDots(fila, pv); }
+  else if (st.finished || msg.aula) fila.replaceChildren();
   else {
     const prox = upcomingActors(st, 4);
     const chave = prox.map((x) => x.id).join(",");
@@ -757,19 +769,19 @@ function renderHud(msg: StateMsg) {
   }
 
   const end = $("end");
-  if (st.finished) {
+  if (over) {
     if (!end.classList.contains("show")) {
       const w = st.winner;
       const myTeam = p?.team ?? null;
       const won = !!myTeam && w === myTeam;
       const ev = msg.ev;
-      const pens = ev?.pens ?? null;
+      const pens = pv?.score ?? ev?.pens ?? null;
       // mata-mata empatado: quem vence nos pênaltis
       const pw = pens ? (pens.A > pens.B ? "A" : "B") : null;
       const winner = w === "draw" && pw ? pw : w;
       const wonEv = !!myTeam && winner === myTeam;
       const side = (t: "A" | "B") => (ev ? (t === "A" ? ev.home.name : ev.away.name) : t === "A" ? "Azul" : "Vermelho");
-      $("endText").innerHTML = `${wonEv ? icon("trofeu-regional", "ico big") : ""}${winner === "draw" ? "Empate" : wonEv ? "Vitória!" : `${side(winner as "A")} venceu`} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
+      $("endText").innerHTML = `${wonEv ? icon("trofeu-regional", "ico big") : ""}${winner === "draw" ? "Empate" : wonEv ? "Vitória!" : `${side(winner as "A")} venceu`} · ${pv?.free ? `${pv.score.A} x ${pv.score.B} nos pênaltis` : `${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`}`;
       // a final contra o Sub-20 termina com uma cena: a do êxtase ou a da derrota (trocou a arte? suba o v=, o cache dura um mês)
       const cena = ev?.away.id === "sub20" ? (winner === "A" ? "vitoria" : "derrota") : null;
       end.classList.toggle("cena", !!cena);
@@ -778,10 +790,10 @@ function renderHud(msg: StateMsg) {
       $("endArt").style.backgroundImage = cena ? `url(/arte/cena-bl-${cena}.webp?v=2)` : "";
       if (cena) $("endText").textContent = `${cena === "vitoria" ? "O Japão mudou" : "Faltou ego"} · ${st.score.A} x ${st.score.B}${pens ? ` (${pens.A}×${pens.B} pên.)` : ""}`;
       const cfg = msg.cfg;
-      $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.campo ? `${CAMPO_INFO[cfg.campo].nome} · ` : ""}${cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
+      $("endMode").textContent = ev ? `${ev.label} · ${ev.home.name} × ${ev.away.name}` : cfg ? `${cfg.campo ? `${CAMPO_INFO[cfg.campo].nome} · ` : ""}${cfg.pens ? "Pênaltis" : cfg.mode} · ${cfg.kind === "bots" ? `bots ${DIFFICULTY_LABEL[cfg.difficulty]}` : "entre jogadores"}` : "";
       ($("endAgain") as HTMLButtonElement).style.display = ev ? "none" : "";
       $("endLobby").textContent = ev ? "Voltar ao saguão" : "Saguão";
-      $("endStats").innerHTML = p
+      $("endStats").innerHTML = p && !pv?.free
         ? [
             [ACTION_ICON.chute, `${p.stats.goals} gol(s)`],
             [ACTION_ICON.passe, `${p.stats.passesOk}/${p.stats.passes} passes`],
@@ -791,7 +803,8 @@ function renderHud(msg: StateMsg) {
           ].map(([ic, tx]) => `<span>${icon(ic, "ico sm")}${tx}</span>`).join("")
         : "";
       lastProgress = msg.progress ?? null;
-      renderRewards($("rewards"), msg.progress, sendMsg);
+      if (pv?.free) $("rewards").innerHTML = `<div class="note">Disputa avulsa: sem recompensa.</div>`;
+      else renderRewards($("rewards"), msg.progress, sendMsg);
     }
     end.classList.add("show");
   } else end.classList.remove("show");
@@ -810,7 +823,7 @@ function mmss(ms: number) {
 /** Relógio do topo: turnos (partida comum) ou tempo de jogo (partida oficial, 2 × 10 min). */
 function drawClock() {
   const el = $("clock");
-  if (!matchClock || !evView) { el.textContent = clockBase; el.classList.remove("live"); return; }
+  if (!matchClock || !evView || pen) { el.textContent = clockBase; el.classList.remove("live"); return; }
   const now = Date.now() + clockSkew;
   el.classList.add("live");
   el.textContent = matchClock.intervalUntil > now ? `Intervalo · volta em ${mmss(matchClock.intervalUntil - now)}` : `${evView.label} · ${matchClock.golden ? "Gol de ouro" : matchClock.single ? "Tempo único" : `${matchClock.half}º tempo`} · ${stoppageNow ? "Acréscimos" : mmss(matchClock.endsAt - now)}`;
@@ -820,9 +833,9 @@ $("afkBack").addEventListener("click", () => { sendMsg({ type: "afk_back" }); $(
 
 setInterval(() => {
   const bar = $("timer").firstElementChild as HTMLElement;
-  if (!s || !deadline || s.finished) { bar.style.width = "0"; return; }
+  if (!s || !deadline || (s.finished && !pen)) { bar.style.width = "0"; return; }
   const left = deadline - (Date.now() + clockSkew);
-  bar.style.width = `${Math.max(0, Math.min(1, left / 30000)) * 100}%`;
+  bar.style.width = `${Math.max(0, Math.min(1, left / (pen ? PENALTY_TURN_MS : 30000))) * 100}%`;
   $("timer").classList.toggle("pouco", left < 8000);
 }, 200);
 
@@ -861,6 +874,9 @@ async function playEvent(e: MatchEvent) {
       const p = s ? s.players.find((x) => x.id === e.id) : null;
       return playCutin({ lineage: def?.lineage ?? null, tech: def?.name ?? e.tech, player: p?.name ?? "", color: TEAM_COLOR[p?.team ?? "A"], awakening: e.awakening });
     }
+    case "penalti":
+      $("turnText").textContent = `${names()[e.shooter] ?? ""} na bola`;
+      return stage.penalti(e);
     case "goal":
       stage.burst(e.team);
       stage.shake();
@@ -885,7 +901,8 @@ async function applyState(msg: StateMsg) {
     render();
     const actorId = msg.actor;
     stage.setActive(actorId, actorId === you);
-    stage.focusOn(actorId, true);
+    if (pen) stage.focusPenalti(actorId);
+    else stage.focusOn(actorId, true);
     await wait(250);
     for (const e of msg.events) await playEvent(e);
     animating = false;
@@ -899,20 +916,25 @@ async function applyState(msg: StateMsg) {
   s = msg.match;
   aula = msg.aula ?? null;
   aulaWrong = false;
+  const antes = !!pen;
+  pen = msg.pen ?? null;
+  if (!!pen !== antes) stage.camPenalti(!!pen);
+  if (pen && !antes && !pen.finished) banner("Pênaltis!", "info", 1400);
   you = msg.you;
   deadline = msg.deadline;
   if (msg.cfg) lastCfg = msg.cfg;
   if (you || msg.ev) hideLobby();
   stage.setMode(getMode(s.setup.mode), msg.cfg?.campo);
-  stage.setViewTeam(you ? getPlayer(s, you).team : "A");
+  stage.setViewTeam(you && !pen ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
   void preloadCutins(s.players.flatMap((p) => p.lineages));
   if (kickoff) stage.playEntrances(you, s.actor);
   renderHud(msg);
   await stage.settle(s, msg.events ? 450 : 0);
-  const mine = s.actor === you && !s.finished && !aula?.cleared;
-  stage.setActive(s.finished || aula?.cleared ? null : s.actor, mine);
-  stage.focusOn(s.actor, mine);
+  const mine = s.actor === you && (!s.finished || !!pen) && !aula?.cleared;
+  stage.setActive((s.finished && (!pen || pen.finished)) || aula?.cleared ? null : s.actor, mine);
+  if (pen) stage.focusPenalti(s.actor);
+  else stage.focusOn(s.actor, mine);
   plan = freshPlan();
   if (mine) plan.step = "action";
   render();
@@ -939,7 +961,7 @@ function onLobby(msg: LobbyMsg) {
     $("end").classList.remove("show");
     $("plan").classList.remove("show");
     $("me").classList.remove("show");
-    if (s) { stage.resetTokens(); s = null; you = null; renderEfeitos(null, false); renderJogada(); }
+    if (s) { stage.resetTokens(); if (pen) stage.camPenalti(false); s = null; you = null; pen = null; closeMenus(); renderEfeitos(null, false); renderJogada(); }
   }
   if ($("drill").classList.contains("show") || $("pega").classList.contains("show")) return;
   renderLobby(msg, sendMsg);
@@ -959,7 +981,7 @@ function onEvRoom(msg: EvRoomMsg) {
   $("end").classList.remove("show");
   $("plan").classList.remove("show");
   $("me").classList.remove("show");
-  if (s) { stage.resetTokens(); s = null; you = null; renderEfeitos(null, false); renderJogada(); }
+  if (s) { stage.resetTokens(); if (pen) stage.camPenalti(false); s = null; you = null; pen = null; closeMenus(); renderEfeitos(null, false); renderJogada(); }
   renderEvRoom(msg, sendMsg);
 }
 
@@ -1015,8 +1037,8 @@ async function demo(kind: string) {
 
 function connect(join: Record<string, unknown>) {
   ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-  // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil][&campo=copa] já começa a partida
-  const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal", campo: qs.get("campo") ?? undefined } : undefined;
+  // atalho de teste: ?mode=5v5[&kind=jogadores][&diff=dificil][&campo=copa][&pens=1] já começa a partida
+  const start = qs.get("mode") ? { mode: qs.get("mode"), kind: qs.get("kind") ?? "bots", difficulty: qs.get("diff") ?? "normal", campo: qs.get("campo") ?? undefined, pens: qs.get("pens") === "1" } : undefined;
   ws.addEventListener("open", () => ws!.send(JSON.stringify({ type: "join", start, aula: qs.get("aula") === "1", lin: qs.get("lin") ?? undefined, pos: qs.get("pos") ?? undefined, ...join })));
   ws.addEventListener("message", (ev) => {
     const msg = JSON.parse(ev.data);

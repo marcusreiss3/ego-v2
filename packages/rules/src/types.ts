@@ -244,6 +244,7 @@ export type MatchEvent =
   | { t: 'text'; text: string; tone: 'info' | 'good' | 'bad' | 'goal' }
   | { t: 'tech'; id: string; tech: string; awakening: boolean }
   | { t: 'goal'; team: Team; scorer: string; assist: string | null }
+  | { t: 'penalti'; shooter: string; keeper: string; zone: Zone; guess: Zone; result: 'gol' | 'defesa' | 'fora' }
   | { t: 'halftime' }
   | { t: 'reset' }
   | { t: 'end'; winner: Team | 'draw' };

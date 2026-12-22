@@ -930,6 +930,7 @@ export const GUIDES: Guide[] = [
         'Toda segunda às 10h saem os Regionais da semana. As inscrições vão até terça ao meio-dia, quando os grupos são sorteados; depois é uma rodada por dia, das 15h às 20h: grupos de terça a quinta, semifinais na sexta e final no sábado. Não há jogo no Natal (25/12) nem de 30/12 a 1/1: a rodada passa para o próximo dia livre.',
         `Cada rodada tem uma janela das ${EVENT_RULES.defaults.startHour}h às ${EVENT_RULES.defaults.endHour}h (horário de Brasília). Entre na sala e toque em **Aceitar e jogar agora**: a partida começa quando a maioria dos escalados de cada escola aceitar, ou sozinha no limite.`,
         'Dois grupos, 3 rodadas, semifinais e final. Vaga sem jogador é coberta pelo bot da escola.',
+        'Semifinal ou final empatada vai para os **pênaltis**: quem bate escolhe o canto e o goleiro escolhe onde pular, com 15 segundos para cada cobrança. São 5 de cada lado e depois alternadas.',
         'Não apareceu? A IA joga com a sua ficha.',
         `Moedas por partida oficial: vitória ${OFFICIAL_MATCH_COINS.win} · empate ${OFFICIAL_MATCH_COINS.draw} · derrota ${OFFICIAL_MATCH_COINS.loss}, mais prêmios de colocação e individuais.`,
         'O **MVP**, o Destaque da Final e o melhor em campo saem da nota da partida: cada um é comparado com quem joga na **mesma posição**, e a vitória soma um pouco. Zagueiro, meia e goleiro disputam de igual para igual com o atacante.',

@@ -248,6 +248,20 @@ body.in-aula #efeitos { display: none; }
 /* fila de quem age depois (★ = turno de foco) */
 #fila { margin: 4px auto 0; width: max-content; padding: 2px 10px 3px; border-radius: 99px; background: rgba(8, 11, 22, .78); font: 600 11px "Barlow SC", sans-serif; letter-spacing: .3px; color: #b8c4e0; white-space: nowrap; text-align: center; }
 #fila:empty { display: none; }
+/* disputa de pênaltis: uma bolinha por cobrança */
+#fila.pens { display: flex; gap: 16px; padding: 5px 14px; }
+.pen-lado { display: flex; align-items: center; gap: 5px; }
+.pen-lado.tB b { order: -1; }
+.pen-lado b { margin: 0 3px; font: 400 16px Anton, sans-serif; }
+.pen-lado i { width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%; border: 2px solid #5b6a94; }
+.pen-lado i.gol { background: var(--ok); border-color: var(--ok); }
+.pen-lado i.erro { background: var(--b); border-color: var(--b); }
+.pen-lado i.agora { border-color: var(--you); box-shadow: 0 0 6px var(--you); }
+#zones.pen { top: auto; bottom: 20px; transform: translateX(-50%); }
+/* deitado, o painel vai para o lado e deixa o batedor e o gol à vista */
+@media (orientation: landscape) { #zones.pen { left: auto; right: 20px; transform: none; } }
+#zonesBack[hidden] { display: none; }
+.pens-btn { justify-self: center; } .pens-btn small { opacity: .75; }
 #fila .tA { color: #8fb4ff; }
 #fila .tB { color: #ff9aa5; }
 #fila .eu { color: #fff; text-decoration: underline; }

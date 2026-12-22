@@ -157,3 +157,5 @@ export const DICE_BY_RARITY: Record<Rarity, { critMin: number; noFumble: boolean
 };
 
 export const HUMAN_TURN_MS = 30_000;
+/** Tempo para escolher o canto (ou o pulo) em cada pênalti. */
+export const PENALTY_TURN_MS = 15_000;
