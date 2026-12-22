@@ -148,6 +148,8 @@ export interface MatchSetup {
   firstTo: number | null;
   /** Turnos de cada time por tempo, no lugar do modo (partida oficial com relógio usa um teto alto). */
   turnsPerHalf?: number;
+  /** Casas iniciais escolhidas pelo capitão, por time e lugar (visão do time A); sem elas, a formação do modo. */
+  spots?: Partial<Record<Team, Record<string, Cell>>>;
   players: PlayerSetup[];
 }
 

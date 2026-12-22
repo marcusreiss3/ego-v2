@@ -85,7 +85,7 @@ export function kickoff(s: MatchState, team: Team): void {
     }
     const slot = p.id.slice(1);
     const f = m.formation.find((x) => x.slot === slot) ?? m.formation[0];
-    const base = p.team === team && f.kickoff ? f.kickoff : f.pos;
+    const base = p.team === team && f.kickoff ? f.kickoff : s.setup.spots?.[p.team]?.[slot] ?? f.pos;
     p.pos = p.team === 'A' ? { ...base } : mirror(base, m);
   }
   const starter = s.players.find((p) => p.team === team && !p.keeper && p.id.endsWith('1')) ?? s.players.find((p) => p.team === team && !p.keeper)!;

@@ -7,8 +7,8 @@ import { AttachmentBuilder } from "discord.js";
 import { fileURLToPath } from "node:url";
 import { hex } from "./art/kit";
 import { faixaArt, faixaFixa } from "./art/telas";
-import { escalacaoArt, escolasArt, gruposArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
-import { BANNER, announceScreen, eventArtMatches, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, tableScreen, teamName } from "./event-screens";
+import { escalacaoArt, escolasArt, gruposArt, posicoesArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
+import { BANNER, announceScreen, eventArtMatches, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, spotsScreen, tableScreen, teamName } from "./event-screens";
 import { chamadaEventos } from "./cargos";
 import { comArte, text, type Cena } from "./ui";
 
@@ -76,6 +76,13 @@ export async function lineupCena(repo: Repo, ev: EventRow, uid: string, msg = ""
   if (!s) return null;
   const time = repo.events.entryOf(ev.id, uid)!.team;
   return { color: s.color, cena: await comArte("escalacao", `Escalação da ${teamName(time)} no campo`, () => escalacaoArt(repo, ev, time), (art) => lineupScreen(repo, ev, uid, msg, art)!.parts) };
+}
+
+export async function spotsCena(repo: Repo, ev: EventRow, uid: string, slot: string, msg = ""): Promise<{ cena: Cena; color: number } | null> {
+  const s = spotsScreen(repo, ev, uid, slot, msg);
+  if (!s) return null;
+  const time = repo.events.entryOf(ev.id, uid)!.team;
+  return { color: s.color, cena: await comArte("posicoes", `Posições iniciais da ${teamName(time)} no campo`, () => posicoesArt(repo, ev, time, slot), (art) => spotsScreen(repo, ev, uid, slot, msg, art)!.parts) };
 }
 
 export const joinCena = (uid: string, t: TeamView, cur: EntryRow | null, cap: boolean): Promise<Cena> =>

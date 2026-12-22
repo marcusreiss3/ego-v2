@@ -11,9 +11,12 @@ import {
   PLACEMENT_LABEL,
   PLACEMENT_REWARD,
   REGIONAL_TEAMS,
+  SPOT_PRESETS,
   STAGE_LABEL,
   TIEBREAKERS,
   getRegionalTeam,
+  inSpotArea,
+  sameSpots,
   type EventReward,
 } from "@ego/content";
 import { botRefId, getLineage, getSchoolBot, isBotRef, schoolBots, SLOT_TAG } from "@ego/content";
@@ -268,7 +271,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   const done = mine.filter((m) => m.status === "encerrada");
   if (done.length) parts.push(text(`**${e("ranking")} Campanha**\n${done.map((m) => matchLine(m, entry.team)).join("\n")}`));
   const buttons = [btn(`ev|-|jogar`, "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })];
-  if (captain && ev.status !== "encerrado") buttons.push(btn(`ev|${uid}|esc`, "Escalação", { icon: "chefe" }));
+  if (captain && ev.status !== "encerrado") buttons.push(btn(`ev|${uid}|esc`, "Escalação", { icon: "chefe" }), btn(`ev|${uid}|campo|1`, "Posições", { icon: "trocar" }));
   buttons.push(btn(`ev|-|tabela`, "Tabela", { icon: "ranking" }), btn(`ev|-|agenda`, "Agenda", { icon: "calendario-evento" }));
   parts.push(row(...buttons));
   return { parts, color: t.team.color };
@@ -315,8 +318,41 @@ export function lineupScreen(repo: Repo, ev: EventRow, uid: string, msg = "", ar
     ];
     parts.push(row(select(`ev|${uid}|pos|${s}`, `${LINEUP_TAG[s]} · ${LINEUP_LABEL[s]}`, opts)));
   }
-  parts.push(row(btn(`ev|${uid}|minha`, "Voltar", { icon: "check-in" })));
+  parts.push(row(btn(`ev|${uid}|campo|1`, "Posições em campo", { style: ButtonStyle.Primary, icon: "trocar" }), btn(`ev|${uid}|minha`, "Voltar", { icon: "check-in" })));
   return { parts, color: t.team.color };
+}
+
+/** Passo de cada seta (o desenho ataca para a direita). */
+export const SPOT_STEP: Record<string, [number, number]> = { tras: [-1, 0], cima: [0, -1], baixo: [0, 1], frente: [1, 0] };
+
+/** Posições iniciais: escolhe o jogador, anda com as setas ou aplica uma formação pronta. */
+export function spotsScreen(repo: Repo, ev: EventRow, uid: string, sel: string, msg = "", art?: Part): { parts: Part[]; color: number } | null {
+  const entry = repo.events.entryOf(ev.id, uid);
+  if (!entry) return null;
+  const team = getRegionalTeam(entry.team)!;
+  const spots = repo.events.spotsOf(ev.id, entry.team);
+  const line = LINEUP_ORDER.filter((s) => s !== "G");
+  const slot = spots[sel] ? sel : "1";
+  const help = "Toque no jogador e ande com as setas; cada toque já fica salvo. Vale na próxima partida, a cada saída de bola. Quem dá a saída é sempre o ATA, no meio-campo.";
+  const parts: Part[] = art
+    ? [art, text(`${msg ? `> ${msg}\n` : ""}-# ${help}`)]
+    : [
+        text(`## ${e("trocar")} Posições · ${team.name}\n-# ${help}${msg ? `\n${msg}` : ""}`),
+        sep(),
+        // sem a imagem: distância do próprio gol e linha (de cima para baixo)
+        text(line.map((s) => `\`${LINEUP_TAG[s].padEnd(3)}\` coluna **${spots[s].x}** · linha **${spots[s].y + 1}**`).join("\n")),
+      ];
+  const step = (dir: string, label: string) => {
+    const [dx, dy] = SPOT_STEP[dir];
+    return btn(`ev|${uid}|mv|${slot}|${dir}`, label, { disabled: !inSpotArea({ x: spots[slot].x + dx, y: spots[slot].y + dy }, EVENT_RULES.mode) });
+  };
+  parts.push(
+    row(...line.map((s) => btn(`ev|${uid}|campo|${s}`, LINEUP_TAG[s], { style: s === slot ? ButtonStyle.Primary : ButtonStyle.Secondary }))),
+    row(step("tras", "◀ Recuar"), step("cima", "▲ Subir"), step("baixo", "▼ Descer"), step("frente", "Avançar ▶")),
+    row(select(`ev|${uid}|forma|${slot}`, "Formações prontas", SPOT_PRESETS.map((p) => ({ label: p.name, value: p.id, description: p.desc, default: sameSpots(p.spots, spots) })))),
+    row(btn(`ev|${uid}|esc`, "Escalação", { icon: "chefe" }), btn(`ev|${uid}|minha`, "Voltar", { icon: "check-in" })),
+  );
+  return { parts, color: team.color };
 }
 
 // ---------- grupos, agenda, tabela ----------

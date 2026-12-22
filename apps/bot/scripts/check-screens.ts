@@ -195,6 +195,8 @@ await cena("dm-treino", notificationScene("treino", { attr: "passe", trained: 1 
   await cena("ev:agenda", EC.scheduleCena(repo, ev()));
   await cena("ev:minha-partida", EC.myEntryCena(repo, ev(), "9000000000000000000").then((x) => x.cena));
   await cena("ev:escalacao", EC.lineupCena(repo, ev(), "9000000000000000000", "msg").then((x) => x!.cena));
+  await cena("ev:posicoes", EC.spotsCena(repo, ev(), "9000000000000000000", "4", "msg").then((x) => x!.cena));
+  screens["ev:posicoes"] = EV.spotsScreen(repo, ev(), "9000000000000000000", "4", "msg")!.parts;
   screens["ev:grupos"] = EV.groupsScreen(repo, ev());
   screens["ev:elencos"] = EV.rostersScreen(repo, ev());
   screens["ev:chamada"] = EV.roundCallScreen(repo, ev(), repo.events.matches(id).slice(0, 4)).parts;

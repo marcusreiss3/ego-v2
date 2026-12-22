@@ -34,6 +34,13 @@ import {
   type Item,
   type Placement,
   type RegionalTeam,
+  SPOT_PRESETS,
+  defaultSpots,
+  moveSpot,
+  sameSpots,
+  spotsProblem,
+  type Cell,
+  type Spots,
 } from '@ego/content';
 import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
@@ -77,6 +84,13 @@ export const EVENT_MIGRATIONS = [
      PRIMARY KEY (event_id, discord_id)
    )`,
   `CREATE TABLE IF NOT EXISTS event_lineup (
+     event_id INTEGER NOT NULL,
+     team TEXT NOT NULL,
+     data TEXT NOT NULL,
+     PRIMARY KEY (event_id, team)
+   )`,
+  // posições iniciais escolhidas pelo capitão (sem linha = formação padrão)
+  `CREATE TABLE IF NOT EXISTS event_spots (
      event_id INTEGER NOT NULL,
      team TEXT NOT NULL,
      data TEXT NOT NULL,
@@ -288,6 +302,8 @@ export interface EventDeps {
 export interface EventSide {
   slots: Record<string, RosterData | null>;
   level: number;
+  /** Posições iniciais do time (visão do time A); o Blue Lock não tem. */
+  spots?: Spots;
 }
 
 /** Jogador no fim da partida (o que o motor devolve), para virar linha de estatística. */
@@ -473,6 +489,29 @@ export function createEventStore(d: EventDeps) {
 
   const saveLineup = (eventId: number, team: string, l: Lineup) =>
     db.prepare('INSERT INTO event_lineup (event_id, team, data) VALUES (?, ?, ?) ON CONFLICT(event_id, team) DO UPDATE SET data = excluded.data').run(eventId, team, JSON.stringify(l));
+
+  /** Posições iniciais da equipe (as do capitão ou o padrão do campo oficial). */
+  function spotsOf(eventId: number, team: string): Spots {
+    const r = db.prepare('SELECT data FROM event_spots WHERE event_id = ? AND team = ?').get(eventId, team) as Raw | undefined;
+    const data = r ? (JSON.parse(String(r.data)) as Spots) : null;
+    return data && !spotsProblem(data, EVENT_RULES.mode) ? data : defaultSpots(EVENT_RULES.mode);
+  }
+
+  function saveSpots(eventId: number, team: string, spots: Spots) {
+    if (sameSpots(spots, defaultSpots(EVENT_RULES.mode))) db.prepare('DELETE FROM event_spots WHERE event_id = ? AND team = ?').run(eventId, team);
+    else db.prepare('INSERT INTO event_spots (event_id, team, data) VALUES (?, ?, ?) ON CONFLICT(event_id, team) DO UPDATE SET data = excluded.data').run(eventId, team, JSON.stringify(spots));
+  }
+
+  /** Por que `by` não pode mexer no time agora (null = pode). Vale para a escalação e para as posições. */
+  function captainProblem(eventId: number, teamId: string, by: string, staff: boolean, what: string): string | null {
+    const ev = get(eventId);
+    if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return `${what} abre quando as inscrições fecham.`;
+    const tv = teams(eventId).find((t) => t.team.id === teamId);
+    if (!tv) return 'Equipe inválida.';
+    if (!staff && tv.captain?.discordId !== by) return `Só o capitão mexe ${what === 'A escalação' ? 'na escalação' : 'nas posições'}.`;
+    if (matches(eventId).some((m) => m.status === 'jogando' && (m.home === teamId || m.away === teamId))) return 'A equipe está em campo agora: espere o apito final.';
+    return null;
+  }
 
   // ---------- partidas ----------
 
@@ -852,13 +891,10 @@ export function createEventStore(d: EventDeps) {
      */
     setLineup(eventId: number, teamId: string, slot: string, discordId: string | null, by: string, staff = false): EvResult<{ lineup: Lineup }> {
       return tx(() => {
-        const ev = get(eventId);
-        if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'A escalação abre quando as inscrições fecham.' };
+        const problem = captainProblem(eventId, teamId, by, staff, 'A escalação');
+        if (problem) return { ok: false as const, error: problem };
         if (!ALL_SLOTS.includes(slot)) return { ok: false as const, error: 'Posição inválida.' };
-        const tv = teams(eventId).find((t) => t.team.id === teamId);
-        if (!tv) return { ok: false as const, error: 'Equipe inválida.' };
-        if (!staff && tv.captain?.discordId !== by) return { ok: false as const, error: 'Só o capitão mexe na escalação.' };
-        if (matches(eventId).some((m) => m.status === 'jogando' && (m.home === teamId || m.away === teamId))) return { ok: false as const, error: 'A equipe está em campo agora: espere o apito final.' };
+        const tv = teams(eventId).find((t) => t.team.id === teamId)!;
         const l = lineupOf(eventId, teamId);
         if (discordId) {
           const bot = isBotRef(discordId) ? getSchoolBot(botRefId(discordId)) : null;
@@ -873,6 +909,31 @@ export function createEventStore(d: EventDeps) {
         l[slot] = discordId;
         saveLineup(eventId, teamId, l);
         return { ok: true as const, lineup: lineupOf(eventId, teamId) };
+      });
+    },
+
+    spotsOf,
+
+    /** Capitão (ou staff) leva um lugar de linha para outra casa; casa ocupada por companheiro = os dois trocam. */
+    setSpot(eventId: number, teamId: string, slot: string, to: Cell, by: string, staff = false): EvResult<{ spots: Spots; swapped: string | null }> {
+      return tx(() => {
+        const problem = captainProblem(eventId, teamId, by, staff, 'A mudança de posições');
+        if (problem) return { ok: false as const, error: problem };
+        const r = moveSpot(spotsOf(eventId, teamId), slot, to, EVENT_RULES.mode);
+        if (r.ok) saveSpots(eventId, teamId, r.spots);
+        return r;
+      });
+    },
+
+    /** Capitão (ou staff) aplica uma formação pronta ('padrao' desfaz tudo). */
+    setSpotPreset(eventId: number, teamId: string, presetId: string, by: string, staff = false): EvResult<{ spots: Spots }> {
+      return tx(() => {
+        const problem = captainProblem(eventId, teamId, by, staff, 'A mudança de posições');
+        if (problem) return { ok: false as const, error: problem };
+        const preset = SPOT_PRESETS.find((x) => x.id === presetId);
+        if (!preset) return { ok: false as const, error: 'Formação inválida.' };
+        saveSpots(eventId, teamId, preset.spots);
+        return { ok: true as const, spots: preset.spots };
       });
     },
 
@@ -1057,7 +1118,7 @@ export function createEventStore(d: EventDeps) {
       const avg = (xs: EntryRow[]) => (xs.length ? Math.round(xs.reduce((n, e) => n + e.level, 0) / xs.length) : 0);
       const side = (team: string, lineup: Lineup): EventSide => {
         const level = Math.max(5, avg(all.filter((e) => e.team === team)) || avg(all));
-        return { slots: Object.fromEntries(Object.entries(lineup).map(([slot, id]) => [slot, id ? (isBotRef(id) ? botRoster(id, level) : d.roster(id)) : null])), level };
+        return { slots: Object.fromEntries(Object.entries(lineup).map(([slot, id]) => [slot, id ? (isBotRef(id) ? botRoster(id, level) : d.roster(id)) : null])), level, spots: spotsOf(m.eventId, team) };
       };
       return { home: side(m.home, l.home), away: side(m.away, l.away) };
     },
