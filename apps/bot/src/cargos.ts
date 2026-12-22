@@ -1,4 +1,5 @@
-// Cargos que o bot entrega no servidor oficial: Registrado, Em Tokyo, Sem Clube e Japonês (ficha aprovada) e a academia escolhida nos Regionais.
+// Cargos que o bot entrega no servidor oficial: Registrado, Em Tokyo, Sem Clube e Japonês (ficha aprovada), a academia escolhida nos Regionais
+// e, no Blue Lock, a etapa, o bloco e o time (V a Z).
 // Os cargos são achados pelo ID no servidor do canal de fichas: no servidor de testes eles não existem e nada acontece.
 // O cargo do bot precisa ficar acima destes na lista do servidor.
 
@@ -58,6 +59,18 @@ export const CARGO_ESCOLA: Record<string, string> = {
   ikarigaoka: "1580646218856407140",
   matsukaze: "1580648133128622100",
 };
+/** Etapa Blue Lock: entra quem disputa e fica depois do fim (sai ao ganhar clube na Liga Neo). */
+export const CARGO_BLUELOCK = "1511395264496144404";
+/** 1ª Seleção: o bloco (1 a 5) e o time de cada um. */
+export const CARGO_BLOCO = ["1580682376810467531", "1580682493818830889", "1580682594067157164", "1580682738472853544", "1580682877123690741"];
+export const CARGO_TIME: Record<string, string> = {
+  V: "1584754179522568273",
+  W: "1584754176246685787",
+  X: "1584754172950216714",
+  Y: "1584754169716277378",
+  Z: "1584754165769568296",
+};
+const DA_SEMANA = [...CARGO_BLOCO, ...Object.values(CARGO_TIME)];
 const ESCOLAS = REGIONAL_TEAMS.map((t) => CARGO_ESCOLA[t.id]).filter(Boolean);
 /** Chamada geral dos eventos: quem está numa academia não tem o Sem Clube, então as duas partes são marcadas. */
 export const CHAMADA_EVENTOS: string[] = [SEM_CLUBE, ...ESCOLAS];
@@ -82,11 +95,23 @@ export interface Troca {
 /** Ficha aprovada: sai o Sem Registro, entram o Registrado e os cargos iniciais (Tokyo, Sem Clube, Japonês). */
 export const trocaRegistro = (): Troca => ({ add: [CARGOS.registrado], remove: [CARGOS.semRegistro], iniciais: true });
 /** Ficha apagada: volta ao começo, sem academia, sem os canais de RP e sem os cargos iniciais. */
-export const trocaReset = (): Troca => ({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, ...ESCOLAS, ...LUGARES, SEM_CLUBE, CARGO_PAIS.japones] });
+export const trocaReset = (): Troca => ({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, ...ESCOLAS, ...LUGARES, SEM_CLUBE, CARGO_PAIS.japones, CARGO_BLUELOCK, ...DA_SEMANA] });
 /** Uma academia por vez (null = saiu da escola: volta o Sem Clube). */
 export function trocaEscola(team: string | null): Troca {
   const id = team ? CARGO_ESCOLA[team] : undefined;
   return { add: id ? [id] : [], remove: ESCOLAS.filter((r) => r !== id), iniciais: !id };
+}
+
+/** O cargo Blue Lock: dar, tirar ou deixar como está (ensaio não mexe nele). */
+export type Etapa = "dar" | "tirar" | "manter";
+/** Na 1ª Seleção, o bloco e o time (`V`, `W2`…); time de outra fase não tem cargo. */
+export function trocaBlueLock(time: string | undefined, etapa: Etapa): Troca {
+  const m = /^([V-Z])(\d*)$/.exec(time ?? "");
+  const semana = m ? [CARGO_BLOCO[Number(m[2] || 1) - 1], CARGO_TIME[m[1]]].filter(Boolean) : [];
+  return {
+    add: [...(etapa === "dar" ? [CARGO_BLUELOCK] : []), ...semana],
+    remove: [...(etapa === "tirar" ? [CARGO_BLUELOCK] : []), ...DA_SEMANA.filter((r) => !semana.includes(r))],
+  };
 }
 
 /** Um lugar por vez: entra o cargo novo, saem os outros. */
@@ -173,6 +198,7 @@ export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
     registrar: (uid: string) => trocar(uid, trocaRegistro(), "ficha aprovada"),
     resetar: (uid: string) => trocar(uid, trocaReset(), "ficha resetada"),
     escola: (uid: string, team: string | null) => trocar(uid, trocaEscola(team), team ? "escola nos Jogos Regionais" : "saiu da escola"),
+    blueLock: (uid: string, time: string | undefined, etapa: Etapa) => trocar(uid, trocaBlueLock(time, etapa), "Blue Lock"),
     /** `vindoDe`: só troca quem ainda está naquele lugar. */
     lugar: (uid: string, lugar: keyof typeof CARGO_LUGAR, motivo: string, vindoDe?: keyof typeof CARGO_LUGAR) => trocar(uid, trocaLugar(lugar, vindoDe), motivo),
     /** Quem saiu do servidor e voltou recupera os cargos da ficha. */

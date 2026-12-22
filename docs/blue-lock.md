@@ -132,7 +132,7 @@ Cada um recebe a linha da fase mais longe a que chegou.
 
 - **Ranking do Ego** todo dia às 21h: um número por jogador, no canal e no `/bluelock`.
 - Uma fala do Ego às 10h abre o dia e explica a fase.
-- **Ainda não feito**: cargo do time (V a Z), que trocaria quando o jogador é roubado. Precisa dos cargos criados no servidor.
+- **Cargos** (o bot dá e tira sozinho): **Blue Lock** quando a edição começa, e fica depois do fim; **Bloco 1 a 5** e **Time V a Z** durante a 1ª Seleção. O ensaio só usa bloco e time.
 
 ## Como a staff conduz
 

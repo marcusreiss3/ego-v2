@@ -283,7 +283,7 @@ const client = new Client({
 });
 const cargos = setupCargos(repo, client, FICHA_CFG.channel);
 const ficha = setupFicha(repo, client, cargos);
-const blueLock = setupBlueLock(repo, client);
+const blueLock = setupBlueLock(repo, client, cargos);
 const events = setupEvents(repo, client, cargos, blueLock);
 const metro = setupMetro(repo, client, cargos);
 const academias = setupAcademias(repo, client);
@@ -333,6 +333,7 @@ client.on(Events.GuildMemberUpdate, (old, m) => void cargos.mudou(old, m).catch(
 client.on(Events.GuildMemberRemove, (m) => boost.onMemberRemove(m));
 client.on(Events.GuildUpdate, (old, g) => boost.onGuildUpdate(old, g));
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));
+client.on(Events.GuildMemberAdd, (m) => blueLock.voltou(m.id));
 client.on(Events.GuildMemberAdd, (m) => void cargos.entrou(m).catch((err) => console.error("cargos de quem voltou:", err)));
 
 client.on(Events.GuildCreate, async (g) => {

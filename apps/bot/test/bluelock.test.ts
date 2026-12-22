@@ -83,4 +83,47 @@ describe('Blue Lock no bot', () => {
     expect(repo.events.awaitingInvite()).toHaveLength(0);
     expect(repo.bluelock.active()!.id).not.toBe(cur.edition.id);
   });
+
+  it('cargos: bloco e time na 1ª Seleção, limpeza no fim, ensaio sem o cargo Blue Lock, falha tenta de novo', async () => {
+    em('2027-01-08T15:00:00Z');
+    const repo = openDb(':memory:');
+    const agora = new Map<string, string>();
+    let fora = true;
+    const cargos = { blueLock: async (uid: string, time: string | undefined, etapa: string) => (fora ? 'falhou' : (agora.set(uid, `${etapa}:${time ?? ''}`), 'ok')) } as never;
+    const bl = setupBlueLock(repo, client, cargos);
+    const volta = async (min = 6) => (vi.setSystemTime(Date.now() + min * 60_000), await bl.tick(), await new Promise((ok) => setTimeout(ok, 20)));
+    const nova = (test: boolean) => {
+      const r = repo.bluelock.create({ channelId: null, test });
+      if (!r.ok) throw new Error(r.error);
+      for (const u of ['a', 'b']) repo.bluelock.join(r.edition.id, u, '1');
+      return r.edition.id;
+    };
+    for (const u of ['a', 'b']) (repo.createCharacter({ discordId: u, name: u, lineage: 'isagi' }), repo.setArea(u, 'bluelock'));
+
+    const id = nova(false);
+    await volta();
+    expect(agora.size).toBe(0); // inscrição ainda não dá cargo
+    repo.bluelock.forceNext(id);
+    await volta();
+    expect(agora.size).toBe(0); // Discord fora do ar
+    fora = false;
+    await volta();
+    expect([...agora.values()]).toEqual(['dar:', 'dar:']);
+    for (let k = 0; k < 10 && repo.bluelock.get(id)!.status !== 's1'; k++) repo.bluelock.forceNext(id);
+    await volta();
+    expect(agora.get('a')).toBe(`dar:${repo.bluelock.players(id).find((p) => p.discordId === 'a')!.data.team}`);
+    expect(agora.get('a')).toMatch(/^dar:[V-Z]$/);
+    for (let k = 0; k < 40 && !repo.bluelock.get(id)!.endedAt; k++) repo.bluelock.forceNext(id);
+    await volta();
+    expect([...agora.values()]).toEqual(['dar:', 'dar:']); // terminou: fica o Blue Lock, saem bloco e time
+    expect(repo.getSetting('bluelock_cargos')).toBe('');
+
+    const ensaio = nova(true);
+    for (let k = 0; k < 10 && repo.bluelock.get(ensaio)!.status !== 's1'; k++) repo.bluelock.forceNext(ensaio);
+    await volta();
+    expect(agora.get('a')).toMatch(/^manter:[V-Z]$/);
+    repo.bluelock.cancel(ensaio);
+    await volta();
+    expect([...agora.values()]).toEqual(['manter:', 'manter:']);
+  });
 });
