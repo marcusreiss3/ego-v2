@@ -81,6 +81,28 @@ const actionTechs = (p: PlayerState, base: string) =>
 
 // ---------- com a bola ----------
 
+/** Até esta distância do gol o bot está "na cara": chuta mesmo com chance baixa. */
+const CLOSE_SHOT = 3;
+/** Fração da melhor chance possível contra este goleiro que já vale o chute: na cara do gol e de longe. */
+const SHOT_RELATIVE = { close: 0.5, far: 1 };
+
+/** Melhor chance que este jogador teria contra o goleiro atual: de frente para o gol, a uma casa da linha. */
+function idealShot(s: MatchState, p: PlayerState, prof: Profile): number {
+  const m = modeOf(s);
+  const spot = { x: attackGoalX(p.team, m) - attackDir(p.team), y: midY(m) };
+  return withPos(s, p, spot, () => bestShotZone(s, p, prof.read).chance);
+}
+
+/**
+ * Chance mínima para o chute valer a pena da casa atual. O mínimo do perfil é fixo; contra um goleiro forte nenhuma
+ * casa chegava nele e o time ficava tocando a bola até dentro da pequena área. Por isso ele cai junto com a melhor
+ * chance possível contra este goleiro.
+ */
+function shotThreshold(s: MatchState, p: PlayerState, prof: Profile, ideal: number): number {
+  const close = goalDistance(p.pos, p.team, modeOf(s)) <= CLOSE_SHOT;
+  return Math.min(prof.shotMin, ideal * (close ? SHOT_RELATIVE.close : SHOT_RELATIVE.far));
+}
+
 interface Plan { move: Cell | null; action: ActionInput; score: number; tag: RollTag | null }
 
 function carrierPlans(s: MatchState, p: PlayerState, prof: Profile): Plan[] {
@@ -88,6 +110,7 @@ function carrierPlans(s: MatchState, p: PlayerState, prof: Profile): Plan[] {
   const plans: Plan[] = [];
   const goal = { x: attackGoalX(p.team, m), y: midY(m) };
   const dir = attackDir(p.team);
+  const ideal = idealShot(s, p, prof);
   const candidates: (Cell | null)[] = [null];
   const fwd = stepToward(s, p, goal, 1.5);
   if (fwd) candidates.push(fwd);
@@ -107,14 +130,15 @@ function carrierPlans(s: MatchState, p: PlayerState, prof: Profile): Plan[] {
       // chute (com técnicas de chute)
       if (opts.shot) {
         const b = bestShotZone(s, p, prof.read);
-        const good = b.chance >= prof.shotMin;
+        const shotMin = shotThreshold(s, p, prof, ideal);
+        const good = b.chance >= shotMin;
         const base = good ? 1.6 + b.chance * 3 : b.chance * 1.4;
         plans.push({ move: mv, action: { kind: 'chute', zone: b.zone }, score: base, tag: 'chute' });
         if (prof.techs)
           for (const t of actionTechs(p, 'chute')) {
             if (techProblem(s, p, t, 'acao', { zone: b.zone }) !== null) continue;
             const c = Math.min(0.95, b.chance + techGain(p, t, 'chute'));
-            const sc = (c >= prof.shotMin * 0.85 ? 1.6 + c * 3 : c * 1.4) - techCostPenalty(p, t);
+            const sc = (c >= shotMin * 0.85 ? 1.6 + c * 3 : c * 1.4) - techCostPenalty(p, t);
             plans.push({ move: mv, action: { kind: 'tecnica', tech: t, zone: b.zone }, score: sc, tag: 'chute' });
           }
       }
