@@ -1,7 +1,7 @@
 import { REGIONAL_TEAMS } from '@ego/content';
 import { PermissionFlagsBits, PermissionsBitField } from 'discord.js';
 import { describe, expect, it } from 'vitest';
-import { CARGOS, CARGO_CLUBE, CARGO_ESCOLA, CARGO_LUGAR, CARGO_PAIS, SEM_CLUBE, pendente, trocaEscola, trocaRegistro, trocaReset } from '../src/cargos';
+import { CARGOS, CARGO_BLOCO, CARGO_BLUELOCK, CARGO_CLUBE, CARGO_ESCOLA, CARGO_LUGAR, CARGO_PAIS, CARGO_TIME, SEM_CLUBE, pendente, trocaBlueLock, trocaEscola, trocaRegistro, trocaReset } from '../src/cargos';
 import { canaisDeFicha } from '../src/ficha';
 import { STAFF_ROLE, canReviewFicha, isStaff, soAdmin } from '../src/staff';
 
@@ -34,6 +34,19 @@ describe('cargos', () => {
     for (const l of Object.values(CARGO_LUGAR)) expect(com(CARGOS.registrado, l).add).toEqual([SEM_CLUBE, CARGO_PAIS.japones]);
     for (const c of Object.values(CARGO_CLUBE)) expect(com(CARGOS.registrado, c).add).toEqual([CARGO_LUGAR.tokyo, CARGO_PAIS.japones]);
     for (const p of Object.values(CARGO_PAIS)) expect(com(CARGOS.registrado, p).add).toEqual([CARGO_LUGAR.tokyo, SEM_CLUBE]);
+  });
+
+  it('Blue Lock: um bloco e um time por vez; o cargo da etapa entra, sai ou fica', () => {
+    expect(new Set([CARGO_BLUELOCK, ...CARGO_BLOCO, ...Object.values(CARGO_TIME)]).size).toBe(11);
+    const tem = new Set<string>();
+    const p = (time: string | undefined, etapa: 'dar' | 'tirar' | 'manter') => pendente(trocaBlueLock(time, etapa), () => true, (r) => tem.has(r));
+    expect(p('W2', 'dar')).toEqual({ add: [CARGO_BLUELOCK, CARGO_BLOCO[1], CARGO_TIME.W], remove: [] });
+    for (const r of [CARGO_BLUELOCK, CARGO_BLOCO[1], CARGO_TIME.W]) tem.add(r);
+    expect(p('W2', 'dar')).toEqual({ add: [], remove: [] });
+    expect(p('R1A', 'dar')).toEqual({ add: [], remove: [CARGO_BLOCO[1], CARGO_TIME.W] });
+    expect(p(undefined, 'manter')).toEqual({ add: [], remove: [CARGO_BLOCO[1], CARGO_TIME.W] });
+    expect(p(undefined, 'tirar').remove).toContain(CARGO_BLUELOCK);
+    expect(p('V9', 'dar').add).toEqual([CARGO_TIME.V]); // só existem cinco blocos
   });
 
   it('servidor sem os cargos (testes): nada a fazer', () => {

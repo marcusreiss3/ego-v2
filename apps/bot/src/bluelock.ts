@@ -2,11 +2,11 @@
 // Quando um Regionais termina, abre a edição da segunda seguinte e publica o convite com a inscrição. As partidas, o
 // pega-pega e a Prova dos 100 rodam na Activity; quem falta é jogado pela IA.
 
-import { BL_RULES, BL_STATUS_LABEL, LINEUP_LABEL, type BlRole } from "@ego/content";
+import { BL_RULES, BL_STATUS_LABEL, LINEUP_LABEL, areaReached, type BlRole } from "@ego/content";
 import { BL_STAGES, dayKey, localClock, nextMonday, type BlEdition, type BlPayout, type BlStage, type BlStep, type Repo } from "@ego/db";
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type StringSelectMenuInteraction } from "discord.js";
 import { BL_COLOR, abriuScreen, admScreen, anuncioCena, convocacaoCena, cortesScreen, fimCena, manhaCena, painelCena, rankingCena, regrasCena, resultadosScreen, roubosScreen, tabelaScreen, timesCenas, triosScreen, ultimaChamadaScreen } from "./bluelock-screens";
-import { CHAMADA_EVENTOS, chamadaEventos } from "./cargos";
+import { CHAMADA_EVENTOS, chamadaEventos, type Cargos } from "./cargos";
 import { noticeCard, ts } from "./event-screens";
 import { canalDeEventos } from "./events";
 import { isStaff } from "./staff";
@@ -62,7 +62,10 @@ export function inicioPadrao(t: number, ensaiado: boolean): string {
   return ensaiado ? seg : nextMonday(Date.parse(`${seg}T12:00:00Z`));
 }
 
-export function setupBlueLock(repo: Repo, client: Client) {
+/** Edição cujos cargos (etapa, bloco, time) ainda estão nas pessoas: sai daqui quando a limpeza do fim termina. */
+const COM_CARGOS = "bluelock_cargos";
+
+export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, "blueLock">) {
   const B = repo.bluelock;
   const current = () => B.active() ?? B.latest();
 
@@ -221,12 +224,48 @@ export function setupBlueLock(repo: Repo, client: Client) {
     }
   }
 
+  /** O que cada pessoa já recebeu: só mexe em quem mudou. Ao ligar, confere todo mundo de novo. */
+  const recebeu = new Map<string, string>();
+  let entregando = false;
+  let tentarEm = 0;
+  /** Cargos da semana: segue o banco, então bot desligado, queda do Discord ou volta ao servidor se acertam sozinhos. */
+  async function entregarCargos() {
+    if (!cargos || entregando || Date.now() < tentarEm) return;
+    entregando = true;
+    try {
+      const antiga = B.get(Number(repo.getSetting(COM_CARGOS) || 0));
+      const ativa = B.active();
+      const nova = ativa && ativa.status !== "inscricoes" ? ativa : null;
+      // primeiro limpa a edição que acabou, depois entrega a seguinte
+      const ed = antiga && antiga.id !== nova?.id ? antiga : nova;
+      if (!ed) return;
+      if (ed === nova && antiga?.id !== nova.id) repo.setSetting(COM_CARGOS, String(nova.id));
+      const acabou = !!ed.endedAt;
+      let faltou = false;
+      for (const p of B.players(ed.id)) {
+        const time = acabou || ed.status !== "s1" ? undefined : p.data.team;
+        // ensaio só mexe em bloco e time; edição cancelada tira o cargo Blue Lock de quem ainda não terminou nenhuma
+        const veterano = areaReached(repo.getCharacter(p.discordId)?.area ?? "regional", "liganeo");
+        const etapa = ed.data.test ? "manter" : ed.status === "cancelado" && !veterano ? "tirar" : "dar";
+        const alvo = `${ed.id}:${etapa}:${time ?? ""}`;
+        if (recebeu.get(p.discordId) === alvo) continue;
+        if ((await cargos.blueLock(p.discordId, time, etapa)) === "falhou") faltou = true;
+        else recebeu.set(p.discordId, alvo);
+      }
+      if (faltou) tentarEm = Date.now() + 5 * 60_000;
+      else if (acabou) repo.setSetting(COM_CARGOS, "");
+    } finally {
+      entregando = false;
+    }
+  }
+
   let busy = false;
   async function tick() {
     if (busy) return;
     busy = true;
     try {
       await convite();
+      void entregarCargos().catch((err) => console.error("cargos do blue lock:", err)); // uma pessoa por vez no Discord: não segura a semana
       const ed = B.active();
       if (!ed) return;
       await avisosDoDia(ed);
@@ -399,6 +438,8 @@ export function setupBlueLock(repo: Repo, client: Client) {
     }
   }
 
-  return { commands: BLUELOCK_COMMANDS, onCommand, onComponent, start, tick, abrirPainel: (i: Comp) => mostrar(i, BL_COLOR, () => { const ed = current(); return ed ? painelCena(repo, ed, i.user.id) : { parts: [text("O Blue Lock ainda não abriu.")], files: [] }; }) };
+  /** Voltou ao servidor sem cargo nenhum: a próxima passada entrega de novo. */
+  const voltou = (uid: string) => void recebeu.delete(uid);
+  return { commands: BLUELOCK_COMMANDS, voltou, onCommand, onComponent, start, tick, abrirPainel: (i: Comp) => mostrar(i, BL_COLOR, () => { const ed = current(); return ed ? painelCena(repo, ed, i.user.id) : { parts: [text("O Blue Lock ainda não abriu.")], files: [] }; }) };
 }
 export type BlueLock = ReturnType<typeof setupBlueLock>;
