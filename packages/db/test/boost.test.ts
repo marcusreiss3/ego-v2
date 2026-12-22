@@ -109,12 +109,12 @@ describe('Boost do servidor', () => {
     expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
   });
 
-  it('lançamento devolve uma vez só o giro perdido na ficha', () => {
+  it('lançamento devolve uma vez só os giros perdidos na ficha', () => {
     const db = openDb(':memory:');
-    const id = '1526021688838324360';
-    db.createCharacter({ discordId: id, name: 'Karata', lineage: 'isagi' });
-    expect(aplicarLancamentos(db).join()).toContain('1 giro de linhagem devolvido');
+    const giros = { '1526021688838324360': 1, '1389063979799806123': 2, '788798093884653600': 1 };
+    for (const discordId of Object.keys(giros)) db.createCharacter({ discordId, name: 'Karata', lineage: 'isagi' });
     aplicarLancamentos(db);
-    expect(db.getCharacter(id)!.freeRolls.linhagem).toBe(1);
+    aplicarLancamentos(db);
+    for (const [id, n] of Object.entries(giros)) expect(db.getCharacter(id)!.freeRolls.linhagem).toBe(n);
   });
 });

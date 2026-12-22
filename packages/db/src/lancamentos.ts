@@ -14,6 +14,20 @@ interface Lancamento {
   aplicar(repo: Repo): string;
 }
 
+/** Devolve giros de linhagem a um jogador. Uma tentativa só, como na transferência de boost. */
+function devolverGiros(discordId: string, n: number): Lancamento {
+  return {
+    id: `giro-perdido-${discordId}`,
+    aplicar(repo) {
+      const c = repo.getCharacter(discordId);
+      if (!c) return 'NÃO devolvido: sem ficha de jogo';
+      c.freeRolls.linhagem += n;
+      repo.saveCharacter(c);
+      return `${n} giro(s) de linhagem devolvido(s)`;
+    },
+  };
+}
+
 export const LANCAMENTOS: Lancamento[] = [
   {
     id: 'temporada-1',
@@ -71,17 +85,10 @@ export const LANCAMENTOS: Lancamento[] = [
       return `${r.missions} missão(ões) atrasadas pagas a ${r.players} jogador(es), ${r.xp} XP no total`;
     },
   },
-  {
-    // pedido da staff: giro da ficha perdido no lag da abertura (19/12/2026), devolvido como giro grátis do /giro
-    id: 'giro-perdido-1526021688838324360',
-    aplicar(repo) {
-      const c = repo.getCharacter('1526021688838324360');
-      if (!c) return 'NÃO devolvido: sem ficha de jogo'; // uma tentativa só, como na transferência de boost
-      c.freeRolls.linhagem += 1;
-      repo.saveCharacter(c);
-      return '1 giro de linhagem devolvido';
-    },
-  },
+  // pedido da staff: giros da ficha perdidos no lag da abertura (19/12/2026), devolvidos como giros grátis do /giro
+  devolverGiros('1526021688838324360', 1),
+  devolverGiros('1389063979799806123', 2),
+  devolverGiros('788798093884653600', 1),
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
