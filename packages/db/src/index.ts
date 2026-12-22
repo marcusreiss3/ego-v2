@@ -273,6 +273,8 @@ export interface Repo {
   grant(discordId: string, g: Grant, source: string): CharacterRow | null;
   /** Conta uma partida do dia e a sequência de vitórias. Devolve partidas do dia ANTES desta e a sequência DEPOIS. */
   countMatch(discordId: string, result: 'win' | 'draw' | 'loss', vsBots: boolean): { matchesToday: number; streak: number } | null;
+  /** Maior rolagem da partida: guarda se passar do recorde. Devolve true se é recorde novo. */
+  recordRoll(discordId: string, roll: { total: number; face: number; label: string }): boolean;
   equip(discordId: string, itemId: string): ForgeResult;
   unequip(discordId: string, slot: GearSlot): ForgeResult;
   /** Aprimora a peça. `crystal` gasta 1 Cristal de ascensão e garante o sucesso (só quando o nível pode falhar). */
@@ -649,6 +651,16 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         if (vsBots) c.streak = result === 'win' ? c.streak + 1 : 0;
         repo.saveCharacter(c);
         return { matchesToday, streak: c.streak };
+      });
+    },
+
+    recordRoll(discordId, roll) {
+      return tx(() => {
+        const c = repo.getCharacter(discordId);
+        if (!c || (c.bestRoll && c.bestRoll.total >= roll.total)) return false;
+        c.bestRoll = { total: roll.total, face: roll.face, label: roll.label, at: now() };
+        repo.saveCharacter(c);
+        return true;
       });
     },
 
