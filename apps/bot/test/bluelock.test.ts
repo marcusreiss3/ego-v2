@@ -1,5 +1,8 @@
 import { openDb, type Repo } from '@ego/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readdirSync } from 'node:fs';
+import sharp from 'sharp';
+import { capaDoDia } from '../src/bluelock-art';
 import { inicioPadrao, lerDia, setupBlueLock } from '../src/bluelock';
 
 const JORNAL = '1511387438105235607';
@@ -26,6 +29,15 @@ afterEach(() => vi.useRealTimers());
 const em = (iso: string) => (vi.useFakeTimers({ toFake: ['Date'] }), vi.setSystemTime(new Date(iso)));
 
 describe('Blue Lock no bot', () => {
+  it('toda capa do Codex vira imagem na largura certa', async () => {
+    const artes = readdirSync(new URL('../assets/art/', import.meta.url)).filter((f) => f.startsWith('bl-')).map((f) => f.slice(0, -5));
+    expect(artes).toHaveLength(7);
+    for (const a of artes) {
+      const partes = await capaDoDia(a, { titulo: 'Teste de Entrada', rotulo: 'Dia 1 de 7', icone: 'bola' });
+      expect((await sharp(partes[0]).metadata()).width).toBeGreaterThanOrEqual(1000);
+    }
+  }, 60_000);
+
   it('datas: DD/MM vira o próximo dia; a primeira edição espera uma semana sem ensaio', () => {
     expect(lerDia('04/01', '2026-12-26')).toBe('2027-01-04');
     expect(lerDia('28/12', '2026-12-26')).toBe('2026-12-28');

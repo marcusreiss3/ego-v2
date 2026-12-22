@@ -2,7 +2,7 @@
 // As partidas de time usam a sala oficial de sempre (server/index.ts); aqui fica o que é só do Blue Lock.
 
 import type { WebSocket } from "ws";
-import { BL_PHASE_LABEL, BL_REACH_LABEL, BL_RULES, BL_STATUS_LABEL, DRILL_DEFS, LINEUP_LABEL, PEGA, PROVA, PROVA_DRILLS, blTeam, isBotRef, provaDc, type DrillId } from "@ego/content";
+import { BL_PHASE_LABEL, BL_REACH_LABEL, BL_RULES, BL_STATUS_LABEL, DRILL_DEFS, LINEUP_LABEL, PEGA, PROVA, PROVA_DRILLS, blTeam, blTeamIcon, isBotRef, provaDc, type DrillId } from "@ego/content";
 import type { BlEdition, BlMatch, Repo } from "@ego/db";
 import { createPega, pegaAlive, pegaPlayer, pegaRanking, pegaTurn, provaChances, provaPoints, type PegaEntry, type PegaEvent, type PegaInput, type PegaState, type ProvaState, type RollView } from "@ego/rules";
 
@@ -206,8 +206,7 @@ export type ProvaMsg = { type: "prova"; view: ReturnType<typeof provaView>; roll
 
 export const blTeamInfo = (id: string) => {
   const t = blTeam(id);
-  const icon = /^[V-Z]\d*$/.test(id) ? `time-${id[0].toLowerCase()}` : id === "sub20" ? "selecao-sub20" : id === "mundo" ? "cinco-do-mundo" : id === "bluelock" ? "trofeu-bluelock" : "";
-  return { id, name: t.name, tag: t.tag, color: `#${t.color.toString(16).padStart(6, "0")}`, icon };
+  return { id, name: t.name, tag: t.tag, color: `#${t.color.toString(16).padStart(6, "0")}`, icon: blTeamIcon(id) };
 };
 export const blMatchLabel = (m: BlMatch) =>
   m.phase === "wild" ? (m.round === 1 ? `Wild Card · eliminatória ${m.room}` : "Wild Card · final") : `${BL_PHASE_LABEL[m.phase]}${m.phase === "final" || m.phase === "cinco" ? "" : ` · rodada ${m.round}`}`;

@@ -1,7 +1,8 @@
 // Retratos dos bots das escolas (Jogos Regionais), do Cinco do Mundo e do Sub-20 (Blue Lock): personagens originais em estilo anime de futebol, desenhados em
 // SVG a partir do `look` de cada bot (cabelo, pele, olhos, detalhe) com a camisa e a cor da escola.
+// Os do Blue Lock são arte do Codex: retrato que já existe fica como está; `--refazer` desenha todos de novo.
 // Saem em client/public/bots/<id>.webp (256 px). Uso: node --import tsx scripts/bot-portraits.ts
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { BL_BOTS, SCHOOL_BOTS, blTeam, getRegionalTeam, type SchoolBot } from "@ego/content";
@@ -144,7 +145,10 @@ function portrait(b: SchoolBot): string {
 }
 
 const todos = [...SCHOOL_BOTS, ...BL_BOTS];
+let feitos = 0;
 for (const b of todos) {
+  if (existsSync(`${OUT}${b.id}.webp`) && !process.argv.includes("--refazer")) continue;
+  feitos++;
   await sharp(Buffer.from(portrait(b))).webp({ quality: 90 }).toFile(`${OUT}${b.id}.webp`);
 }
-console.log(`${todos.length} retratos → ${OUT}`);
+console.log(`${feitos} de ${todos.length} retratos → ${OUT}`);

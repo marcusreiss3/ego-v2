@@ -2,7 +2,7 @@
 
 Cada pedido abaixo pode ser colado direto no Codex. Siga sempre o guia da seção 16 do `docs/PLANO.md`.
 
-## Blue Lock (pedido em 21/12/2026, pendente)
+## Blue Lock (entregue em 22/12/2026)
 
 Capas dos dias, emblemas dos times e retratos: [`codex/pedido-blue-lock.md`](codex/pedido-blue-lock.md).
 

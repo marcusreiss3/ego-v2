@@ -1,7 +1,7 @@
 // Imagens do Blue Lock geradas na hora (molde de src/art/kit.ts): pôster do anúncio, times do bloco, Ranking do Ego e convocação.
 // As capas de cada dia usam a arte `bl-<fase>` se ela existir em assets/art; sem ela, a faixa do molde com o ícone da fase.
 
-import { LINEUP_TAG, blTeam, isBotRef, type BlRole } from "@ego/content";
+import { LINEUP_TAG, blTeam, blTeamIcon, isBotRef, type BlRole } from "@ego/content";
 import type { BlEdition, BlPlayer, BlRank } from "@ego/db";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -30,8 +30,8 @@ export async function capaDoDia(arte: string, f: Faixa): Promise<Buffer[]> {
   const cor = f.cor ?? COR.neon;
   const t = new Tela(LARG, 612, cor);
   capa(t, arte);
-  t.txt(f.rotulo.toUpperCase(), LARG / 2, 428, 27, { a: "c", fonte: "rotulo", esp: 6, cor });
-  t.metal(f.titulo, LARG / 2, 516, 116, { a: "c", tilt: 0.1, max: LARG - 90, tom: "gelo" });
+  t.txt([f.rotulo, f.resumo].filter(Boolean).join(" · ").toUpperCase(), LARG / 2, 428, 27, { a: "c", fonte: "rotulo", esp: 6, cor });
+  t.metal(f.titulo, LARG / 2, 516, 116, { a: "c", tilt: 0.1, max: LARG - 90, min: 60, tom: "gelo" });
   return t.render();
 }
 
@@ -43,7 +43,7 @@ export async function timesArt(ed: BlEdition, bloco: number, nome: (ref: string)
   ids.forEach((id, i) => {
     const y = 156 + i * 166, cor = corTime(id), team = ed.data.teams![id];
     t.painel(MARG, y, LARG - MARG * 2, 152, { cor, corte: 20, faixa: cor, op: 0.9 });
-    t.txt(id[0], MARG + 78, y + 76, 116, { a: "c", fonte: "titulo", tilt: 0.12, cor });
+    t.icone(blTeamIcon(id), MARG + 80, y + 76, 142);
     [...team.line.map((m) => [m.role, m.ref] as [BlRole, string]), ["G", team.keeper] as [BlRole, string]].forEach(([r, ref], k) => {
       const x = MARG + 170 + (k % 3) * 254, yy = y + 46 + Math.floor(k / 3) * 60, bot = isBotRef(ref);
       t.txt(LINEUP_TAG[r], x, yy, 23, { fonte: "rotulo", cor: bot ? COR.apagado : cor }).txt(nome(ref).replace(/ \(BOT\)$/, "").split(" - ")[0], x + 52, yy, 27, { max: 186, min: 17, cor: bot ? COR.apagado : COR.texto });

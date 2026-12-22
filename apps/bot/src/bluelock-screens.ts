@@ -14,6 +14,7 @@ import {
   PROVA,
   PROVA_DRILLS,
   blTeam,
+  blTeamIcon,
   isBotRef,
   type BlAwardId,
   type BlRole,
@@ -112,6 +113,8 @@ export function regrasCena(): Promise<Cena> {
 
 // ---------- painel do jogador ----------
 
+/** Nome do time com o emblema, quando ele tem um. */
+const timeNome = (id: string) => `${blTeamIcon(id) ? e(blTeamIcon(id)) : ""} **${blTeam(id).name}**`.trim();
 const partida = (m: BlMatch, nome: (r: string) => string) => (m.phase === "wild" ? `Wild Card (${m.rosters.players!.filter((r) => !isBotRef(r)).length} na disputa)` : `${blTeam(m.home).name} × ${blTeam(m.away).name}`) + (m.status === "encerrada" ? (m.phase === "wild" ? ` · venceu **${m.winner ? nome(m.winner) : "ninguém"}**` : ` · **${m.scoreHome}×${m.scoreAway}**${m.pensHome != null ? ` (${m.pensHome}×${m.pensAway} pên.)` : ""}`) : "");
 const elenco = (t: BlTeamRoster, nome: (r: string) => string, eu = "") => [...t.line.map((m) => [m.role, m.ref] as const), ["G", t.keeper] as const].map(([r, ref]) => `\`${LINEUP_TAG[r as BlRole]}\` ${ref === eu ? `**${curto(nome(ref))}**` : curto(nome(ref))}`).join(" · ");
 
@@ -138,7 +141,7 @@ export async function painelCena(repo: Repo, ed: BlEdition, uid: string, msg = "
       `## ${e("trofeu-bluelock")} ${p.name}${ensaio(ed)}\n-# ${BL_STATUS_LABEL[ed.status]} · ${LINEUP_LABEL[p.role]}\n` +
         (me.games ? `${e("ranking")} **${me.rank}º** de ${rank.length} · Nota **${Math.round(me.nota)}** \`${bar(me.nota, 100)}\`` : `${e("check-in")} Inscrito. Seu número no ranking sai depois do Teste de Entrada.`) +
         (ed.data.squad?.ids.includes(uid) ? `\n${e("trofeu-bluelock")} **Convocado para a final!**` : p.data.out && ed.status !== "encerrado" ? `\n${e("wild-card")} Fora da disputa por enquanto. O **Wild Card** ainda vale uma vaga na final.` : "") +
-        (team ? `\n\n**${blTeam(p.data.team!).name}**\n${elenco(team, nome, uid)}` : ""),
+        (team ? `\n\n${timeNome(p.data.team!)}\n${elenco(team, nome, uid)}` : ""),
     ),
     sep(),
   );
@@ -298,7 +301,7 @@ export function timesCenas(repo: Repo, ed: BlEdition): Promise<Cena[]> {
   return Promise.all(
     ed.data.groups!.map((g, b) =>
       comArte(`times-${b + 1}`, `Times do bloco ${b + 1}`, () => timesArt(ed, b + 1, nome), (art) => [
-        ...(art ? [art] : [text(`## ${e("trofeu-bluelock")} Times V a Z${ed.data.groups!.length > 1 ? ` · bloco ${b + 1}` : ""}\n${g.map((t) => `**${blTeam(t).name}** · ${elenco(ed.data.teams![t], nome)}`).join("\n")}`)]),
+        ...(art ? [art] : [text(`## ${e("trofeu-bluelock")} Times V a Z${ed.data.groups!.length > 1 ? ` · bloco ${b + 1}` : ""}\n${g.map((t) => `${timeNome(t)} · ${elenco(ed.data.teams![t], nome)}`).join("\n")}`)]),
         text(`-# Nome apagado é bot. Passam os 2 primeiros times e as melhores Notas${ed.data.groups!.length > 1 ? " de cada bloco" : ""}: ${BL_RULES.s1Line} na linha e ${BL_RULES.s1Keepers} goleiros.\n${marcar(g.flatMap((t) => repo.bluelock.humansOf(ed.data.teams![t])))}`),
         row(btn("bl|-|tabela", "Tabela e horários", { icon: "calendario-evento" }), painelBtn()),
       ]),
@@ -327,13 +330,13 @@ export function triosScreen(repo: Repo, ed: BlEdition, titulo = "Trios formados"
     const s = sala(id) ?? "";
     const cab = s && s !== ant && ed.data.rooms!.length > 1 ? `\n**Sala ${s}**\n` : "";
     ant = s;
-    return `${cab}**${blTeam(id).name}** · ${elenco(t, nome)}`;
+    return `${cab}${timeNome(id)} · ${elenco(t, nome)}`;
   });
   return [text(`## ${e("trocar")} ${titulo}\n${linhas.join("\n")}`.slice(0, 3900)), row(painelBtn(), btn("bl|-|tabela", "Partidas", { icon: "calendario-evento" }))];
 }
 export function roubosScreen(repo: Repo, ed: BlEdition, vs: BlVote[]): Part[] {
   const nome = nomes(repo, ed);
-  return [text(`## ${e("trocar")} Jogador roubado\n${vs.map((v) => `**${blTeam(v.winner).name}** levou **${curto(nome(v.taken!))}** do ${blTeam(v.loser).name}${v.swapped ? " e trocou de goleiro" : ""}.`).join("\n")}`), row(painelBtn())];
+  return [text(`## ${e("trocar")} Jogador roubado\n${vs.map((v) => `${timeNome(v.winner)} levou **${curto(nome(v.taken!))}** do ${blTeam(v.loser).name}${v.swapped ? " e trocou de goleiro" : ""}.`).join("\n")}`), row(painelBtn())];
 }
 export async function convocacaoCena(repo: Repo, ed: BlEdition): Promise<Cena> {
   const nome = nomes(repo, ed);

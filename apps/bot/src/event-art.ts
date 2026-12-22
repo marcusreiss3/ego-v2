@@ -343,7 +343,7 @@ export function rodapePoster(t: Tela, y: number, itens: { icone: string; rotulo:
 
 /** Arte do evento inteira no topo, sumindo no azul-noite de baixo (o título entra na transição). */
 export function capa(t: Tela, nome: string): void {
-  const h = Math.round((LARG * 2) / 3);
+  const h = Math.min(Math.round((LARG * 2) / 3), t.h); // tela mais baixa que a arte: corta as sobras de cima e de baixo
   t.cenario(null).arte(nome, 0, 0, LARG, h, { fit: "cover" });
   t.svg(`<defs><linearGradient id="cp" x1="0" y1="0" x2="0" y2="1"><stop offset="0.45" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="0.78" stop-color="${COR.noite}" stop-opacity="0.82"/><stop offset="1" stop-color="${COR.noite}"/></linearGradient></defs><rect width="${LARG}" height="${h + 1}" fill="url(#cp)"/><rect y="${h}" width="${LARG}" height="${t.h - h}" fill="${COR.noite}"/>`);
 }
