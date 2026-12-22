@@ -44,7 +44,6 @@ repo.progress.training.recordSession(uid, { source: "rp", ref: "s1" });
 repo.progress.builds.save(uid, 1);
 repo.progress.adminXp("staff", uid, 50, "teste");
 for (let i = 0; i < 4; i++) repo.spin(uid, 10);
-repo.recordRoll(uid, { total: 31, face: 19, label: "Chute" });
 const c = repo.getCharacter(uid)!;
 const spin = repo.spin(uid, 10);
 const item = repo.items(uid)[0];

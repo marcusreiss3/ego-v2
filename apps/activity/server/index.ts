@@ -57,7 +57,6 @@ import {
   createDrill,
   createLesson,
   createMatch,
-  diceRolled,
   drillAttempt,
   drillChances,
   drillResult,
@@ -71,7 +70,6 @@ import {
   shootout,
   startGolden,
   swapSide,
-  type BestRoll,
   type DrillState,
   type LessonPlayer,
   type MatchEvent,
@@ -214,7 +212,6 @@ type Progress = {
   /** Cartas viradas esperando escolha (o conteúdo fica no servidor). */
   cards: number;
   picked: { index: number; cards: Drop[] } | null;
-  bestRoll: (BestRoll & { record: boolean }) | null;
 };
 
 type Room = {
@@ -237,8 +234,6 @@ type Room = {
   matchRef: string;
   /** Linhagem principal de cada humano quando entrou em campo nesta partida (recebe a maestria). */
   startLineage: Record<string, string>;
-  /** Maior rolagem de cada pessoa nesta partida. */
-  bestRoll: Record<string, BestRoll>;
   /** Turnos perdidos seguidos por jogador; ao chegar em EVENT_RULES.afkTurns a IA assume (AFK). */
   misses: Record<string, number>;
   afk: Set<string>;
@@ -540,8 +535,6 @@ function finishMatch(room: Room) {
     });
     repo.progress.builds.setInMatch(uid, null);
     if (cards.length) room.pending[uid] = cards;
-    const best = room.bestRoll[uid];
-    const newRecord = !!best && repo.recordRoll(uid, best);
     const ms = out.mastery;
     room.progress[uid] = {
       xp: ms.gain,
@@ -559,7 +552,6 @@ function finishMatch(room: Room) {
       streakMult,
       cards: cards.length,
       picked: null,
-      bestRoll: best ? { ...best, record: newRecord } : null,
     };
     const fresh = repo.getCharacter(uid);
     if (fresh) for (const c of room.sockets.values()) if (c.userId === uid) c.char = fresh;
@@ -634,10 +626,6 @@ function toGolden(room: Room): boolean {
 function play(room: Room, input: TurnInput) {
   if (!room.match) return;
   const r = applyTurn(room.match, input);
-  for (const { who, ...roll } of diceRolled(r.events)) {
-    const uid = room.match.players.find((p) => p.id === who)?.human;
-    if (uid && roll.total > (room.bestRoll[uid]?.total ?? -Infinity)) room.bestRoll[uid] = roll;
-  }
   // partida oficial nos acréscimos: o lance acabou e o tempo fechou aqui (intervalo, ou fim de jogo logo abaixo)
   const ck = room.event?.clock;
   if (ck?.stoppage && !room.match.stoppage) {
@@ -762,7 +750,6 @@ function newMatch(room: Room, cfg: MatchCfg) {
   room.match = createMatch(setup);
   room.matchRef = seed;
   room.startLineage = {};
-  room.bestRoll = {};
   // quem escolheu lugar entra primeiro, para a ordem automática não ocupar o lugar dele
   const seen = new Set<string>();
   const chose = (c: Conn) => (room.seats.has(c.userId) ? 0 : 1);
@@ -800,7 +787,7 @@ function parseCfg(raw: any, c: Conn, fallback: MatchCfg): MatchCfg | string {
 // ---------- partida oficial de evento ----------
 
 function newRoom(id: string): Room {
-  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, bestRoll: {}, misses: {}, afk: new Set(), seats: new Map(), pick: { mode: "5v5", kind: "bots" } };
+  return { id, phase: "lobby", cfg: { mode: "5v5", kind: "bots", difficulty: "normal", campo: "regional" }, sockets: new Map(), match: null, timer: null, readyAt: 0, deadline: 0, feed: [], seq: 0, progress: {}, pending: {}, matchRef: "", startLineage: {}, misses: {}, afk: new Set(), seats: new Map(), pick: { mode: "5v5", kind: "bots" } };
 }
 
 /** Abre (ou acha) a sala da partida oficial. Recusa fora da janela ou partida já encerrada. */
@@ -903,7 +890,6 @@ function kickoffEvent(room: Room) {
   room.progress = {};
   room.pending = {};
   room.startLineage = {};
-  room.bestRoll = {};
   room.afk = new Set();
   room.misses = {};
   for (const c of room.sockets.values()) assignSlot(room, c);

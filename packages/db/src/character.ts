@@ -108,8 +108,6 @@ export interface CharacterRow {
   freeRolls: FreeRolls;
   /** Flows: coleção (cópias) e o equipado. Liberado no nível 15. */
   flows: { owned: Record<string, number>; equipped: string | null };
-  /** Maior total de rolagem numa partida (contado desde 22/12/2026). */
-  bestRoll?: { total: number; face: number; label: string; at: number };
   /** [Testes] Modo teste ligado pela staff (tudo liberado; traços escolhidos à mão). */
   testMode?: boolean;
   createdAt: number;

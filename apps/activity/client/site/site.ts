@@ -95,7 +95,6 @@ type Char = {
   coins: number;
   area: keyof typeof AREA_LABEL;
   streak: number;
-  bestRoll?: { total: number; face: number; label: string; at: number };
   equipped: Partial<Record<GearSlot, string>>;
   materials: Partial<Record<MaterialId, number>>;
   autoAttrs: boolean;
@@ -656,7 +655,6 @@ function profile(c: Char) {
         <li><img class="mi" src="${arte(`mini-${l.id}`)}" alt=""><b>${l.name}</b><span>Linhagem</span></li>
         <li title="${proxArea(c)}">${icon("trofeu-regional")}<b>${AREA_LABEL[c.area]}</b><span>Área</span></li>
         <li class="${c.streak > 1 ? "quente" : ""}">${icon("estado-embalado")}<b>${c.streak}</b><span>${c.streak === 1 ? "Vitória seguida" : "Vitórias seguidas"}</span></li>
-        ${c.bestRoll ? `<li class="rec"><i class="d20" aria-hidden="true">${c.bestRoll.face}</i><b>${c.bestRoll.total}</b><span>Maior dado: ${esc(c.bestRoll.label)}</span></li>` : ""}
       </ul>
     </div>
     <div class="jg-dir">${saldo()}

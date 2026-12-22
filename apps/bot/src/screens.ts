@@ -162,7 +162,6 @@ function profileShort(repo: Repo, c: CharacterRow, self: boolean, art: Part): Pa
   const lines = [
     c.profile ? `${ou("ficha-aparencia", "🖼️")} **${c.profile.appearance.character}** · *${c.profile.appearance.work}* · ${c.profile.age} anos` : "",
     ...titlesLine(repo, c.discordId),
-    ...bestRollLine(c),
     techs ? `${e("material-ascensao")} **Técnicas:** ${techs}` : "",
     t?.cycle ? `${e("treino")} **Treino:** ${ATTR_LABEL[t.cycle.attr]} · ${t.sessionDays.length}/${TRAINING_CYCLE.sessions} sessões${t.cycle.status === "pending" ? " · **ponto pendente**" : ""}` : "",
   ].filter(Boolean);
@@ -202,9 +201,6 @@ function traitsButtons(c: CharacterRow): Part[] {
 }
 
 /** Títulos dos eventos (Blue Lock, Campeão Regional, Artilheiro, MVP…), com a contagem de cada um. */
-/** Recorde de rolagem (só depois da primeira partida contada). */
-const bestRollLine = ({ bestRoll: b }: CharacterRow) => (b ? [`🎲 **Maior dado:** **${b.total}** · ${b.label} · d20 ${b.face}${b.total === b.face ? "" : ` ${b.total > b.face ? "+" : "−"} ${Math.abs(b.total - b.face)}`}`] : []);
-
 function titlesLine(repo: Repo, discordId: string): string[] {
   const count = new Map<AwardId, number>();
   for (const a of repo.events.awardsOf(discordId)) count.set(a.award, (count.get(a.award) ?? 0) + 1);
@@ -232,7 +228,6 @@ export function profile(repo: Repo, who: Who, self: boolean): Part[] {
     `-# XP acumulado: ${num(lv.xpTotal)}${lv.prestige.xp && lv.need > 0 ? ` · prestígio ${lv.prestige.level}` : ""}`,
     `${e("moeda-jogo")} **${num(c.coins)}**  ·  ${e("bau")} Foco ${focus}/${FOCUS_MATCHES_PER_DAY}${c.streak ? `  ·  ${e("trofeu-regional")} ${c.streak} seguidas` : ""}`,
     ...titlesLine(repo, c.discordId),
-    ...bestRollLine(c),
   ].join("\n");
   const br = s.attrs.byAttr;
   const attrs = attrsOf(c)

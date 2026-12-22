@@ -525,8 +525,6 @@ export interface MatchProgress {
   streakMult: number;
   cards: number;
   picked: { index: number; cards: Drop[] } | null;
-  /** Maior rolagem da pessoa na partida; `record` = passou o recorde dela. */
-  bestRoll?: { total: number; face: number; label: string; record: boolean } | null;
 }
 
 /** Tela de recompensas no fim da partida: XP, moedas, drops virando, e escolha 1 de 3. */
@@ -538,7 +536,6 @@ export function renderRewards(el: HTMLElement, prog: MatchProgress | null | unde
   const extras = [
     prog.streakMult > 1 ? `<span class="badge on">${icon("trofeu-regional", "ico sm")}${prog.streak} seguidas · ${prog.streakMult}× moedas</span>` : "",
     prog.focus ? `<span class="badge on">${icon("bau", "ico sm")}Foco: drop em dobro</span>` : "",
-    prog.bestRoll ? `<span class="badge${prog.bestRoll.record ? " on" : ""}">${prog.bestRoll.record ? "Novo recorde de dado" : "Maior dado"}: ${prog.bestRoll.total} · ${esc(prog.bestRoll.label)}</span>` : "",
   ].join("");
   el.innerHTML = rewardHtml(prog.drops, prog.coins, prog.xp, prog, extras) + `<div id="pickArea"></div>`;
   renderPick(prog, send);

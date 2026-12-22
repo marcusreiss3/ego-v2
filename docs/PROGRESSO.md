@@ -315,4 +315,3 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - **Dado**: o resultado fica 1,2 s parado (`ROLL_READ_MS` em `apps/activity/client/timing.ts`; o servidor usa o mesmo tempo). As últimas rolagens ficam no canto de cima, à esquerda (`#dados`): 5 no PC, 3 no celular.
 - **`/personagem`** (`apps/bot/src/personagem.ts`, tabela `ficha_swap`): troca de nome, aparência ou os dois, com análise no canal das fichas. Uma troca aprovada a cada `FICHA_RULES.swapDays` (14) dias; recusa e cancelamento não contam.
-- **Maior dado** (`bestRoll` na ficha): total com bônus, atacando ou defendendo, gravado no fim da partida. Passe automático não conta (`packages/rules/src/best-roll.ts`).

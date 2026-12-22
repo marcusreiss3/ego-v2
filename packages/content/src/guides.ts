@@ -741,7 +741,6 @@ export const GUIDES: Guide[] = [
         '**Acréscimos**: se o tempo acabar com um ataque em andamento (time com a bola no terço final), o lance continua até terminar (gol, chute defendido, bola perdida). Quem está com a bola joga em todo turno do time atacando, até 3 ações; os turnos da defesa não contam.',
       ] },
       { t: 'example', title: 'Como ler a conta', text: '`d20 14 + Passe 8 + Apoio 1 = 23 vs 19` — rolou 14, somou o atributo e os bônus, e passou da dificuldade.' },
-      { t: 'p', text: 'As últimas rolagens ficam no canto de cima, à esquerda. O seu **maior dado** (total com os bônus) aparece no fim da partida, no `/perfil` e no portal; conta a partir de 22/12/2026, em partidas terminadas.' },
     ],
     related: ['acoes', 'folego', 'fluxo-e-despertar'],
   },
