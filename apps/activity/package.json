@@ -10,6 +10,7 @@
     "icons": "node --import tsx scripts/icons.ts",
     "hud": "node --import tsx scripts/hud.ts",
     "cutins": "node --import tsx scripts/cutins.ts",
+    "molduras": "node --import tsx scripts/molduras.ts",
     "retratos": "node --import tsx scripts/bot-portraits.ts"
   },
   "dependencies": {

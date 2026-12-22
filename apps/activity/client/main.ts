@@ -612,6 +612,7 @@ const spread = () => {
 };
 
 canvas.addEventListener("pointerdown", (e) => {
+  stage.pararApresentacao();
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.setPointerCapture(e.pointerId);
   if (pointers.size === 2) {
@@ -862,9 +863,11 @@ async function playEvent(e: MatchEvent) {
     }
     case "goal":
       stage.burst(e.team);
-      stage.celebrate(e.scorer);
       stage.shake();
-      return wait(300);
+      // a rede balança primeiro; depois a câmera vai para quem marcou, se tiver comemoração
+      await wait(300);
+      stage.celebrate(e.scorer);
+      return;
     case "halftime":
       banner("Intervalo", "info", 1100);
       return wait(1200);
@@ -878,6 +881,7 @@ async function playEvent(e: MatchEvent) {
 async function applyState(msg: StateMsg) {
   if (msg.events?.length && s) {
     animating = true;
+    stage.pararApresentacao();
     render();
     const actorId = msg.actor;
     stage.setActive(actorId, actorId === you);
@@ -903,7 +907,7 @@ async function applyState(msg: StateMsg) {
   stage.setViewTeam(you ? getPlayer(s, you).team : "A");
   stage.sync(s, you);
   void preloadCutins(s.players.flatMap((p) => p.lineages));
-  if (kickoff) stage.playEntrances();
+  if (kickoff) stage.playEntrances(you, s.actor);
   renderHud(msg);
   await stage.settle(s, msg.events ? 450 : 0);
   const mine = s.actor === you && !s.finished && !aula?.cleared;

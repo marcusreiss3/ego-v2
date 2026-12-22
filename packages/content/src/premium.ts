@@ -59,6 +59,11 @@ export interface CosmeticDef {
   exclusive?: 'passe';
   /** Arte própria do visual (assets/icons/<icon>.png). Sem o arquivo, o bot e o portal desenham a prévia de cores. */
   icon?: string;
+  /**
+   * Moldura com arte e silhueta próprias (imagem do Codex): apps/activity/client/public/molduras/<id>.webp, encaixada por
+   * `npm run molduras`. Sem isso, a moldura é desenhada em CSS.
+   */
+  arte?: boolean;
   /** Caixas e giros: chances mostradas ANTES da compra (obrigatório para qualquer item com sorteio). */
   odds?: { label: string; chance: number }[];
 }
@@ -99,7 +104,7 @@ const RAW: (Omit<CosmeticDef, 'price'> & { price?: number })[] = [
   { id: 'trilha-cometa', kind: 'trilha', fx: 'cometa', rarity: 'lendaria', name: 'Trilha Cometa', desc: 'Uma cauda de luz branca e violeta que acompanha cada corrida.', preview: { colors: ['#c4b5fd', '#ffffff'] }, live: true },
   { id: 'entrada-fenix', kind: 'entrada', fx: 'pilar', rarity: 'lendaria', name: 'Entrada Fênix', desc: 'Um pilar de fogo sobe do gramado no apito inicial.', preview: { colors: ['#ff7a18', '#ffd166'] }, live: true },
   // ---------- exclusivos do passe de batalha (nunca na loja semanal) ----------
-  { id: 'moldura-desafiante', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura Desafiante', desc: 'Exclusiva do Passe Premium da Temporada 1: contorno violeta do passe correndo até o ciano.', preview: { colors: ['#7c5cff', '#22d3ee'] }, live: true, exclusive: 'passe', icon: 'cosmetico-moldura-desafiante' },
+  { id: 'moldura-desafiante', kind: 'moldura', fx: 'gradiente', rarity: 'epica', name: 'Moldura Desafiante', desc: 'Exclusiva do Passe Premium da Temporada 1: chamas violeta e ciano, estrela de ouro e o escudo com a bola.', preview: { colors: ['#7c5cff', '#22d3ee'] }, live: true, arte: true, exclusive: 'passe', icon: 'cosmetico-moldura-desafiante' },
   { id: 'aura-desafiante', kind: 'aura', fx: 'faiscas-ouro', rarity: 'lendaria', name: 'Aura do Desafiante', desc: 'Exclusiva do nível 50 do Passe Premium da Temporada 1: faíscas violeta e ouro subindo em volta do jogador.', preview: { colors: ['#7c5cff', '#f5c542'] }, live: true, exclusive: 'passe', icon: 'cosmetico-aura-desafiante' },
   // ---------- míticas (só aparecem por chance na loja semanal) ----------
   { id: 'aura-eclipse', kind: 'aura', fx: 'eclipse', rarity: 'mitica', name: 'Aura Eclipse', desc: 'Violeta escuro com borda clara.', preview: { colors: ['#4c1d95', '#e9d5ff'] }, live: true },

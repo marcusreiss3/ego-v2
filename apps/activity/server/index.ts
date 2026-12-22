@@ -52,6 +52,7 @@ import {
   DIFFICULTY_LEVEL_OFFSET,
   applyFormat,
   applyRosterLive,
+  restoreSetupLive,
   applyTurn,
   botTurn,
   createDrill,
@@ -63,7 +64,6 @@ import {
   forceHalfEnd,
   getPlayer,
   lessonsFor,
-  maxFolegoOf,
   playLesson,
   quickSetup,
   rosterSetup,
@@ -78,7 +78,7 @@ import {
   type RollView,
   type TurnInput,
 } from "@ego/rules";
-import { eventsMs } from "../client/timing";
+import { ENTRADA_MS, eventsMs } from "../client/timing";
 import { blMatchLabel, blTeamInfo, blueLockInfo, blueLockRooms, provaView, type PegaRoom } from "./bluelock";
 import { staticServer } from "./estatico";
 import { startReconcile } from "./payments";
@@ -648,6 +648,9 @@ function applyCharacter(p: PlayerState, c: Conn) {
   if (r) applyRosterLive(p, { ...r, name: c.name });
 }
 
+/** Espera depois do apito: se um bot começa e alguém tem Animação de Entrada, ela passa inteira antes da jogada. */
+const apitoMs = (s: MatchState) => (!getPlayer(s, s.actor).human && s.players.some((p) => p.cosmetics?.entrada) ? ENTRADA_MS + 200 : 900);
+
 /** Devolve o lugar ao bot original. */
 function restoreBot(room: Room, p: PlayerState) {
   const o = room.match!.setup.players.find((x) => x.id === p.id);
@@ -655,19 +658,7 @@ function restoreBot(room: Room, p: PlayerState) {
   p.gear = {};
   p.gearFx = undefined;
   p.buffs = [];
-  if (!o) return;
-  p.name = o.name;
-  p.attrs = { ...o.attrs };
-  p.lineages = [...o.lineages];
-  p.loadout = [...o.loadout];
-  p.techs = { ...(o.techs ?? {}) };
-  p.traits = [...(o.traits ?? [])];
-  p.flow = o.flow ?? null;
-  p.portrait = o.portrait ?? null;
-  p.folegoMax = maxFolegoOf(p);
-  p.folego = Math.min(p.folego, p.folegoMax);
-  p.rarity = o.rarity;
-  p.profile = { ...DICE_BY_RARITY[o.rarity] };
+  if (o) restoreSetupLive(p, o);
 }
 
 /** Lugar do jogador na partida oficial (pela escalação do capitão); null = assiste. */
@@ -759,7 +750,7 @@ function newMatch(room: Room, cfg: MatchCfg) {
     assignSlot(room, c);
   }
   room.feed = [`Nova partida ${cfg.mode}${cfg.kind === "bots" ? ` · bots ${cfg.difficulty}` : " · entre jogadores"}!`];
-  room.readyAt = Date.now() + 900;
+  room.readyAt = Date.now() + apitoMs(room.match);
   schedule(room);
 }
 
@@ -896,7 +887,7 @@ function kickoffEvent(room: Room) {
   const now = Date.now();
   ev.clock = { half: ev.fmt.single ? 2 : 1, endsAt: now + ev.fmt.halfMs, intervalUntil: 0, ...(ev.fmt.single ? { single: true } : {}) };
   room.feed = [`Apito inicial! ${teamInfo(m.home).name} × ${teamInfo(m.away).name}`];
-  room.readyAt = now + 900;
+  room.readyAt = now + apitoMs(room.match);
   schedule(room);
   broadcast(room, null, null);
   console.log(`[${room.id}] apito: ${ev.live.size} humano(s) em campo`);

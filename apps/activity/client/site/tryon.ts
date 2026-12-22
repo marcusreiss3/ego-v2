@@ -5,6 +5,7 @@
 
 import { COSMETIC_KINDS, type CosmeticDef } from "@ego/content";
 import { RARITY_LABEL } from "../icons";
+import { molduraArte, molduraClasse } from "./moldura";
 
 export type TryMe = { photo: string | null; name: string };
 
@@ -59,13 +60,11 @@ function stage(def: CosmeticDef, me: TryMe) {
     default: {
       // moldura: o retrato do Perfil com o contorno do item
       const face = me.photo ? `<img src="${me.photo}" alt="" draggable="false">` : `<span>${esc(me.name.trim()[0]?.toUpperCase() ?? "?")}</span>`;
-      return `<div class="t-stage plain"><div class="t-portrait fx-${fx}"><div class="ph">${face}</div>${brilhoMoldura(fx)}<small>${esc(me.name)}</small></div></div>`;
+      return `<div class="t-stage plain ${def.arte ? "alto" : ""}"><div class="t-portrait ${molduraClasse(def)}"><div class="ph">${face}</div>${molduraArte(def)}<small>${esc(me.name)}</small></div></div>`;
     }
   }
 }
 
-/** Camadas extras da Moldura Prisma (clarão, reflexo na foto e brilho nas pontas); as outras molduras são só o contorno. */
-export const brilhoMoldura = (fx?: string) => (fx === "prisma" ? `<i class="pz-luz"></i><i class="pz-vidro"></i>${["a", "b", "c", "d"].map((k) => `<i class="pz-est ${k}"></i>`).join("")}` : "");
 
 export function tryOnHtml(def: CosmeticDef, me: TryMe, footer = "") {
   const kind = COSMETIC_KINDS.find((k) => k.id === def.kind)!;
