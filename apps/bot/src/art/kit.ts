@@ -147,8 +147,13 @@ async function caber(t: string, size: number, o: TxtOp): Promise<Glifos> {
   let g = await glifos(t, size, cor, fonte, esp, tilt);
   if (!o.max || g.w <= o.max) return g;
   const min = o.min ?? Math.max(22, Math.round(size * 0.7));
-  const s = Math.max(min, Math.floor((size * o.max) / g.w));
+  let s = Math.max(min, Math.floor((size * o.max) / g.w));
   g = await glifos(t, s, cor, fonte, esp, tilt);
+  // a largura não encolhe na mesma proporção da letra (borda, inclinação): aperta mais um pouco antes de cortar o texto
+  for (let k = 0; k < 4 && g.w > o.max && s > min; k++) {
+    s = Math.max(min, Math.min(s - 1, Math.floor((s * o.max) / g.w)));
+    g = await glifos(t, s, cor, fonte, esp, tilt);
+  }
   let txt = [...t];
   while (g.w > o.max && txt.length > 1) {
     txt = txt.slice(0, Math.max(1, Math.min(txt.length - 1, Math.floor((txt.length * o.max) / g.w) - 1)));

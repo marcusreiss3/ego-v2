@@ -1,5 +1,7 @@
 # Pedido de arte: Blue Lock
 
+**Entregue em 22/12/2026**: 7 capas, 7 emblemas e 12 retratos. O texto fica como referência para refazer alguma.
+
 Cole tudo no Codex de uma vez, ou uma parte por vez. **Nada disto trava o jogo**: sem o arquivo, o bot e a Activity usam uma versão
 desenhada por código. Quando o arquivo chega com o nome certo, ele entra sozinho no próximo deploy.
 

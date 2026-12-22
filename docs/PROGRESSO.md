@@ -309,4 +309,4 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - **Bot**: `apps/bot/src/bluelock.ts` conduz tudo. Fim de um Regionais → abre a edição da segunda seguinte com o convite. Se outra edição ainda está no meio, o convite espera.
 - **Trava da estreia**: enquanto nenhuma edição (nem ensaio) foi até o fim, a primeira começa uma segunda-feira depois. Um ensaio completo com `/bluelockadm` libera a próxima segunda.
 - **Conferir** (de `apps/bot`): `node --import tsx scripts/check-bluelock.ts 34 <pasta>` roda convite, inscrição e semana inteira num relógio falso. `apps/activity/scripts/bluelock-e2e.ts` joga a semana ao vivo contra o servidor. `packages/rules/scripts/sim-bluelock.ts` mede o equilíbrio.
-- **Arte pendente**: `docs/codex/pedido-blue-lock.md`. Sem os arquivos, tudo usa a versão desenhada por código.
+- **Arte**: capas `bl-*`, emblemas `time-*`, `selecao-sub20`, `cinco-do-mundo` e 12 retratos do Codex (`docs/codex/pedido-blue-lock.md`). Emblema de cada time em `blTeamIcon`.

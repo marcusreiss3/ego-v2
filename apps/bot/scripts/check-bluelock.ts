@@ -25,6 +25,9 @@ const repo = openDb(":memory:");
 let erros = 0;
 let n = 0;
 const erro = (...x: unknown[]) => (erros++, console.log("ERRO", ...x));
+// imagem que falha vira texto em silêncio no bot; aqui conta como erro
+const erroOriginal = console.error;
+console.error = (...x: unknown[]) => (String(x[0]).startsWith("imagem") ? erro(...x) : erroOriginal(...x));
 const quando = () => new Intl.DateTimeFormat("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }).format(agora);
 
 async function confere(onde: string, p: any) {

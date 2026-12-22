@@ -19,8 +19,10 @@ it('o elenco do tópico segue o cargo: entra, sai e não edita à toa', async ()
     setArchived: vi.fn(async (v: boolean) => void (topico.archived = v)),
     fetchStarterMessage: async () => ({ components: atual, edit: async (o: (typeof edits)[number]) => (edits.push(o), (atual = o.components)) }),
   };
+  // a primeira busca é recusada (limite do Discord): o bot espera e tenta de novo
+  const fetch = vi.fn().mockRejectedValueOnce(new Error('rate limited')).mockResolvedValue(membros);
   const vazio = { threads: new Map() };
-  const forum = { id: FORUM_ACADEMIAS, type: ChannelType.GuildForum, guild: { roles, members: { fetch: async () => membros } }, threads: { fetchActive: async () => vazio, fetchArchived: async () => ({ threads: new Map([['t', topico]]) }) } };
+  const forum = { id: FORUM_ACADEMIAS, type: ChannelType.GuildForum, guild: { roles, memberCount: 1, members: { cache: new Map(), fetch } }, threads: { fetchActive: async () => vazio, fetchArchived: async () => ({ threads: new Map([['t', topico]]) }) } };
   const client = Object.assign(new EventEmitter(), { user: { id: 'bot' }, channels: { fetch: async () => forum } });
   const repo = openDb(':memory:');
   repo.createCharacter({ discordId: '100000000000000001', name: 'Kenji Mori', lineage: 'isagi' });
@@ -29,6 +31,9 @@ it('o elenco do tópico segue o cargo: entra, sai e não edita à toa', async ()
 
   await setupAcademias(repo, client as never).start();
   await passar();
+  expect(edits).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(fetch).toHaveBeenCalledTimes(2);
   expect(topico.setArchived).toHaveBeenCalledWith(false, expect.anything());
   expect(texto()).toContain('<@100000000000000001> · Kenji Mori');
   expect(texto()).toContain(`<@&${CARGO_ESCOLA.akudo}>`);

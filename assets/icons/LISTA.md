@@ -169,3 +169,13 @@
 - `visual-comemoracao.png` — visual da loja: comemoração de gol.
 - `cosmetico-moldura-desafiante.png` — Moldura Desafiante (exclusiva do Passe Premium, Temporada 1): moldura violeta e ciano com estrela dourada.
 - `cosmetico-aura-desafiante.png` — Aura do Desafiante (exclusiva do nível 50 do Passe Premium, Temporada 1): bola com faíscas violeta e ouro em espiral.
+
+## Blue Lock
+
+- `time-v.png` — Time V, pentágono azul-noite com V e borda carmesim.
+- `time-w.png` — Time W, pentágono azul-noite com W e borda ciano.
+- `time-x.png` — Time X, pentágono azul-noite com X e borda âmbar.
+- `time-y.png` — Time Y, pentágono azul-noite com Y e borda verde.
+- `time-z.png` — Time Z, pentágono azul-noite com Z e borda violeta.
+- `selecao-sub20.png` — Seleção Sub-20, sol nascente, bola e flores de cerejeira.
+- `cinco-do-mundo.png` — Cinco do Mundo, globo dourado, cinco estrelas e bola de futebol.

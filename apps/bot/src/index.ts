@@ -298,6 +298,7 @@ const pass = setupPass(repo);
 
 client.once(Events.ClientReady, async (c) => {
   const n = await loadEmojis(c);
+  setInterval(() => void loadEmojis(c).catch((err) => console.error("emojis:", err)), 10 * 60_000); // ícone enviado com o bot no ar
   // comandos de servidor (aparecem na hora); o comando global "launch" da Activity fica intocado
   for (const g of c.guilds.cache.values()) {
     await g.commands.set(COMMANDS.map(soAdmin));

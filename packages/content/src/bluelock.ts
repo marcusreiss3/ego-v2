@@ -273,6 +273,9 @@ export function blTeam(id: string): BlTeamInfo {
   if (v) return { id, name: `Time ${v[1]}${v[2] ? ` · bloco ${v[2]}` : ''}`, tag: `${v[1]}${v[2]}`, color: TEAM_COLORS[v[1]] };
   return { id, name: id, tag: id.slice(0, 3).toUpperCase(), color: 0x3b6cff };
 }
+/** Emblema do time em `assets/icons` (vazio = usa a sigla). */
+export const blTeamIcon = (id: string) =>
+  /^[V-Z]\d*$/.test(id) ? `time-${id[0].toLowerCase()}` : id === 'sub20' ? 'selecao-sub20' : id === 'mundo' ? 'cinco-do-mundo' : id === 'bluelock' ? 'trofeu-bluelock' : '';
 export const blTeamId = (key: string, block: number) => (block > 1 ? `${key}${block}` : key);
 
 // ---------- recompensas ----------
