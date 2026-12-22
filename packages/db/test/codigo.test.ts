@@ -10,9 +10,10 @@ describe('Código de resgate', () => {
   afterAll(() => void CODES.pop());
 
   it('aceita maiúsculas, minúsculas, com e sem acento', () => {
-    for (const s of ['relançamento', 'RELANÇAMENTO', 'relancamento', 'Relancamento', ' RELANCAMENTO ']) expect(findCode(s)?.code.id).toBe('RELANCAMENTO');
+    for (const s of ['promoção', 'PROMOÇÃO', 'promocao', 'Promocao', ' PROMOCAO ']) expect(findCode(s)?.code.id).toBe('PROMOCAO');
     expect(findCode('700 membros')?.code.rewards).toEqual({ linhagem: 3, flow: 0, traco: 1 });
-    expect(findCode('relanc')).toBeNull();
+    expect(findCode('promo')).toBeNull();
+    expect(findCode('relançamento')).toBeNull(); // removido
   });
 
   it('só com ficha, uma vez por conta, e dá 2 giros de cada tipo', () => {

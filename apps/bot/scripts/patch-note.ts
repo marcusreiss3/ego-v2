@@ -58,7 +58,7 @@ const SECOES: Secao[] = [
     "[+] Recompensa: {giro} **3 giros de linhagem** e {ficha-traco} **1 giro de traço**. Os dois dá para usar **desde o nível 1**.",
     "[~] Vale **uma vez por conta**, com ficha aprovada. Os giros ficam guardados até você usar: linhagem no `/giro` e traço no `/perfil` ou no portal.",
     "[~] No giro de traço, o sorteado **entra no lugar** do que você escolher.",
-    "[-] O código **RELANÇAMENTO** expirou. Os giros que você já resgatou continuam valendo.",
+    "[-] O código **RELANÇAMENTO** foi removido. Os giros que você já resgatou continuam valendo.",
   ] },
   { icone: "missao", titulo: "Missões", linhas: [
     "[~] **Corrigido:** só o primeiro jogador a concluir cada missão no período recebia. Agora **todo mundo recebe**.",

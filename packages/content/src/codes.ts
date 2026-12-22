@@ -35,19 +35,6 @@ export interface RedeemCode {
 
 export const CODES: RedeemCode[] = [
   {
-    id: 'RELANCAMENTO',
-    label: 'RELANÇAMENTO',
-    title: 'Código de Relançamento',
-    tagline: 'Obrigado por voltar com a gente.',
-    intro: {
-      title: 'O EGO está de volta!',
-      text:
-        'Obrigado a todos que criaram a ficha e estão com a gente nessa reabertura. Cada ficha nova e cada jogador que voltou fazem o servidor ganhar vida de novo.\n' +
-        'Para agradecer, preparamos um código para vocês!',
-    },
-    rewards: { linhagem: 2, flow: 2, traco: 2 },
-  },
-  {
     id: '700MEMBROS',
     label: '700MEMBROS',
     title: 'Código de 700 Membros',
