@@ -1,13 +1,16 @@
 // Fichas das oito academias no fórum 🏫・academias: capa, dados, história, campanha no Regional de junho e destaques.
-// Quem publica ou atualiza é scripts/academias.ts. Resultados e nomes saem das matérias da TV Japão no 🗞️・jornal
+// scripts/academias.ts publica os tópicos e troca as imagens; aqui o bot mantém os textos e a lista de membros em dia
+// (setupAcademias): quem está na escola é quem tem o cargo dela. Resultados e nomes saem das matérias da TV Japão no 🗞️・jornal
 // (03 a 07/06/2026). As artes do Codex (docs/codex/pedido-academias.md) entram sozinhas quando o arquivo existir.
 
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { getRegionalTeam } from "@ego/content";
-import { AttachmentBuilder } from "discord.js";
+import type { Repo } from "@ego/db";
+import { AttachmentBuilder, ChannelType, Events, MessageFlags, type AnyThreadChannel, type Client, type Guild } from "discord.js";
 import { COR, Tela, hex } from "./art/kit";
-import { e, imagem, sep, text, type Cena, type Part } from "./ui";
+import { CARGO_ESCOLA } from "./cargos";
+import { card, e, imagem, sep, text, type Cena, type Part } from "./ui";
 
 interface Jogo {
   fase: "Quartas" | "Semifinal" | "Final";
@@ -202,7 +205,7 @@ const temArte = (arquivo: string) => existsSync(fileURLToPath(new URL(`../assets
 /** Capa: cenário da escola, brasão, nome, lema e o número de títulos. */
 export async function capaArt(a: Academia): Promise<Buffer> {
   const time = getRegionalTeam(a.id)!, cor = hex(time.color), propria = temArte(`bg-academia-${a.id}`);
-  const t = new Tela(1000, 440, cor).cenario(propria ? `bg-academia-${a.id}` : "bg-estadio", { escuro: propria ? 0.12 : 0.2 });
+  const t = new Tela(1000, 440, cor).cenario(propria ? `bg-academia-${a.id}` : "bg-estadio", { escuro: propria ? 0 : 0.2 });
   // luz da escola atrás do brasão e sombra sob o texto
   t.svg(`<defs><radialGradient id="luz"><stop offset="0" stop-color="${cor}" stop-opacity="0.6"/><stop offset="1" stop-color="${cor}" stop-opacity="0"/></radialGradient><linearGradient id="som" x1="0" x2="1"><stop offset="0" stop-color="${COR.noite}" stop-opacity="0.75"/><stop offset="0.6" stop-color="${COR.noite}" stop-opacity="0.6"/><stop offset="1" stop-color="${COR.noite}" stop-opacity="0"/></linearGradient></defs>
     <rect width="1000" height="440" fill="url(#som)"/><ellipse cx="190" cy="220" rx="260" ry="230" fill="url(#luz)"/>`);
@@ -235,15 +238,29 @@ export async function campanhaArt(a: Academia): Promise<Buffer> {
 /** A cena da história, só com a moldura (arte do Codex; `null` enquanto não existe). */
 export async function cenaArt(a: Academia): Promise<Buffer | null> {
   if (!temArte(`bg-cena-${a.id}`)) return null;
-  return (await new Tela(1000, 520, hex(corAcademia(a.id))).arte(`bg-cena-${a.id}`, 0, 0, 1000, 520, { fit: "cover" }).render())[0];
+  return (await new Tela(1000, 600, hex(corAcademia(a.id))).arte(`bg-cena-${a.id}`, 0, 0, 1000, 600, { fit: "cover" }).render())[0];
 }
 
-/** A ficha inteira, pronta para o fórum. */
-export async function academiaCena(a: Academia): Promise<Cena> {
-  const [capa, campanha, cena] = await Promise.all([capaArt(a), campanhaArt(a), cenaArt(a)]);
-  const files = [new AttachmentBuilder(capa, { name: `capa-${a.id}.webp` })];
-  if (cena) files.push(new AttachmentBuilder(cena, { name: `cena-${a.id}.webp` }));
-  files.push(new AttachmentBuilder(campanha, { name: `campanha-${a.id}.webp` }));
+export interface Membro {
+  id: string;
+  /** Nome do personagem, se tem ficha. */
+  personagem?: string;
+}
+/** Mais que isto (só se a staff der o cargo a muita gente) vira "e mais N", para o texto caber na mensagem. */
+const MAX_MEMBROS = 20;
+
+const membrosTexto = (a: Academia, membros: Membro[]) =>
+  [
+    `**${e("check-in")} Elenco atual** · ${membros.length} ${membros.length === 1 ? "membro" : "membros"}`,
+    `<@&${CARGO_ESCOLA[a.id]}>`,
+    ...membros.slice(0, MAX_MEMBROS).map((m) => `${e("chuteira")} <@${m.id}>${m.personagem ? ` · ${m.personagem}` : ""}`),
+    ...(membros.length > MAX_MEMBROS ? [`-# e mais ${membros.length - MAX_MEMBROS}`] : []),
+    ...(membros.length ? [] : ["-# Ninguém na escola agora."]),
+    "-# A lista muda sozinha quando alguém entra ou sai da escola.",
+  ].join("\n");
+
+/** Os blocos da ficha; as imagens são os anexos `capa-`, `cena-` e `campanha-<id>.webp` da mensagem. */
+export function academiaParts(a: Academia, membros: Membro[]): Part[] {
   const parts: Part[] = [
     imagem(`attachment://capa-${a.id}.webp`, `Academia ${nome(a.id)}: brasão, lema e ${a.titulos} título(s)`),
     text(
@@ -256,11 +273,111 @@ export async function academiaCena(a: Academia): Promise<Cena> {
       ].join("\n"),
     ),
     sep(),
+    text(membrosTexto(a, membros)),
+    sep(),
     text(`**${e("guia")} História**\n${a.historia.join("\n\n")}`),
   ];
-  if (cena) parts.push(imagem(`attachment://cena-${a.id}.webp`, `Cena da história da Academia ${nome(a.id)}`));
+  if (temArte(`bg-cena-${a.id}`)) parts.push(imagem(`attachment://cena-${a.id}.webp`, `Cena da história da Academia ${nome(a.id)}`));
   parts.push(sep(), text(`**${e("apito")} Regional de junho**\n${a.campanha}`), imagem(`attachment://campanha-${a.id}.webp`, a.jogos.map((j) => `${j.fase}: ${j.venceu ? "vitória" : "derrota"} contra a ${nome(j.rival)}, ${j.placar}`).join(". ")));
   if (a.destaques.length) parts.push(sep(), text([`**${e("ranking")} Quem deixou o nome**`, ...a.destaques.map(([n, f]) => `${e("bola")} **${n}** · ${f}`), ...(a.fala ? ["", ...a.fala.split("\n").map((l) => `> ${l}`)] : [])].join("\n")));
   parts.push(text("-# Campanha conforme a cobertura da TV Japão"));
-  return { parts, files };
+  return parts;
+}
+
+/** A ficha inteira com as imagens, pronta para o fórum. */
+export async function academiaCena(a: Academia, membros: Membro[]): Promise<Cena> {
+  const [capa, campanha, cena] = await Promise.all([capaArt(a), campanhaArt(a), cenaArt(a)]);
+  const files = [new AttachmentBuilder(capa, { name: `capa-${a.id}.webp` })];
+  if (cena) files.push(new AttachmentBuilder(cena, { name: `cena-${a.id}.webp` }));
+  files.push(new AttachmentBuilder(campanha, { name: `campanha-${a.id}.webp` }));
+  return { parts: academiaParts(a, membros), files };
+}
+
+// ---------- lista viva ----------
+
+export const FORUM_ACADEMIAS = process.env.ACADEMIAS_CHANNEL || "1584708893702103255";
+export const tituloAcademia = (id: string) => `Academia ${nome(id)}`;
+/** Só os textos de uma mensagem, na ordem: serve para saber se algo mudou antes de editar. */
+export function textos(x: unknown): string {
+  if (Array.isArray(x)) return x.map(textos).filter(Boolean).join("\n");
+  if (!x || typeof x !== "object") return "";
+  const o = x as { type?: number; content?: string; components?: unknown };
+  return o.type === 10 ? (o.content ?? "").trim() : textos(o.components);
+}
+
+const ESPERA_MS = 10_000;
+const CARGOS_ESCOLA = Object.values(CARGO_ESCOLA);
+
+/** Mantém o elenco dos tópicos igual aos cargos. As imagens já publicadas ficam: a edição só troca os textos. */
+export function setupAcademias(repo: Repo, client: Client) {
+  let pronto = false;
+  let timer: NodeJS.Timeout | undefined;
+  let rodando = Promise.resolve();
+  const topicos = new Map<string, AnyThreadChannel>();
+
+  const elenco = (g: Guild, id: string): Membro[] =>
+    [...(g.roles.cache.get(CARGO_ESCOLA[id])?.members.values() ?? [])]
+      .filter((m) => !m.user.bot)
+      .map((m) => ({ id: m.id, personagem: repo.getCharacter(m.id)?.name }))
+      .sort((x, y) => (BigInt(x.id) < BigInt(y.id) ? -1 : 1));
+
+  async function acharTopicos() {
+    const forum = await client.channels.fetch(FORUM_ACADEMIAS).catch(() => null);
+    if (forum?.type !== ChannelType.GuildForum) return null;
+    const [ativos, velhos] = await Promise.all([forum.threads.fetchActive(), forum.threads.fetchArchived({ limit: 100 })]);
+    for (const a of ACADEMIAS) {
+      const t = [...ativos.threads.values(), ...velhos.threads.values()].find((x) => x.parentId === forum.id && x.ownerId === client.user?.id && x.name === tituloAcademia(a.id));
+      if (t) topicos.set(a.id, t);
+    }
+    return forum.guild;
+  }
+
+  async function atualizar() {
+    const g = await acharTopicos();
+    if (!g) return;
+    for (const a of ACADEMIAS) {
+      const t = topicos.get(a.id);
+      if (!t) continue;
+      try {
+        const msg = await t.fetchStarterMessage({ force: true });
+        if (!msg) continue;
+        const novo = card(corAcademia(a.id), academiaParts(a, elenco(g, a.id)));
+        if (textos(msg.components.map((c) => c.toJSON())) === textos([novo.toJSON()])) continue;
+        // tópico parado há dias fica arquivado, e mensagem de tópico arquivado não se edita
+        if (t.archived) await t.setArchived(false, "elenco atualizado");
+        // sem `attachments` na edição: os anexos da mensagem continuam os mesmos
+        await msg.edit({ components: [novo], flags: MessageFlags.IsComponentsV2, allowedMentions: { parse: [] } });
+      } catch (err) {
+        console.error(`academia ${a.id}:`, err);
+      }
+    }
+  }
+
+  /** Junta as trocas próximas (sair de uma escola e entrar em outra) numa atualização só. */
+  function agendar() {
+    if (!pronto || timer) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      rodando = rodando.then(atualizar).catch((err) => console.error("academias:", err));
+    }, ESPERA_MS);
+  }
+
+  client.on(Events.GuildMemberUpdate, (antes, depois) => {
+    if (CARGOS_ESCOLA.some((r) => antes.roles.cache.has(r) !== depois.roles.cache.has(r))) agendar();
+  });
+  client.on(Events.GuildMemberRemove, (m) => {
+    if (CARGOS_ESCOLA.some((r) => m.roles.cache.has(r))) agendar();
+  });
+
+  return {
+    /** Depois do início (os cargos só aparecem com a lista de membros carregada). */
+    async start() {
+      const forum = await client.channels.fetch(FORUM_ACADEMIAS).catch(() => null);
+      if (forum?.type !== ChannelType.GuildForum) return;
+      await forum.guild.members.fetch();
+      pronto = true;
+      agendar();
+    },
+    atualizar,
+  };
 }

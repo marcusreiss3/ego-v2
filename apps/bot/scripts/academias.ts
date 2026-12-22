@@ -1,15 +1,16 @@
 // Publica ou atualiza as fichas das academias no fórum 🏫・academias (um tópico por escola; conteúdo em src/academias.ts).
-// Tópico do bot que já existe é editado no lugar, com as imagens novas; o que falta é criado. Ninguém é marcado.
+// Tópico do bot que já existe é editado no lugar, com as imagens novas; o que falta é criado. O elenco sai dos cargos (o bot
+// completa com o nome do personagem). Ninguém é marcado, a não ser com MARCAR=1: uma mensagem com o cargo em cada tópico.
 //
 //   DRY=1 node --import tsx scripts/academias.ts [pasta]                             # só mede e, com a pasta, salva as imagens
 //   node --env-file-if-exists=../../.env --import tsx scripts/academias.ts [id ...]  # publica (todas, ou só as citadas)
 // (rode de apps/bot)
 import { readdirSync, writeFileSync } from "node:fs";
 import { MessageFlags } from "discord.js";
-import { ACADEMIAS, academiaCena, corAcademia } from "../src/academias";
+import { ACADEMIAS, FORUM_ACADEMIAS as FORUM, academiaCena, corAcademia, tituloAcademia, type Membro } from "../src/academias";
+import { CARGO_ESCOLA } from "../src/cargos";
 import { card, fakeEmojis, setEmojis } from "../src/ui";
 
-const FORUM = process.env.ACADEMIAS_CHANNEL || "1584708893702103255";
 const args = process.argv.slice(2);
 const dry = Boolean(process.env.DRY);
 
@@ -28,6 +29,7 @@ const pedir = async <T>(metodo: string, rota: string, corpo?: string | FormData)
 
 interface Topico { id: string; name: string; parent_id: string; owner_id: string }
 let topicos: Topico[] = [];
+const elenco = new Map<string, Membro[]>();
 if (dry) fakeEmojis(readdirSync(new URL("../../../assets/icons/", import.meta.url)).filter((f) => f.endsWith(".png")).map((f) => f.slice(0, -4)));
 else {
   const app = await pedir<{ id: string }>("GET", "/applications/@me");
@@ -36,13 +38,21 @@ else {
   const { guild_id } = await pedir<{ guild_id: string }>("GET", `/channels/${FORUM}`);
   const [ativos, velhos] = await Promise.all([pedir<{ threads: Topico[] }>("GET", `/guilds/${guild_id}/threads/active`), pedir<{ threads: Topico[] }>("GET", `/channels/${FORUM}/threads/archived/public?limit=100`)]);
   topicos = [...ativos.threads, ...velhos.threads].filter((t) => t.parent_id === FORUM && t.owner_id === eu.id);
+  type M = { user: { id: string; bot?: boolean }; roles: string[] };
+  const todos: M[] = [];
+  for (let depois = "0", lote: M[] = []; ; depois = lote.at(-1)!.user.id) {
+    lote = await pedir<M[]>("GET", `/guilds/${guild_id}/members?limit=1000&after=${depois}`);
+    todos.push(...lote);
+    if (lote.length < 1000) break;
+  }
+  for (const a of ACADEMIAS) elenco.set(a.id, todos.filter((m) => !m.user.bot && m.roles.includes(CARGO_ESCOLA[a.id])).map((m) => ({ id: m.user.id })).sort((x, y) => (BigInt(x.id) < BigInt(y.id) ? -1 : 1)));
 }
 
 const alvo = dry || !args.length ? ACADEMIAS : ACADEMIAS.filter((a) => args.includes(a.id));
 // desenha tudo antes de publicar: se uma falhar, nada sai pela metade
 const fichas = await Promise.all(
   alvo.map(async (a) => {
-    const c = await academiaCena(a);
+    const c = await academiaCena(a, elenco.get(a.id) ?? []);
     const corpo = card(corAcademia(a.id), c.parts).toJSON();
     const letras = JSON.stringify(corpo).match(/"content":"(?:[^"\\]|\\.)*"/g)!.reduce((n, s) => n + (JSON.parse(s.slice(10)) as string).length, 0);
     if (letras > 4000) throw new Error(`${a.id}: ${letras} caracteres (teto de 4000)`);
@@ -52,7 +62,7 @@ const fichas = await Promise.all(
 
 // de trás para a frente: o fórum mostra o mais novo primeiro, e a lista fica em ordem alfabética
 for (const { a, c, corpo, letras } of fichas.reverse()) {
-  const titulo = `Academia ${a.id[0].toUpperCase()}${a.id.slice(1)}`;
+  const titulo = tituloAcademia(a.id);
   if (dry) {
     console.log(`${titulo}: ${letras} caracteres, ${c.files.length} imagens`);
     if (args[0]) for (const f of c.files) writeFileSync(`${args[0]}/${f.name}`, f.attachment as Buffer);
@@ -66,4 +76,9 @@ for (const { a, c, corpo, letras } of fichas.reverse()) {
   // a primeira mensagem de um tópico de fórum tem o mesmo id do tópico
   const r = await pedir<{ id: string }>(existe ? "PATCH" : "POST", existe ? `/channels/${existe.id}/messages/${existe.id}` : `/channels/${FORUM}/threads`, form);
   console.log(`${titulo} ${existe ? "atualizada" : "publicada"}: ${r.id}`);
+  if (process.env.MARCAR) {
+    const cargo = CARGO_ESCOLA[a.id];
+    await pedir("POST", `/channels/${existe?.id ?? r.id}/messages`, JSON.stringify({ content: `<@&${cargo}>`, allowed_mentions: { roles: [cargo] } }));
+    console.log(`  cargo marcado (${elenco.get(a.id)?.length ?? 0} membros)`);
+  }
 }

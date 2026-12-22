@@ -46,6 +46,7 @@ import { attributesScene, backpackScene, buildsScene, gachaResultScene, gachaSce
 import { faixaFixa } from "./art/telas";
 import { COR } from "./art/kit";
 import { FICHA_CFG, setupFicha } from "./ficha";
+import { setupAcademias } from "./academias";
 import { setupCargos } from "./cargos";
 import { isStaff, soAdmin } from "./staff";
 import { HONEYPOT_CHANNEL, setupHoneypot } from "./honeypot";
@@ -285,6 +286,7 @@ const ficha = setupFicha(repo, client, cargos);
 const blueLock = setupBlueLock(repo, client);
 const events = setupEvents(repo, client, cargos, blueLock);
 const metro = setupMetro(repo, client, cargos);
+const academias = setupAcademias(repo, client);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
 const honeypot = setupHoneypot(client);
@@ -320,6 +322,7 @@ client.once(Events.ClientReady, async (c) => {
   await ficha.postMissing().catch((err) => console.error("fichas sem análise:", err));
   // a lista de membros só vem com o intent "Server Members"
   if (WELCOME_ON) await cargos.conferir().catch((err) => console.error("conferência de cargos:", err));
+  if (WELCOME_ON) await academias.start().catch((err) => console.error("academias:", err));
 });
 
 client.on(Events.MessageCreate, (m) => boost.onMessage(m));
