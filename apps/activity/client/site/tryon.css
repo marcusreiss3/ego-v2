@@ -110,7 +110,6 @@
 /* ---------- moldura: o retrato do Perfil ---------- */
 .t-portrait { position: relative; width: 112px; height: 140px; border-radius: 0; display: grid; grid-template-rows: 1fr auto; overflow: hidden; background: #0b1738; box-shadow: 0 0 30px -6px var(--c1), 0 14px 30px -14px #000; animation: tFloat 3s ease-in-out infinite alternate; }
 .t-portrait::after { content: ""; position: absolute; inset: 0; padding: 4px; border-radius: inherit; background: linear-gradient(135deg, var(--c1), var(--c2), var(--c1)); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; }
-.t-portrait.fx-prisma::after { background: conic-gradient(from var(--prisma), #ff4d5e, #f5c542, #4ade80, #2fe3ff, #a855f7, #ff4d5e); animation: prismaSpin 3s linear infinite; }
 .t-portrait .ph { display: grid; place-items: center; overflow: hidden; background: #26315a; }
 .t-portrait .ph img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; }
 .t-portrait small { padding: 5px 8px 7px; font-size: 14px; font-weight: 600; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #000a; }

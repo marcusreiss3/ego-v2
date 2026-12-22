@@ -1,7 +1,7 @@
 import { COSMETICS, DEFAULT_SHARD_PACKS, auraColors } from '@ego/content';
 import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { openDb } from '../src/index';
+import { aplicarLancamentos, openDb } from '../src/index';
 
 const AURA = 'aura-rubra';
 const FRAME = 'moldura-neon';
@@ -225,4 +225,15 @@ describe('Ego Shards: compra de saldo (pedidos)', () => {
     expect(db.premium.order(o.order.id)!.status).toBe('cancelado');
     expect(db.shards('u').balance).toBe(0);
   });
+});
+
+it('lançamento da Moldura Prisma: entrega e equipa uma vez só', () => {
+  const db = openDb(':memory:');
+  const dono = '935974318523961354';
+  aplicarLancamentos(db);
+  expect(db.premium.owned(dono).map((x) => x.id)).toEqual(['moldura-prisma']);
+  expect(db.premium.equipped(dono).moldura).toBe('moldura-prisma');
+  db.premium.unequip(dono, 'moldura');
+  aplicarLancamentos(db); // já rodou: não equipa de novo por cima da escolha do dono
+  expect(db.premium.equipped(dono).moldura).toBeUndefined();
 });
