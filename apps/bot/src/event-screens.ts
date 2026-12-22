@@ -60,7 +60,6 @@ const quando = (repo: Repo, ev: EventRow, at: number) => {
 };
 export const teamName = (id: string) => getRegionalTeam(id)?.name ?? id;
 const tag = (id: string) => getRegionalTeam(id)?.tag ?? id.slice(0, 3).toUpperCase();
-const mention = (id: string) => (/^\d+$/.test(id) ? `<@${id}>` : id);
 /** Brasão da escola (emoji do app). */
 export const crestE = (id: string | null | undefined) => (id ? e(`escola-${id}`) : "") || e("trofeu-regional");
 const vsE = () => e("confronto-vs") || "**×**";
@@ -563,29 +562,28 @@ const FLAVOR: Record<string, { intro: string; outro: string }> = {
  * Cronograma de uma rodada (no molde dos cronogramas de liga): título, chamada, lista "⚽ horário — escola VS
  * escola", fechamento, a arte dos confrontos e os botões. É a chamada quando a sala abre (menciona os inscritos).
  */
-export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[]; roles: string[]; art: ArtSpec } {
-  const ids = new Set<string>();
-  // cargo de cada escola que joga a rodada (marca a academia inteira, não só os inscritos)
-  const roles = [...new Set(ms.flatMap((m) => [m.home, m.away]).map((t) => CARGO_ESCOLA[t]).filter(Boolean))];
-  for (const m of ms) for (const t of [m.home, m.away]) for (const p of repo.events.entries(ev.id).filter((x) => x.team === t)) ids.add(p.discordId);
+/** Cargos das escolas destas partidas. Aviso dos Regionais marca só a escola, nunca jogador por jogador. */
+const cargosDasEscolas = (ms: EventMatch[]) => [...new Set(ms.flatMap((m) => [m.home, m.away]).map((t) => CARGO_ESCOLA[t]).filter(Boolean))];
+const marcarCargos = (roles: string[]) => roles.map((r) => `<@&${r}>`).join(" ");
+
+export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; roles: string[]; art: ArtSpec } {
+  const roles = cargosDasEscolas(ms);
   const first = ms[0];
   const janela = repo.events.windowMs(ev);
   const key = first.stage === "semi" ? "semi" : first.stage === "final" ? "final" : `r${Math.min(3, first.round)}`;
   const title = first.stage === "semi" ? "SEMIFINAIS" : first.stage === "final" ? "A GRANDE FINAL" : `${ordinal(first.round)} RODADA DE CONFRONTOS`;
   const f = FLAVOR[key] ?? FLAVOR.r1;
-  const who = [...roles.map((r) => `<@&${r}>`), ...[...ids].map(mention)].join(" ");
   const lines = ms.map((m, i) => cronoLine({ home: m.home, away: m.away, at: m.scheduledAt, tag: m.stage === "semi" ? `SF${i + 1}` : m.stage === "final" ? undefined : stageTag(m), m }));
   return {
     parts: [
       text(`## ${first.stage === "final" ? e("trofeu-copa") : e("trofeu-regional")} ${title} — JOGOS REGIONAIS`),
       text(`Atenção, escolas dos Jogos Regionais.\n\n${f.intro}`),
       text(`**${e("calendario-evento")} Cronograma dos jogos:**\n${lines.join("\n")}\n-# ${janela ? `Sala aberta: combinem o horário e aceitem até ${ts(first.scheduledAt + janela, "t")}. Começa quando a maioria de cada escola aceitar; no limite, começa sozinha` : `Sala aberta agora · apito ${ts(first.scheduledAt, "R")}`} · horários no seu fuso`),
-      text(`${f.outro}\n\n${who || "-# Só bots nesta rodada: o bot simula no horário."}`),
+      text(`${f.outro}\n\n${marcarCargos(roles)}`),
       gallery(`attachment://cronograma.webp`),
       text(`-# Entre pela Activity → aba **Eventos** → *Entrar na partida*. Ausentes são jogados pela IA com a própria ficha.`),
       row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" }), btn("ev|-|minha", "Minha partida", { icon: "apito" }), btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" })),
     ],
-    mentions: [...ids].filter((x) => /^\d+$/.test(x)),
     roles,
     art: {
       file: "cronograma.webp",
@@ -598,19 +596,18 @@ export function roundCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { p
   };
 }
 
-/** Última chamada da rodada com janela: só para quem ainda tem partida por começar. */
-export function lastCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; mentions: string[] } {
-  const times = new Set(ms.flatMap((m) => [m.home, m.away]));
-  const ids = repo.events.entries(ev.id).filter((x) => times.has(x.team)).map((x) => x.discordId);
+/** Última chamada da rodada com janela: marca só as escolas que ainda têm partida por começar. */
+export function lastCallScreen(repo: Repo, ev: EventRow, ms: EventMatch[]): { parts: Part[]; roles: string[] } {
+  const roles = cargosDasEscolas(ms);
   const limite = ms[0].scheduledAt + repo.events.windowMs(ev);
   return {
     parts: [
       text(`## ${e("apito")} Última chamada\nEstas partidas começam sozinhas às ${ts(limite, "t")} (${ts(limite, "R")}). Quem não estiver na sala será jogado pela IA.`),
       text(ms.map((m) => `${teamMd(m.home)} ${vsE()} ${teamMd(m.away)}`).join("\n")),
-      text(ids.map(mention).join(" ")),
+      text(marcarCargos(roles)),
       row(btn("ev|-|jogar", "Abrir Activity", { style: ButtonStyle.Primary, icon: "bola" })),
     ],
-    mentions: ids.filter((x) => /^\d+$/.test(x)),
+    roles,
   };
 }
 
