@@ -306,6 +306,7 @@ export function textos(x: unknown): string {
 }
 
 const ESPERA_MS = 10_000;
+const NOVA_TENTATIVA_MS = 35_000;
 const CARGOS_ESCOLA = Object.values(CARGO_ESCOLA);
 
 /** Mantém o elenco dos tópicos igual aos cargos. As imagens já publicadas ficam: a edição só troca os textos. */
@@ -374,7 +375,18 @@ export function setupAcademias(repo: Repo, client: Client) {
     async start() {
       const forum = await client.channels.fetch(FORUM_ACADEMIAS).catch(() => null);
       if (forum?.type !== ChannelType.GuildForum) return;
-      await forum.guild.members.fetch();
+      const g = forum.guild;
+      // a conferência de cargos acabou de pedir a lista inteira, e o Discord só aceita um pedido desses a cada 30 s:
+      // aproveita a que já veio; se faltar gente, pede de novo e, na recusa, espera. Lista pela metade apagaria membros.
+      if (g.members.cache.size < g.memberCount) {
+        try {
+          await g.members.fetch();
+        } catch (err) {
+          console.warn("academias: lista de membros recusada, nova tentativa em instantes:", (err as Error).message);
+          setTimeout(() => void this.start().catch((e2) => console.error("academias:", e2)), NOVA_TENTATIVA_MS);
+          return;
+        }
+      }
       pronto = true;
       agendar();
     },
