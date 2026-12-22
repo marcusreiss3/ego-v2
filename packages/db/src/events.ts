@@ -872,6 +872,24 @@ export function createEventStore(d: EventDeps) {
       });
     },
 
+    /**
+     * Staff tira um inscrito com o evento em andamento. A capitania passa sozinha para o próximo na ordem de inscrição,
+     * e a vaga na escalação fica com um bot da escola até o capitão mexer.
+     */
+    removePlayer(eventId: number, discordId: string): EvResult<{ team: string; captain: EntryRow | null }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'A retirada vale com o evento em andamento.' };
+        const cur = entryOf(eventId, discordId);
+        if (!cur) return { ok: false as const, error: 'A pessoa não está inscrita.' };
+        // grava a escalação sem a pessoa: os outros ficam onde estavam
+        const l = lineupOf(eventId, cur.team);
+        db.prepare('DELETE FROM event_entry WHERE event_id = ? AND discord_id = ?').run(eventId, discordId);
+        saveLineup(eventId, cur.team, fillBots(Object.fromEntries(Object.entries(l).map(([s, id]) => [s, id === discordId ? null : id])), cur.team));
+        return { ok: true as const, team: cur.team, captain: teams(eventId).find((t) => t.team.id === cur.team)!.captain };
+      });
+    },
+
     /** Fecha as inscrições: sorteia os grupos, monta a agenda dos grupos e as escalações padrão. */
     close(eventId: number, rng: () => number = Math.random): EvResult<{ event: EventRow }> {
       return tx(() => {

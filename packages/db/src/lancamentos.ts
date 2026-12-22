@@ -155,6 +155,18 @@ export const LANCAMENTOS: Lancamento[] = [
       return `${r.a.name} na ${r.a.team}, ${r.b.name} na ${r.b.team}`;
     },
   },
+  {
+    // pedido do dono (22/12/2026): Amity sai da Aomori nos Regionais em andamento, e a capitania vai para o próximo inscrito
+    id: 'saida-regionais-amity',
+    aplicar(repo) {
+      const amity = '1526021688838324360';
+      const ev = repo.events.active();
+      if (!ev || repo.events.entryOf(ev.id, amity)?.team !== 'aomori') return 'NÃO retirada: não está mais na Aomori';
+      const r = repo.events.removePlayer(ev.id, amity);
+      if (!r.ok) throw new Error(r.error);
+      return `fora da ${r.team}; capitania: ${r.captain?.name ?? 'vaga'}`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

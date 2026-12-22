@@ -508,6 +508,32 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.entryOf(id, donk)?.team).toBe('ikarigaoka');
   });
 
+  it('lançamento Amity: sai da Aomori, o próximo inscrito vira capitão e um bot cobre a vaga, uma vez só', () => {
+    const { repo, char, clock } = setup();
+    const amity = '1526021688838324360';
+    for (const id of [amity, 'dois', 'tres']) char(id, 'linha');
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const who of [amity, 'dois', 'tres']) {
+      expect(repo.events.join(id, who, 'aomori').ok).toBe(true);
+      clock.advance(1000);
+    }
+    expect(repo.events.removePlayer(id, amity).ok).toBe(false); // ainda em inscrições
+    repo.events.close(id);
+    const antes = repo.events.lineupOf(id, 'aomori');
+    const vaga = Object.entries(antes).find(([, v]) => v === amity)![0];
+
+    expect(aplicarLancamentos(repo).join('\n')).toContain('saida-regionais-amity: fora da aomori; capitania: DOIS');
+    const t = repo.events.teams(id).find((x) => x.team.id === 'aomori')!;
+    expect([t.captain?.discordId, t.members.length]).toEqual(['dois', 2]);
+    const depois = repo.events.lineupOf(id, 'aomori');
+    expect(depois[vaga as keyof typeof depois]).toMatch(/^bot:/);
+    for (const [s, v] of Object.entries(antes)) if (v === 'dois' || v === 'tres') expect(depois[s as keyof typeof depois]).toBe(v);
+    const vez = repo.events.teams(id).find((x) => x.team.id === 'aomori')!.captain?.discordId;
+    aplicarLancamentos(repo);
+    expect(repo.events.teams(id).find((x) => x.team.id === 'aomori')!.captain?.discordId).toBe(vez);
+  });
+
   it('relógio local: dia da semana e hora no fuso', () => {
     expect(localClock(Date.parse('2026-12-21T10:00:00-03:00'))).toEqual({ wd: 1, hour: 10 });
     expect(localClock(Date.parse('2026-12-21T01:30:00Z'))).toEqual({ wd: 0, hour: 22 });
