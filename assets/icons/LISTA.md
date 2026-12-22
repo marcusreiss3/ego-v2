@@ -179,3 +179,6 @@
 - `time-z.png` — Time Z, pentágono azul-noite com Z e borda violeta.
 - `selecao-sub20.png` — Seleção Sub-20, sol nascente, bola e flores de cerejeira.
 - `cinco-do-mundo.png` — Cinco do Mundo, globo dourado, cinco estrelas e bola de futebol.
+- `pagamento-pix.png` — PIX, celular azul com raio ciano e moeda de futebol.
+- `pagamento-cartao.png` — Cartão, dois cartões de banco em leque com chip dourado e bola.
+- `espaco-traco.png` — Espaço de traço, encaixe hexagonal com "+" dourado e raios ciano.
