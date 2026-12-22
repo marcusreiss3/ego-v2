@@ -40,7 +40,7 @@ Okita 30%), e o fechamento da semana sai no domingo às 9h. O dinheiro cai intei
 | `/ficha` | | `#ficha` |
 | Ficha enviada | Staff e administradores aprovam ou recusam | `#fichas-confirmadas` (só a Staff vê) |
 | Ficha aprovada | entram Registrado, 🗼・Em Tokyo (abre os canais de RP de Tokyo), Sem Clube e Japonês (quem já tem outro lugar, clube ou país fica como está), sai Sem Registro | `#fichas-resultados` e a DM do jogador |
-| Escola escolhida nos Regionais | entra a academia, sai a anterior; sair da escola tira | |
+| Escola escolhida nos Regionais (ou dada pela staff) | entra a academia, saem a anterior e o Sem Clube; sair da escola tira a academia e devolve o Sem Clube | |
 | Metrô (painel ou `/metro`) | ao embarcar, sai a cidade e entra o Caminho do destino; 5 minutos depois entra a cidade de destino | `Metrô` de Tokyo e de Kyoto; a viagem é no canal do trem |
 | Ficha resetada | volta Sem Registro, saem Registrado, a academia, o lugar do RP, Sem Clube e Japonês | |
 

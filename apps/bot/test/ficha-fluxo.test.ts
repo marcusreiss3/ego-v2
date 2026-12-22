@@ -58,9 +58,23 @@ it('ficha enviada cai no canal da staff; aprovada sai no público, com Registrad
   // entrar, trocar e sair sem esperar: vale a última
   void cargos.escola(UID, 'akudo');
   await cargos.escola(UID, 'kanau');
-  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo, SEM_CLUBE, CARGO_PAIS.japones, CARGO_ESCOLA.kanau]);
+  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo, CARGO_PAIS.japones, CARGO_ESCOLA.kanau]);
   await cargos.escola(UID, null);
-  expect([...roles]).toEqual([CARGOS.registrado, CARGO_LUGAR.tokyo, SEM_CLUBE, CARGO_PAIS.japones]);
+  const semEscola = [CARGOS.registrado, CARGO_LUGAR.tokyo, CARGO_PAIS.japones, SEM_CLUBE];
+  expect([...roles]).toEqual(semEscola);
+
+  // academia dada e tirada à mão pela staff
+  const foto = () => ({ id: UID, guild: { id: 'g' }, roles: { cache: new Set(roles) } }) as never;
+  let antes = foto();
+  roles.add(CARGO_ESCOLA.akudo);
+  await cargos.mudou(antes, foto());
+  expect(roles.has(SEM_CLUBE)).toBe(false);
+  await cargos.conferir();
+  expect(roles.has(SEM_CLUBE)).toBe(false);
+  antes = foto();
+  roles.delete(CARGO_ESCOLA.akudo);
+  await cargos.mudou(antes, foto());
+  expect([...roles]).toEqual(semEscola);
 
   // conferência do início repõe o que faltou
   roles.clear();

@@ -6,7 +6,7 @@ import { BL_RULES, BL_STATUS_LABEL, LINEUP_LABEL, type BlRole } from "@ego/conte
 import { BL_STAGES, dayKey, localClock, nextMonday, type BlEdition, type BlPayout, type BlStage, type BlStep, type Repo } from "@ego/db";
 import { ApplicationCommandOptionType, ChannelType, MessageFlags, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type StringSelectMenuInteraction } from "discord.js";
 import { BL_COLOR, abriuScreen, admScreen, anuncioCena, convocacaoCena, cortesScreen, fimCena, manhaCena, painelCena, rankingCena, regrasCena, resultadosScreen, roubosScreen, tabelaScreen, timesCenas, triosScreen, ultimaChamadaScreen } from "./bluelock-screens";
-import { SEM_CLUBE } from "./cargos";
+import { CHAMADA_EVENTOS, chamadaEventos } from "./cargos";
 import { noticeCard, ts } from "./event-screens";
 import { canalDeEventos } from "./events";
 import { isStaff } from "./staff";
@@ -78,7 +78,7 @@ export function setupBlueLock(repo: Repo, client: Client) {
   async function publicar(ed: BlEdition) {
     const c = await anuncioCena(repo, ed);
     // ensaio não chama ninguém
-    const msg = await post(ed, ed.data.test ? c : { ...c, parts: [...c.parts, text(`<@&${SEM_CLUBE}>`)] }, { roles: ed.data.test ? [] : [SEM_CLUBE] });
+    const msg = await post(ed, ed.data.test ? c : { ...c, parts: [...c.parts, text(chamadaEventos())] }, { roles: ed.data.test ? [] : CHAMADA_EVENTOS });
     if (msg && ed.channelId) B.setMessage(ed.id, ed.channelId, msg.id);
     return msg;
   }
@@ -94,7 +94,7 @@ export function setupBlueLock(repo: Repo, client: Client) {
       const ch = await client.channels.fetch(ed.channelId).catch(() => null);
       const msg = ch?.isTextBased() ? await ch.messages.fetch(ed.messageId).catch(() => null) : null;
       const c = await anuncioCena(repo, ed);
-      await msg?.edit({ ...cenaEdit(BL_COLOR, ed.data.test ? c : { ...c, parts: [...c.parts, text(`<@&${SEM_CLUBE}>`)] }), allowedMentions: { parse: [] } }).catch((err) => console.error("anúncio do blue lock:", err));
+      await msg?.edit({ ...cenaEdit(BL_COLOR, ed.data.test ? c : { ...c, parts: [...c.parts, text(chamadaEventos())] }), allowedMentions: { parse: [] } }).catch((err) => console.error("anúncio do blue lock:", err));
     }, 3000);
   }
 
@@ -286,7 +286,7 @@ export function setupBlueLock(repo: Repo, client: Client) {
       return i.reply(
         view(
           card(BL_COLOR, [
-            text(`## ${e("trofeu-bluelock")} ${test ? "Abrir o ensaio do Blue Lock?" : "Publicar o Blue Lock?"}\nO anúncio sai em <#${ch}>${test ? ", sem marcar ninguém" : " e marca o Sem Clube"}.\n${e("calendario-evento")} Teste de Entrada em **${dia.slice(8)}/${dia.slice(5, 7)}**.${test ? "\n-# Ensaio: depois das inscrições, use **/bluelockadm abrir** para jogar a fase na hora e **avancar** para passar à próxima." : ""}`),
+            text(`## ${e("trofeu-bluelock")} ${test ? "Abrir o ensaio do Blue Lock?" : "Publicar o Blue Lock?"}\nO anúncio sai em <#${ch}>${test ? ", sem marcar ninguém" : " e marca o Sem Clube e as academias"}.\n${e("calendario-evento")} Teste de Entrada em **${dia.slice(8)}/${dia.slice(5, 7)}**.${test ? "\n-# Ensaio: depois das inscrições, use **/bluelockadm abrir** para jogar a fase na hora e **avancar** para passar à próxima." : ""}`),
             row(btn(`bla|${i.user.id}|criar|${ch}|${dia}|${test ? 1 : 0}`, test ? "Abrir ensaio" : "Publicar", { style: ButtonStyle.Success, icon: "trofeu-bluelock" }), btn(`bla|${i.user.id}|x`, "Voltar")),
           ]),
           { ephemeral: true },

@@ -4,7 +4,7 @@
 
 import { REGIONAL_TEAMS } from "@ego/content";
 import type { Repo } from "@ego/db";
-import { RESTJSONErrorCodes, type Client, type Guild, type GuildMember } from "discord.js";
+import { RESTJSONErrorCodes, type Client, type Guild, type GuildMember, type PartialGuildMember } from "discord.js";
 
 export const CARGOS = {
   registrado: "1511395750553325769",
@@ -47,13 +47,6 @@ export const CARGO_PAIS = {
   italiano: "1514298216085196810",
 } as const;
 
-/** Com que a ficha começa: cada cargo só entra se a pessoa não tem nenhum do mesmo grupo. */
-const INICIAIS: { cargo: string; grupo: string[] }[] = [
-  { cargo: CARGO_LUGAR.tokyo, grupo: LUGARES },
-  { cargo: SEM_CLUBE, grupo: [SEM_CLUBE, ...Object.values(CARGO_CLUBE)] },
-  { cargo: CARGO_PAIS.japones, grupo: Object.values(CARGO_PAIS) },
-];
-
 /** Escola dos Jogos Regionais → cargo da academia. */
 export const CARGO_ESCOLA: Record<string, string> = {
   akudo: "1580645258004275351",
@@ -66,6 +59,16 @@ export const CARGO_ESCOLA: Record<string, string> = {
   matsukaze: "1580648133128622100",
 };
 const ESCOLAS = REGIONAL_TEAMS.map((t) => CARGO_ESCOLA[t.id]).filter(Boolean);
+/** Chamada geral dos eventos: quem está numa academia não tem o Sem Clube, então as duas partes são marcadas. */
+export const CHAMADA_EVENTOS: string[] = [SEM_CLUBE, ...ESCOLAS];
+export const chamadaEventos = () => CHAMADA_EVENTOS.map((r) => `<@&${r}>`).join(" ");
+
+/** Com que a ficha começa: cada cargo só entra se a pessoa não tem nenhum do mesmo grupo. */
+const INICIAIS: { cargo: string; grupo: string[] }[] = [
+  { cargo: CARGO_LUGAR.tokyo, grupo: LUGARES },
+  { cargo: SEM_CLUBE, grupo: [SEM_CLUBE, ...ESCOLAS, ...Object.values(CARGO_CLUBE)] },
+  { cargo: CARGO_PAIS.japones, grupo: Object.values(CARGO_PAIS) },
+];
 
 export interface Troca {
   add: string[];
@@ -80,10 +83,10 @@ export interface Troca {
 export const trocaRegistro = (): Troca => ({ add: [CARGOS.registrado], remove: [CARGOS.semRegistro], iniciais: true });
 /** Ficha apagada: volta ao começo, sem academia, sem os canais de RP e sem os cargos iniciais. */
 export const trocaReset = (): Troca => ({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, ...ESCOLAS, ...LUGARES, SEM_CLUBE, CARGO_PAIS.japones] });
-/** Uma academia por vez (null = saiu da escola). */
+/** Uma academia por vez (null = saiu da escola: volta o Sem Clube). */
 export function trocaEscola(team: string | null): Troca {
   const id = team ? CARGO_ESCOLA[team] : undefined;
-  return { add: id ? [id] : [], remove: ESCOLAS.filter((r) => r !== id) };
+  return { add: id ? [id] : [], remove: ESCOLAS.filter((r) => r !== id), iniciais: !id };
 }
 
 /** Um lugar por vez: entra o cargo novo, saem os outros. */
@@ -93,11 +96,13 @@ export const trocaLugar = (lugar: keyof typeof CARGO_LUGAR, vindoDe?: keyof type
   seTem: vindoDe && CARGO_LUGAR[vindoDe],
 });
 
-/** Só o que falta mudar: cargos que existem no servidor e que a pessoa ainda não tem (ou ainda tem). */
+/** Só o que falta mudar: cargos que existem no servidor e que a pessoa ainda não tem (ou ainda tem). Quem fica em academia perde o Sem Clube. */
 export function pendente(t: Troca, existe: (id: string) => boolean, tem: (id: string) => boolean): Troca {
   if (t.seTem && !tem(t.seTem)) return { add: [], remove: [] };
-  const inicio = t.iniciais ? INICIAIS.filter((i) => !i.grupo.some(tem)).map((i) => i.cargo) : [];
-  return { add: [...t.add, ...inicio].filter((r) => existe(r) && !tem(r)), remove: t.remove.filter((r) => existe(r) && tem(r)) };
+  const fica = (id: string) => t.add.includes(id) || (tem(id) && !t.remove.includes(id));
+  const inicio = t.iniciais ? INICIAIS.filter((i) => !i.grupo.some(fica)).map((i) => i.cargo) : [];
+  const sai = ESCOLAS.some(fica) && !t.remove.includes(SEM_CLUBE) ? [...t.remove, SEM_CLUBE] : t.remove;
+  return { add: [...t.add, ...inicio].filter((r) => existe(r) && !tem(r)), remove: sai.filter((r) => existe(r) && tem(r)) };
 }
 
 /** ausente = a pessoa saiu do servidor. */
@@ -150,9 +155,10 @@ export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
     const escola = new Map(ev ? repo.events.teams(ev.id).flatMap((t) => t.members.map((x) => [x.discordId, t.team.id] as const)) : []);
     let n = 0;
     for (const m of (await g.members.fetch()).values()) {
-      if (!fichas.has(m.id) && !m.roles.cache.has(CARGOS.registrado)) continue;
+      const registrado = fichas.has(m.id) || m.roles.cache.has(CARGOS.registrado);
+      if (!registrado && !ESCOLAS.some((r) => m.roles.cache.has(r))) continue;
       try {
-        let mudou = await aplicar(m, trocaRegistro(), "ficha aprovada");
+        let mudou = await aplicar(m, registrado ? trocaRegistro() : { add: [], remove: [] }, registrado ? "ficha aprovada" : "está em uma academia");
         const t = escola.get(m.id);
         if (t) mudou = (await aplicar(m, trocaEscola(t), "escola nos Jogos Regionais")) || mudou;
         if (mudou) n++;
@@ -176,6 +182,13 @@ export function setupCargos(repo: Repo, client: Client, fichaChannel: string) {
       const ev = repo.events.active();
       const entry = ev && repo.events.entryOf(ev.id, m.id);
       if (entry) await trocar(m.id, trocaEscola(entry.team), "voltou com escola");
+    },
+    /** Academia dada ou tirada à mão pela staff: o Sem Clube acompanha (quem teve a ficha resetada não recebe de volta). */
+    async mudou(antes: GuildMember | PartialGuildMember, depois: GuildMember) {
+      if (!ESCOLAS.some((r) => antes.roles.cache.has(r) !== depois.roles.cache.has(r))) return;
+      if ((await servidor())?.id !== depois.guild.id) return;
+      const dentro = ESCOLAS.some((r) => depois.roles.cache.has(r));
+      await trocar(depois.id, dentro ? { add: [], remove: [] } : { add: [], remove: [], iniciais: true, seTem: CARGOS.registrado }, dentro ? "entrou em uma academia" : "saiu da academia");
     },
     conferir,
   };

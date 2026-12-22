@@ -329,6 +329,7 @@ client.once(Events.ClientReady, async (c) => {
 client.on(Events.MessageCreate, (m) => boost.onMessage(m));
 client.on(Events.MessageCreate, (m) => void honeypot.onMessage(m));
 client.on(Events.GuildMemberUpdate, (old, m) => boost.onMemberUpdate(old, m));
+client.on(Events.GuildMemberUpdate, (old, m) => void cargos.mudou(old, m).catch((err) => console.error("cargos da academia:", err)));
 client.on(Events.GuildMemberRemove, (m) => boost.onMemberRemove(m));
 client.on(Events.GuildUpdate, (old, g) => boost.onGuildUpdate(old, g));
 client.on(Events.GuildMemberAdd, (m) => void welcome.onMemberAdd(m).catch((err) => console.error("boas-vindas:", err)));

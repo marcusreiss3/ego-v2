@@ -9,7 +9,7 @@ import { hex } from "./art/kit";
 import { faixaArt, faixaFixa } from "./art/telas";
 import { escalacaoArt, escolasArt, gruposArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
 import { BANNER, announceScreen, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, tableScreen, teamName } from "./event-screens";
-import { SEM_CLUBE } from "./cargos";
+import { chamadaEventos } from "./cargos";
 import { comArte, text, type Cena } from "./ui";
 
 const asset = (f: string) => new AttachmentBuilder(fileURLToPath(new URL(`../assets/${f}`, import.meta.url)), { name: f });
@@ -29,8 +29,8 @@ export async function announceCena(repo: Repo, ev: EventRow): Promise<Cena> {
   const times = repo.events.teams(ev.id);
   const rotulo = ev.status === "inscricoes" ? "Inscrições abertas" : ev.status === "cancelado" ? "Evento cancelado" : ev.status === "encerrado" ? "Evento encerrado" : "Inscrições encerradas";
   const c = await comArte("regionais", `Jogos Regionais, ${rotulo.toLowerCase()}: ${times.map((t) => `${t.team.name} ${t.members.length}/${EVENT_RULES.teamMax}`).join(", ")}`, () => escolasArt(times, rotulo), (art) => announceScreen(repo, ev, art));
-  // marca o Sem Clube: a linha fica nas edições do anúncio, mas só o envio notifica
-  const marca = text(`<@&${SEM_CLUBE}>`);
+  // marca o Sem Clube e as academias: a linha fica nas edições do anúncio, mas só o envio notifica
+  const marca = text(chamadaEventos());
   if (!c.files.length) return { ...c, parts: [...c.parts, marca], files: [asset(BANNER.regionais)] };
   const p = await posterRegional(repo, ev);
   return { parts: [...p.parts, ...c.parts, marca], files: [...p.files, ...c.files] };

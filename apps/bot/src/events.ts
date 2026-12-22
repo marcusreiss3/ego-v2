@@ -31,7 +31,7 @@ import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
 import type { BlueLock } from "./bluelock";
-import { CARGO_ESCOLA, SEM_CLUBE, type Cargos } from "./cargos";
+import { CARGO_ESCOLA, CHAMADA_EVENTOS, SEM_CLUBE, type Cargos } from "./cargos";
 import { isStaff } from "./staff";
 import { BAD, ButtonStyle, OK, btn, card, cenaEdit, responder, e, edit, mostrar, notice, row, text, view, type Cena, type Part } from "./ui";
 
@@ -181,10 +181,10 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
 
   // ---------- relógio do evento ----------
 
-  /** Publica o anúncio do evento recém-criado (marcando o Sem Clube) e guarda a mensagem para as edições. */
+  /** Publica o anúncio do evento recém-criado (marcando o Sem Clube e as academias) e guarda a mensagem para as edições. */
   async function publish(ev: EventRow) {
     const anuncio = await announceCena(repo, ev);
-    const msg = await post(ev, anuncio.parts, EVENT_COLOR, { roles: [SEM_CLUBE], anexos: anuncio.files });
+    const msg = await post(ev, anuncio.parts, EVENT_COLOR, { roles: CHAMADA_EVENTOS, anexos: anuncio.files });
     if (msg) repo.events.setMessage(ev.id, msg.channelId, msg.id);
     return msg;
   }

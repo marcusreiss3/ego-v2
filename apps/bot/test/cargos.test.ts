@@ -17,9 +17,13 @@ describe('cargos', () => {
   it('trocar de escola tira a antiga; sair tira todas; resetar volta para Sem Registro', () => {
     const tem = new Set<string>([CARGO_ESCOLA.akudo, CARGOS.registrado, CARGO_LUGAR.tokyo, SEM_CLUBE, CARGO_PAIS.japones]);
     const p = (t: Parameters<typeof pendente>[0]) => pendente(t, () => true, (r) => tem.has(r));
-    expect(p(trocaEscola('kanau'))).toEqual({ add: [CARGO_ESCOLA.kanau], remove: [CARGO_ESCOLA.akudo] });
+    expect(p(trocaEscola('kanau'))).toEqual({ add: [CARGO_ESCOLA.kanau], remove: [CARGO_ESCOLA.akudo, SEM_CLUBE] });
     expect(p(trocaEscola(null))).toEqual({ add: [], remove: [CARGO_ESCOLA.akudo] });
+    expect(p(trocaRegistro())).toEqual({ add: [], remove: [SEM_CLUBE] }); // está em academia
+    tem.delete(SEM_CLUBE);
     expect(p(trocaRegistro())).toEqual({ add: [], remove: [] });
+    expect(p(trocaEscola(null))).toEqual({ add: [SEM_CLUBE], remove: [CARGO_ESCOLA.akudo] });
+    tem.add(SEM_CLUBE);
     expect(p(trocaReset())).toEqual({ add: [CARGOS.semRegistro], remove: [CARGOS.registrado, CARGO_ESCOLA.akudo, CARGO_LUGAR.tokyo, SEM_CLUBE, CARGO_PAIS.japones] });
   });
 
