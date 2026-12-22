@@ -46,6 +46,13 @@ export const SHOT = {
   keeperCritReposicao: 2,
 } as const;
 
+/** Falta no desarme errado dentro da própria área: vira pênalti. Falha crítica no dado é sempre falta. */
+export const FOUL = {
+  tackle: 0.35,
+  /** Carrinho e técnicas que derrubam. */
+  slide: 0.5,
+} as const;
+
 export const STATUS = {
   desequilibrado: -2,
   marcado: -1,
@@ -158,3 +165,5 @@ export const DICE_BY_RARITY: Record<Rarity, { critMin: number; noFumble: boolean
 
 /** Tempo de decisão do jogador por turno (depois dele a IA joga). Eram 30 s: na partida oficial, de relógio corrido, dava para fazer cera. */
 export const HUMAN_TURN_MS = 20_000;
+/** Tempo para escolher o canto (ou o pulo) em cada pênalti. */
+export const PENALTY_TURN_MS = 15_000;

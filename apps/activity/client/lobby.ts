@@ -482,6 +482,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
         ${pick.kind === "bots" ? `<div class="diffs">${DIFFICULTIES.map(diffBtn).join("")}</div>` : `<div class="note">Sem equipamento, só moedas e XP</div>`}
         ${seatsHtml(msg)}
         <button class="play" id="lobbyPlay" ${busy ? "disabled" : ""}>${icon(ACTION_ICON.confirmar)}${busy ? (msg.inMatch ? "Partida em andamento" : "Partida em andamento (assistindo)") : "Jogar"}</button>
+        <button class="seg pens-btn" id="lobbyPens" ${busy ? "disabled" : ""} title="Você bate e defende; sem recompensa">${icon("bola", "ico sm")}Só pênaltis <small>${pick.kind === "bots" ? "contra o goleiro bot" : "um time contra o outro"} · sem recompensa</small></button>
       </div>
       <div class="sec">
         <h3>${icon("treino")}Treinos focados <small>8 tentativas · material de equipamento</small></h3>
@@ -511,7 +512,9 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
     const mine = (msg.seats ?? []).find((x) => x.you)?.seat;
     send({ type: "seat", seat: b.dataset.seat === mine ? null : b.dataset.seat });
   }));
-  $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
+  const cfg = () => ({ mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo });
+  $("lobbyPlay").onclick = () => send({ type: "start", cfg: cfg() });
+  $("lobbyPens").onclick = () => send({ type: "start", cfg: { ...cfg(), pens: true } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
   if (msg.bluelock) bindBlueLock(root, msg.bluelock, send);
   if (msg.event?.team) bindSpots(root, msg.event.team, () => renderLobby(lastLobby ?? msg, send), send);

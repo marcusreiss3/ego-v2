@@ -16,3 +16,4 @@ export * from './roster';
 export * from './lessons';
 export * from './prova';
 export * from './pega';
+export * from './penaltis';

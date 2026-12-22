@@ -1,10 +1,10 @@
 import * as THREE from "three";
 import { FLOW_EFFECT_COLORS, STAMINA, auraColors, getCosmetic, type Area, type ModeConfig } from "@ego/content";
-import type { Cell, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
+import type { Cell, MatchEvent, MatchState, PlayerState, StatusId, Team } from "@ego/rules";
 import { Arena, type Placar } from "./arena";
 import { iconImage, STATUS_ICON } from "./icons";
 import { makePortrait } from "./portrait";
-import { ENTRADA_MS } from "./timing";
+import { ENTRADA_MS, PENALTI_MS, PEN_BALL_MS, PEN_RUN_MS } from "./timing";
 import { Fita, Particulas, ajustarEscala, coroa, decalque, feixe, placa, texturas } from "./fx3d";
 
 const S = 2; // tamanho de uma casa em unidades do mundo
@@ -648,6 +648,79 @@ export class Stage {
       this.ball.position.y += Math.sin(k * Math.PI) * h;
       this.ball.rotation.z -= 0.35;
       this.ball.rotation.x += 0.12;
+    });
+    this.ballFlying = false;
+  }
+
+  // ---------- pênaltis ----------
+
+  /** Câmera baixa atrás do batedor durante a disputa; volta ao normal no fim. */
+  camPenalti(on: boolean) {
+    this.yawOffset = 0;
+    this.zoom = 1;
+    this.pitch = on ? 0.36 : 0.62;
+  }
+
+  /** Enquadra o batedor e o gol inteiro. */
+  focusPenalti(shooter: string | null) {
+    this.followBall = false;
+    const t = shooter ? this.tokens.get(shooter) : null;
+    if (t) {
+      // na disputa os dois times batem no gol da direita; na falta em jogo, cada um no que ataca
+      const dir = Math.sign(cellToWorld(t.p.pos).x) || 1;
+      this.focusTarget.set(dir * cellToWorld({ x: W - 3, y: 0 }).x, 0, 0);
+      t.face(new THREE.Vector3(dir, 0, 0));
+    }
+    this.distTarget = 10;
+  }
+
+  /** Corrida, chute e pulo do goleiro. A bola sai na mesma hora em que ele pula. */
+  async penalti(e: Extract<MatchEvent, { t: "penalti" }>) {
+    const k = this.tokens.get(e.shooter), g = this.tokens.get(e.keeper);
+    if (!k || !g) return wait(PENALTI_MS);
+    // ponto do gol de cada zona (3 casas de largura, trave a 2,3 de altura)
+    // `dir`: lado do gol. Esquerda e direita são as de quem bate
+    const dir = Math.sign(g.group.position.x) || 1;
+    const ponto = (z: number) => ({ y: z < 3 ? 1.75 : 0.35, z: dir * ((z % 3) - 1) * 2.15 });
+    const alvo = ponto(e.zone), pulo = ponto(e.guess);
+    const linha = (W * S) / 2;
+    const fora = e.result === "fora";
+    const fim = new THREE.Vector3(dir * (linha + 0.9), alvo.y, alvo.z);
+    if (fora) {
+      // baixo no canto passa ao lado da trave; o resto sobe demais
+      if (e.zone === 3 || e.zone === 5) fim.z = Math.sign(alvo.z) * 4;
+      else fim.y = 3.5;
+      fim.x += dir * 1.2;
+    }
+    if (e.result === "defesa") fim.x = dir * (linha - 1.6);
+
+    const casa = k.group.position.clone();
+    k.face(new THREE.Vector3(dir, 0, 0));
+    this.ballHolder = null;
+    this.ballFlying = true;
+    const bola = casa.clone().add(new THREE.Vector3(dir * 1.08, 0.22, 0));
+    this.ball.position.copy(bola);
+    await tween(PEN_RUN_MS, (t) => { k.group.position.x = casa.x + dir * (t < 0.45 ? -1.5 * ease(t / 0.45) : -1.5 + 1.75 * ease((t - 0.45) / 0.55)); });
+
+    // na defesa ele alcança a bola; no gol pelo mesmo canto, chega atrasado
+    const de = g.group.position.clone();
+    const vai = e.result === "defesa" ? alvo : pulo;
+    const alcance = e.result !== "defesa" && e.guess === e.zone ? 0.55 : 1;
+    await tween(PEN_BALL_MS, (t) => {
+      this.ball.position.lerpVectors(bola, fim, t);
+      this.ball.position.y += Math.sin(t * Math.PI) * 0.25;
+      this.ball.rotation.z -= 0.4;
+      const d = ease(t);
+      g.group.position.z = de.z + (vai.z - de.z) * d * alcance;
+      g.figure.position.y = (vai.y > 1 ? 1.15 : 0.5) * d;
+      g.figure.rotation.z = dir * 1.2 * d;
+    });
+    const rebote = this.ball.position.clone();
+    const lado = Math.sign(alvo.z) || 1;
+    await tween(PENALTI_MS - PEN_RUN_MS - PEN_BALL_MS, (t) => {
+      if (e.result === "defesa") this.ball.position.set(rebote.x - dir * 2.2 * t, Math.max(0.22, rebote.y * (1 - t) + Math.sin(t * Math.PI) * 0.5), rebote.z + lado * 1.4 * t);
+      else if (!fora) this.ball.position.y = Math.max(0.22, rebote.y * (1 - t * t));
+      else this.ball.position.x = rebote.x + dir * 2.5 * t;
     });
     this.ballFlying = false;
   }

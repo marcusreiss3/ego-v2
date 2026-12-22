@@ -316,3 +316,11 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - **Dado**: o resultado fica 1,2 s parado (`ROLL_READ_MS` em `apps/activity/client/timing.ts`; o servidor usa o mesmo tempo). As últimas rolagens ficam no canto de cima, à esquerda (`#dados`): 5 no PC, 3 no celular.
 - **`/personagem`** (`apps/bot/src/personagem.ts`, tabela `ficha_swap`): troca de nome, aparência ou os dois, com análise no canal das fichas. Uma troca aprovada a cada `FICHA_RULES.swapDays` (14) dias; recusa e cancelamento não contam.
+
+## Pênaltis jogáveis (22/12/2026)
+
+- **Regras** em `packages/rules/src/penaltis.ts`: 5 cobranças de cada lado e depois alternadas, só com Finalização e Reflexo (técnicas e equipamento não entram). Números em `PENALTY`. Partida simulada pelo bot continua em `shootout`.
+- **Partidas oficiais**: empate no mata-mata dos Regionais e do Blue Lock (depois do gol de ouro, na Batalha de Rivais) abre a disputa em vez de sortear. Cada um bate a própria cobrança; goleiro humano escolhe o pulo; o resto é da IA. A premiação só sai no fim da disputa.
+- **Avulsa**: botão **Só pênaltis** no saguão, sem recompensa. Os humanos do time se revezam para bater e defender. Atalho de teste: `?dev=Nome&mode=5v5&pens=1`.
+- **Conferir**: `apps/activity/scripts/penaltis-e2e.ts` (avulsa com dois jogadores e semifinal empatada).
+- **Falta na área**: desarme errado dentro da própria área pode virar pênalti no meio do jogo (`FOUL` em `packages/content/src/rules.ts`: 35%, carrinho 50%, falha crítica sempre). Quem sofreu bate; com o tempo esgotado, a cobrança ainda acontece. `applyTurn` marca (`match.penalty`), `takePenalty` cobra. As escolhas ficam em `room.spot`, fora do estado enviado. No simulador, com bots: cerca de 1 a cada 16 partidas (campo `penalties` do `sim`).

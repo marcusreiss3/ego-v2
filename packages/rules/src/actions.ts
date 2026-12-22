@@ -1,6 +1,6 @@
 // Resolução das ações (docs/PLANO.md 3.3–3.8) com passivas, reações e técnicas (seção 7).
 
-import { FLOW, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
+import { FLOW, FOUL, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
 import { capMods, check, opposed, rollDie, type Adv, type Mod, type Side } from './dice';
 import { applyEffects, applyStatus, hasSpecial, ignores, markedCellBonus, passiveAfterRoll, rangeBonus } from './effects';
 import {
@@ -35,6 +35,8 @@ export interface Ctx {
   goal: Team | null;
   /** Resultado da última jogada principal (para efeitos de técnica ao acertar/errar). */
   ok: boolean | null;
+  /** Quem sofreu falta na área neste turno (vira pênalti). */
+  foul?: string;
 }
 
 // ---------- utilidades ----------
@@ -523,7 +525,7 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
   return `${p.name}: chute defendido por ${k.name}`;
 }
 
-function scoreGoal(ctx: Ctx, scorer: PlayerState): void {
+export function scoreGoal(ctx: Ctx, scorer: PlayerState): void {
   const s = ctx.s;
   s.score[scorer.team]++;
   scorer.stats.goals++;
@@ -655,11 +657,15 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
 
 // ---------- desarme ----------
 
+/** Chance de um desarme errado daqui virar pênalti (0 fora da própria área). */
+export const foulRisk = (s: MatchState, p: PlayerState, slide = false): number => (inArea(p.pos, p.team, modeOf(s)) ? (slide ? FOUL.slide : FOUL.tackle) : 0);
+
 export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[] = [], slide = false): string {
   const o = getPlayer(ctx.s, targetId);
   const protecting = hasStatus(o, 'protegendo');
   const r = duel(ctx, { label: slide ? 'Carrinho' : 'Desarme', atk: p, atkAttr: 'defesa', atkTag: 'desarme', def: o, defAttr: protecting ? o.attrs.fisico + 3 : 'drible', defTag: 'protecao', trigger: 'desarme_contra', atkExtra: extra });
   p.stats.tackles++;
+  const risk = foulRisk(ctx.s, p, slide);
   ctx.ok = r.success;
   if (r.success) {
     p.stats.tacklesOk++;
@@ -678,6 +684,12 @@ export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[
   }
   if (slide) knockDown(ctx, p);
   else addStatus(p, 'desequilibrado');
+  // desarme errado dentro da própria área pode derrubar o atacante: o turno termina e o pênalti é marcado
+  if (risk && ctx.s.ball.holder === o.id && (r.atk.die.fumble || ctx.rng() < risk)) {
+    ctx.foul = o.id;
+    ctx.ev.push({ t: 'text', text: `Falta de ${p.name} na área: PÊNALTI!`, tone: 'bad' });
+    return `Pênalti: falta de ${p.name} em ${o.name}`;
+  }
   ctx.ev.push({ t: 'text', text: `${o.name} escapa do desarme`, tone: 'bad' });
   return `${p.name}: errou o desarme`;
 }

@@ -8,6 +8,10 @@ export const ROLL_SPIN_MS = 520;
 /** Resultado parado na tela, para dar tempo de ler a conta. */
 export const ROLL_READ_MS = 1200;
 export const ROLL_MS = ROLL_SPIN_MS + ROLL_READ_MS + 100;
+/** Pênalti: corrida até a bola, chute e um instante para ver o resultado. */
+export const PEN_RUN_MS = 650;
+export const PEN_BALL_MS = 480;
+export const PENALTI_MS = PEN_RUN_MS + PEN_BALL_MS + 350;
 export const CUTIN_MS = 1250;
 export const AWAKEN_MS = 1850;
 /** Câmera em quem tem Animação de Entrada, no apito inicial. */
@@ -32,6 +36,8 @@ export function eventMs(e: MatchEvent): number {
       return e.awakening ? AWAKEN_MS : CUTIN_MS;
     case 'text':
       return e.tone === 'goal' ? 2200 : 800;
+    case 'penalti':
+      return PENALTI_MS;
     case 'goal':
       return 300;
     case 'status':

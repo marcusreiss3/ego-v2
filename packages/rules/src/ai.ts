@@ -1,7 +1,7 @@
 // IA dos bots: escolhe movimento + técnica de apoio + ação + reação + Fluxo (docs/PLANO.md fase 4).
 
 import { getTechnique, type ModeConfig, type RollTag } from '@ego/content';
-import { dribbleDest, holderOf } from './actions';
+import { dribbleDest, foulRisk, holderOf } from './actions';
 import { bestShotZone, dribbleChance, passChance, shotChance, tackleChance, withPos } from './chances';
 import { effectiveTech } from './effects';
 import { attackDir, attackGoalX, cheb, eq, getPlayer, goalDistance, inArea, inFinalThird, inWing, isFree, midY, opponents, ownGoalX, teammates } from './grid';
@@ -323,7 +323,8 @@ function offBall(s: MatchState, p: PlayerState): TurnInput {
       const at = mv ?? p.pos;
       const c = withPos(s, p, at, () => (cheb(at, holder.pos) === 1 && !holder.keeper ? tackleChance(s, p, holder.id) : 0));
       // sem fôlego, só marca (recupera) em vez do bote
-      if (c > 0.33 && p.folego > 20) return { move: mv, action: { kind: 'desarme', target: holder.id } };
+      // na própria área o bote errado pode virar pênalti: só vai com chance melhor
+      if (c > (foulRisk(s, { ...p, pos: at }) ? 0.42 : 0.33) && p.folego > 20) return { move: mv, action: { kind: 'desarme', target: holder.id } };
       return { move: mv, action: { kind: 'marcar', target: holder.id } };
     }
     return { move: stepToward(s, p, holder.pos), action: { kind: 'nada' } };
