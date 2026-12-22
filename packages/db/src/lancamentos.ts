@@ -97,6 +97,15 @@ export const LANCAMENTOS: Lancamento[] = [
   devolverGiros('1526021688838324360', 1),
   devolverGiros('1389063979799806123', 2),
   devolverGiros('788798093884653600', 1),
+  {
+    // pedido do dono: Moldura Prisma na própria conta, já equipada
+    id: 'moldura-prisma-935974318523961354',
+    aplicar(repo) {
+      const uid = '935974318523961354';
+      for (const r of [repo.premium.grant(uid, 'moldura-prisma', 'staff'), repo.premium.equip(uid, 'moldura-prisma')]) if (!r.ok) throw new Error(r.error);
+      return 'Moldura Prisma entregue e equipada';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

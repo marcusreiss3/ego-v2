@@ -77,7 +77,7 @@ import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
 import { contar, faiscas, festa } from "./festa";
 import { irNivel, ligarTrilha, passTab, premio, rolarTrilha } from "./passe";
 import { missoesTela, poseDe, type MissionPeriodView } from "./missoes";
-import { bindTryOn, hideTryOn } from "./tryon";
+import { bindTryOn, brilhoMoldura, hideTryOn } from "./tryon";
 import { ligarVitrine } from "./vitrine";
 import { cartazes, collectionSection, flipAll, flipCard, hiddenCount, left, lojaHero, packModal, packsSection, passBuyModal, resetModal, weeklyBuyModal, weeklyTab, type Compra, type PassView, type StorePremium, type WeeklyView } from "./store";
 
@@ -641,7 +641,7 @@ function profile(c: Char) {
   const frame = getCosmetic(s.premium.equipped.moldura);
   const nas = nomeCamisa(c.name);
   const foto = ph
-    ? `<div class="jg-foto ${frame ? `cframe fx-${frame.fx}` : ""}" style="${frame ? `--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}"><img src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo></div>`
+    ? `<div class="jg-foto ${frame ? `cframe fx-${frame.fx}` : ""}" style="${frame ? `--c1:${frame.preview.colors[0]};--c2:${frame.preview.colors[1]}` : ""}"><img src="${ph}" alt="Aparência de ${esc(c.name)}" data-photo>${brilhoMoldura(frame?.fx)}</div>`
     : `<div class="jg-cam ${mulher() ? "mulher" : ""}" style="--n:${Math.min(1, 7 / nas.length)}"><img src="${figura("camisa")}" alt=""><b>${esc(nas)}</b><i>${c.level}</i></div>`;
   const cansa = (st.tired / st.max) * 100;
   return `<section class="jg" style="${RVAR(l.rarity)}">
