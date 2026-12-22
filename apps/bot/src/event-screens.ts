@@ -329,7 +329,7 @@ function groupBlock(repo: Repo, ev: EventRow, g: "A" | "B"): string {
       const t = teams.find((x) => x.team.id === id)!;
       const people = t.members.length ? t.members.map((m) => m.name).join(", ") : "elenco de bots da escola";
       const bots = EVENT_RULES.lineMax - Math.min(t.line, EVENT_RULES.lineMax) + EVENT_RULES.keeperMax - Math.min(t.keepers, EVENT_RULES.keeperMax);
-      return `${crestE(id)} **${t.team.name}** \`${t.team.tag}\` · ${people}${t.members.length && bots ? ` · *+${bots} bot${bots > 1 ? "s" : ""}*` : ""}`;
+      return `${crestE(id)} **${t.team.name}**\n-# ${people}${t.members.length && bots ? ` · +${bots} bot${bots > 1 ? "s" : ""}` : ""}`;
     })
     .join("\n");
 }
@@ -363,32 +363,67 @@ function roundsBlock(repo: Repo, ev: EventRow, compact = false): string {
   return out.join(compact ? "\n" : "\n\n");
 }
 
-/** Publicado quando as inscrições fecham: grupos sorteados, agenda completa (até a final) e a arte da 1ª rodada. */
-export function groupsScreen(repo: Repo, ev: EventRow, art?: Part): { parts: Part[]; art: ArtSpec } {
+/** Os jogos do evento (grupos e mata-mata previsto) no formato da arte. */
+export function eventArtMatches(repo: Repo, ev: EventRow): ArtMatch[] {
   const ms = repo.events.matches(ev.id).filter((m) => m.stage === "A" || m.stage === "B");
+  return [...ms.map((m) => ({ ...artOf(m), tag: `R${m.round} · ${stageTag(m)}` })), ...repo.events.plannedKnockout(ev.id).map(artOfPlanned)];
+}
+
+const fuso = () => process.env.EGO_TZ || "America/Sao_Paulo";
+const diaMes = (ms: number) => new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", timeZone: fuso() }).format(ms);
+/** "22, 23 e 24/12" (ou "30/12, 31/12 e 01/01" quando vira o mês). */
+export function diasText(times: number[]): string {
+  const dias = [...new Set(times.map(diaMes))];
+  const mesmoMes = new Set(dias.map((d) => d.slice(3))).size === 1;
+  const l = dias.map((d, i) => (mesmoMes && i < dias.length - 1 ? d.slice(0, 2) : d));
+  return l.length > 1 ? `${l.slice(0, -1).join(", ")} e ${l.at(-1)}` : (l[0] ?? "");
+}
+
+/** Datas do torneio em poucas linhas: com janela, o horário aparece uma vez só; sem ela, uma linha por rodada. */
+function datesBlock(repo: Repo, ev: EventRow, times: number[]): string {
   const ko = repo.events.plannedKnockout(ev.id);
-  return {
-    parts: [
-      ...(art ? [art] : []),
-      text(`${art ? "" : `## ${e("trofeu-regional")} GRUPOS SORTEADOS — JOGOS REGIONAIS\n`}-# Inscrições encerradas · sorteio feito pelo bot · ${repo.events.entries(ev.id).length} inscritos`),
-      text(`Oito escolas, dois grupos, uma taça. Os dois melhores de cada grupo vão às **semifinais**; os vencedores decidem tudo na **final**.`),
-      sep(),
-      text(`**${e("trofeu-regional")} Grupo A**\n${groupBlock(repo, ev, "A")}`),
-      text(`**${e("trofeu-regional")} Grupo B**\n${groupBlock(repo, ev, "B")}`),
-      sep(),
-      text(`**${e("calendario-evento")} Cronograma completo** · horários no seu fuso\n${roundsBlock(repo, ev, true)}`),
-      text(`-# ${repo.events.windowMs(ev) ? "A sala abre no começo da janela, na Activity → Eventos. A partida começa quando a maioria de cada escola aceitar, ou sozinha no limite" : `A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos`}. Capitães: montem a escalação (inscritos e bots da escola).`),
-      gallery("attachment://cronograma.webp"),
-      row(btn("ev|-|minha", "Minha partida", { style: ButtonStyle.Primary, icon: "apito" }), btn("ev|-|jogar", "Abrir Activity", { icon: "bola" }), btn("ev|-|tabela", "Tabela", { icon: "ranking" })),
-    ],
-    art: {
-      file: "cronograma.webp",
-      title: "Cronograma",
-      janelaMs: repo.events.windowMs(ev),
-      subtitle: "Jogos Regionais · grupos, semifinais e final",
-      matches: [...ms.map((m) => ({ ...artOf(m), tag: `R${m.round} · ${stageTag(m)}` })), ...ko.map(artOfPlanned)],
-    },
-  };
+  const semi = ko.find((k) => k.stage === "semi")?.at;
+  const final = ko.find((k) => k.stage === "final")?.at;
+  const janela = repo.events.windowMs(ev);
+  const taca = e("trofeu-copa");
+  const todos = [...times, semi, final].filter((t): t is number => t != null);
+  const hora = (t: number) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: fuso() }).format(t);
+  if (janela && new Set(todos.map(hora)).size === 1)
+    return [`**${e("calendario-evento")} Datas** · sempre das ${ts(times[0], "t")} às ${ts(times[0] + janela, "t")}`, `**${diasText(times)}** · fase de grupos`, semi ? `**${diasText([semi])}** · semifinais` : "", final ? `**${diasText([final])}** · final ${taca}` : ""].filter(Boolean).join("\n");
+  return [`**${e("calendario-evento")} Datas** · horários no seu fuso`, ...times.map((t, i) => `**${ordinal(i + 1)} rodada** · ${quando(repo, ev, t)}`), semi ? `**Semifinais** · ${quando(repo, ev, semi)}` : "", final ? `**Final** ${taca} · ${quando(repo, ev, final)}` : ""].filter(Boolean).join("\n");
+}
+
+/**
+ * Publicado quando as inscrições fecham: a arte dos grupos, os jogos da 1ª rodada e as datas. O resto fica nos
+ * botões (Cronograma, Elencos, Tabela), para a mensagem caber numa olhada no celular.
+ */
+export function groupsScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
+  const ms = repo.events.matches(ev.id).filter((m) => m.stage === "A" || m.stage === "B");
+  const times = [...new Set(ms.map((m) => m.scheduledAt))].sort((a, b) => a - b);
+  const grupo = (g: "A" | "B") => `**Grupo ${g}** · ${(ev.data.groups?.[g] ?? []).map((id) => `${crestE(id)} ${teamName(id)}`).join(" · ")}`;
+  return [
+    ...(art ? [art] : [text(`## ${e("trofeu-regional")} Grupos sorteados · Jogos Regionais\n-# Os 2 melhores de cada grupo vão às semifinais\n${grupo("A")}\n${grupo("B")}`), sep()]),
+    text(`**${e("apito")} 1ª rodada** · ${ts(times[0], "R")}\n${ms.filter((m) => m.scheduledAt === times[0]).map((m) => `${teamMd(m.home)} × **${teamName(m.away)}** ${crestE(m.away)}`).join("\n")}`),
+    sep(),
+    text(datesBlock(repo, ev, times)),
+    text(`-# ${repo.events.windowMs(ev) ? "A partida começa quando a maioria de cada escola aceitar, ou sozinha no fim do horário" : `A sala de cada partida abre ${EVENT_RULES.roomOpensMs / 60_000} min antes, na Activity → Eventos`}. Capitães: montem a escalação.`),
+    row(
+      btn("ev|-|minha", "Minha partida", { style: ButtonStyle.Primary, icon: "apito" }),
+      btn("ev|-|agenda", "Cronograma", { icon: "calendario-evento" }),
+      btn("ev|-|elencos", "Elencos", { icon: "check-in" }),
+      btn("ev|-|tabela", "Tabela", { icon: "ranking" }),
+      btn("ev|-|jogar", "Abrir Activity", { icon: "bola" }),
+    ),
+  ];
+}
+
+/** Quem joga por cada escola (botão Elencos, só para quem clicou). */
+export function rostersScreen(repo: Repo, ev: EventRow): Part[] {
+  if (!ev.data.groups) return [text(`## ${e("check-in")} Elencos\nOs elencos saem quando as inscrições fecharem (${ts(ev.closesAt, "R")}).`)];
+  return [
+    text(`## ${e("check-in")} Elencos\n-# Jogos Regionais · ${repo.events.entries(ev.id).length} inscritos`),
+    ...(["A", "B"] as const).flatMap((g) => [sep(), text(`**${e("trofeu-regional")} Grupo ${g}**\n${groupBlock(repo, ev, g)}`)]),
+  ];
 }
 
 export function scheduleScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {

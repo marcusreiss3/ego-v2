@@ -24,6 +24,7 @@ import {
   championScreen,
   lastCallScreen,
   noticeCard,
+  rostersScreen,
   roundCallScreen,
   teamName,
   ts,
@@ -240,7 +241,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
   async function onClosed(ev: EventRow) {
     refreshAnnouncement(ev.id);
     const s = await groupsCena(repo, ev);
-    await post(ev, s.parts, LIVE_COLOR, { art: await render(s.art), anexos: s.files });
+    await post(ev, s.parts, LIVE_COLOR, { anexos: s.files });
   }
 
   async function onAdvance(ev: EventRow, step: "semis" | "final" | "encerrado", payout?: Parameters<typeof championScreen>[2]) {
@@ -587,6 +588,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
         return mostrar(i, LIVE_COLOR, () => tableCena(repo, ev));
       case "agenda":
         return mostrar(i, LIVE_COLOR, () => scheduleCena(repo, ev));
+      case "elencos":
+        return mostrar(i, LIVE_COLOR, async () => ({ parts: rostersScreen(repo, ev), files: [] }));
       case "minha":
         return show(() => myEntryCena(repo, ev, uid));
       // convites antigos tinham o botão de pré-inscrição: agora ele abre o painel do Blue Lock
