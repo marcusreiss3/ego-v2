@@ -60,7 +60,6 @@ const quando = (repo: Repo, ev: EventRow, at: number) => {
 };
 export const teamName = (id: string) => getRegionalTeam(id)?.name ?? id;
 const tag = (id: string) => getRegionalTeam(id)?.tag ?? id.slice(0, 3).toUpperCase();
-const mention = (id: string) => (/^\d+$/.test(id) ? `<@${id}>` : id);
 /** Brasão da escola (emoji do app). */
 export const crestE = (id: string | null | undefined) => (id ? e(`escola-${id}`) : "") || e("trofeu-regional");
 const vsE = () => e("confronto-vs") || "**×**";
