@@ -520,18 +520,20 @@ export function tableScreen(repo: Repo, ev: EventRow, art?: Part): Part[] {
 export function resultScreen(m: EventMatch, best: PlayerLine | null, art?: Part): Part[] {
   if (art) return [art, text(`${m.winner ? `${crestE(m.winner)} Vitória da **${teamName(m.winner)}**` : "Empate"}\n-# ${m.simulated ? "Simulada com as fichas (ninguém em campo)" : "Jogada ao vivo"}`)];
   const stage = `${STAGE_LABEL[m.stage]}${m.stage === "A" || m.stage === "B" ? ` · rodada ${m.round}` : ""}`;
-  const scorers = (team: string) =>
+  const lista = (team: string, k: "goals" | "assists") =>
     m.lines
-      .filter((l) => l.team === team && l.stats.goals > 0)
-      .map((l) => `${l.name}${l.stats.goals > 1 ? ` ×${l.stats.goals}` : ""}`)
+      .filter((l) => l.team === team && l.stats[k] > 0)
+      .sort((a, b) => b.stats[k] - a.stats[k])
+      .map((l) => `${l.name}${l.stats[k] > 1 ? ` ×${l.stats[k]}` : ""}`)
       .join(", ") || "—";
+  const bloco = (icone: string, titulo: string, k: "goals" | "assists") => `**${e(icone)} ${titulo}**\n${teamName(m.home)}: ${lista(m.home, k)}\n${teamName(m.away)}: ${lista(m.away, k)}`;
   const winner = m.winner ? teamName(m.winner) : null;
   const pens = m.pensHome != null ? `\n-# Pênaltis: ${teamName(m.home)} ${m.pensHome} × ${m.pensAway} ${teamName(m.away)}` : "";
   return [
     section(`## ${e("apito")} ${tag(m.home)} ${m.scoreHome} × ${m.scoreAway} ${tag(m.away)}\n-# ${stage} · ${m.simulated ? "simulada com as fichas (ninguém em campo)" : "jogada ao vivo"}`, m.winner ? emojiUrl(`escola-${m.winner}`) : emojiUrl("apito")),
     text(`${teamMd(m.home)} ${score(m)} ${teamMd(m.away)}${pens}\n${winner ? `${crestE(m.winner)} Vitória da **${winner}**` : "Empate"}`),
     sep(),
-    text(`**${e("bola")} Gols**\n${teamName(m.home)}: ${scorers(m.home)}\n${teamName(m.away)}: ${scorers(m.away)}${best ? `\n${e("despertar")} Melhor em campo: **${best.name}** (${teamName(best.team)})` : ""}`),
+    text(`${bloco("bola", "Gols", "goals")}${m.lines.some((l) => l.stats.assists > 0) ? `\n${bloco("acao-passe", "Assistências", "assists")}` : ""}${best ? `\n${e("despertar")} Melhor em campo: **${best.name}** (${teamName(best.team)})` : ""}`),
   ];
 }
 

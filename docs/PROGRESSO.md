@@ -324,3 +324,8 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - **Avulsa**: botão **Só pênaltis** no saguão, sem recompensa. Os humanos do time se revezam para bater e defender. Atalho de teste: `?dev=Nome&mode=5v5&pens=1`.
 - **Conferir**: `apps/activity/scripts/penaltis-e2e.ts` (avulsa com dois jogadores e semifinal empatada).
 - **Falta na área**: desarme errado dentro da própria área pode virar pênalti no meio do jogo (`FOUL` em `packages/content/src/rules.ts`: 35%, carrinho 50%, falha crítica sempre). Quem sofreu bate; com o tempo esgotado, a cobrança ainda acontece. `applyTurn` marca (`match.penalty`), `takePenalty` cobra. As escolhas ficam em `room.spot`, fora do estado enviado. No simulador, com bots: cerca de 1 a cada 16 partidas (campo `penalties` do `sim`).
+
+## Assistências à vista (22/12/2026)
+
+- **Súmula**: o resultado dos Regionais (`resultadoArt`) ganhou o painel de assistências abaixo dos gols; some quando ninguém deu nenhuma. O resumo do Blue Lock e o fim de jogo da Activity também mostram.
+- **`/ranking` Assistências**: soma `match_player`, como o de gols, então conta também as partidas já jogadas.

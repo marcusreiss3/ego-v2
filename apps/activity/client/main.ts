@@ -799,6 +799,7 @@ function renderHud(msg: StateMsg) {
       $("endStats").innerHTML = p && !pv?.free
         ? [
             [ACTION_ICON.chute, `${p.stats.goals} gol(s)`],
+            [ACTION_ICON.passe, `${p.stats.assists} assistência(s)`],
             [ACTION_ICON.passe, `${p.stats.passesOk}/${p.stats.passes} passes`],
             [ACTION_ICON.drible, `${p.stats.dribblesOk} dribles`],
             [ACTION_ICON.desarme, `${p.stats.tacklesOk} desarmes`],
