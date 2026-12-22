@@ -56,7 +56,7 @@ corepack pnpm dev        # Activity em http://localhost:5173 (com ACTIVITY_DEV_L
 - Testes: 150 passando.
 
 ## Fase 5 — Activity v2 ✅
-- Servidor (`apps/activity/server`) roda o motor v2: uma partida por sala, modo escolhido ao criar (`?mode=3v3|4v4|5v5`), humanos ocupam os lugares de linha (A1, B1, A2…), turno humano de 30 s (depois a IA joga por ele), ritmo dos bots pelo tempo de animação dos eventos (`client/timing.ts`), revanche escolhendo o modo.
+- Servidor (`apps/activity/server`) roda o motor v2: uma partida por sala, modo escolhido ao criar (`?mode=3v3|4v4|5v5`), humanos ocupam os lugares de linha (A1, B1, A2…), turno humano de 20 s (depois a IA joga por ele), ritmo dos bots pelo tempo de animação dos eventos (`client/timing.ts`), revanche escolhendo o modo.
 - Cliente:
   - Campo por modo (tamanho, áreas, faixas de ponta, gols).
   - Montagem do turno em passos: mover (com Corrida) → ação → confirmar; submenus de passe (rasteiro/alto/no espaço), cruzamento para a área, drible (alvo + tipo com %), chute com seletor de 6 zonas e %, desarme/marcar/pedir/proteger/ficar, goleiro (repor/comandar/ler o chute), técnicas de ação, técnica de apoio, reação armada, Estado de Fluxo e Despertar. Chances calculadas a partir da casa planejada.

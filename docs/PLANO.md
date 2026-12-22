@@ -80,7 +80,7 @@ Login: Activity via Embedded App SDK; site via Discord OAuth; bot pelo próprio 
   3. **Ação**: ação básica **ou** técnica de ação.
   4. **Armar reação** (opcional).
   5. **Despertar** pode ser ativado em qualquer momento do turno se o Fluxo estiver cheio.
-- Turno humano: 30 s. Sem decisão, a IA joga por ele.
+- Turno humano: 20 s. Sem decisão, a IA joga por ele.
 
 ### 3.3 Ações básicas
 

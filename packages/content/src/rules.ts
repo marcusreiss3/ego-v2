@@ -156,4 +156,5 @@ export const DICE_BY_RARITY: Record<Rarity, { critMin: number; noFumble: boolean
   mitica: { critMin: 19, noFumble: true },
 };
 
-export const HUMAN_TURN_MS = 30_000;
+/** Tempo de decisão do jogador por turno (depois dele a IA joga). Eram 30 s: na partida oficial, de relógio corrido, dava para fazer cera. */
+export const HUMAN_TURN_MS = 20_000;

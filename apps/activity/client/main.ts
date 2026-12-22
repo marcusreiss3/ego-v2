@@ -1,5 +1,5 @@
 import { DiscordSDK } from "@discord/embedded-app-sdk";
-import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
+import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, HUMAN_TURN_MS, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
 import {
   DRIBBLE_INFO,
   actionOptions,
@@ -822,8 +822,8 @@ setInterval(() => {
   const bar = $("timer").firstElementChild as HTMLElement;
   if (!s || !deadline || s.finished) { bar.style.width = "0"; return; }
   const left = deadline - (Date.now() + clockSkew);
-  bar.style.width = `${Math.max(0, Math.min(1, left / 30000)) * 100}%`;
-  $("timer").classList.toggle("pouco", left < 8000);
+  bar.style.width = `${Math.max(0, Math.min(1, left / HUMAN_TURN_MS)) * 100}%`;
+  $("timer").classList.toggle("pouco", left < 6000);
 }, 200);
 
 $("endAgain").addEventListener("click", () => { if (lastCfg) sendMsg({ type: "start", cfg: lastCfg }); });
