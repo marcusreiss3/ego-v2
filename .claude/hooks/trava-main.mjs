@@ -25,6 +25,14 @@ export function publica(comando, branch = '') {
   });
 }
 
+/**
+ * Exceção: o usuário confirmou, agora, que ninguém está em campo. O comando cita exatamente os jogos abertos, então a
+ * confirmação de uma rodada não serve para outra. Sem conferência (Discord fora do ar) não há exceção.
+ */
+export function confirmado(comando, r) {
+  return r.estado === 'aberto' && /(?:^|\s)EGO_NINGUEM_EM_CAMPO="([^"]+)"\s+\S/.exec(comando)?.[1] === r.jogos;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { tool_name, tool_input, cwd } = JSON.parse(readFileSync(0, 'utf8'));
   let branch = '';
@@ -34,7 +42,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // as ferramentas do GitHub só chegam aqui pelo filtro do settings.json
   if (tool_name !== 'Bash' || publica(tool_input?.command ?? '', branch)) {
     const r = conferir();
-    if (r.estado !== 'livre') {
+    if (r.estado !== 'livre' && !confirmado(tool_input?.command ?? '', r)) {
       console.error(`BLOQUEADO: isto publica na main ou reinicia o servidor. ${r.texto} Quem está em campo voltaria ao 0 × 0. Não contorne: deixe na branch, avise o usuário e siga a skill publicar-na-main.`);
       process.exitCode = 2;
     }

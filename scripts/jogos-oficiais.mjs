@@ -49,11 +49,11 @@ function ler(canal) {
   return l;
 }
 
-/** { estado: 'livre' | 'aberto' | 'erro', texto } */
+/** { estado: 'livre' | 'aberto' | 'erro', texto, jogos? } */
 export function conferir() {
   try {
     const a = jogosAbertos(CANAIS.flatMap(ler));
-    return a.length ? { estado: 'aberto', texto: `Jogo oficial em aberto: ${a.join(', ')}.` } : { estado: 'livre', texto: 'Nenhum jogo oficial em aberto.' };
+    return a.length ? { estado: 'aberto', jogos: a.join(', '), texto: `Jogo oficial em aberto: ${a.join(', ')}.` } : { estado: 'livre', texto: 'Nenhum jogo oficial em aberto.' };
   } catch (err) {
     return { estado: 'erro', texto: `Não deu para conferir os jogos oficiais (${String(err.message).split('\n')[0]}).` };
   }

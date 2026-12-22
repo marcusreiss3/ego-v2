@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error script sem tipos
-import { publica } from "../../../.claude/hooks/trava-main.mjs";
+import { confirmado, publica } from "../../../.claude/hooks/trava-main.mjs";
 // @ts-expect-error script sem tipos
 import { jogosAbertos } from "../../../scripts/jogos-oficiais.mjs";
 
@@ -28,6 +28,16 @@ describe("trava da main", () => {
     const m = msg(0, `## Rivais: salas abertas\nSala 1 · até <t:${T0 / 1000 + 7200}:t>`);
     expect(jogosAbertos([m], T0 + 2.5 * 3_600_000)).toHaveLength(1);
     expect(jogosAbertos([m], T0 + 3.5 * 3_600_000)).toEqual([]);
+  });
+
+  it("exceção: só com os jogos abertos citados e o Discord conferido", () => {
+    const r = { estado: "aberto", jogos: "A × B, C × D" };
+    const c = (v: string) => `cd x && EGO_NINGUEM_EM_CAMPO="${v}" git push origin HEAD:main`;
+    expect(publica(c("A × B, C × D"), "x")).toBe(true);
+    expect(confirmado(c("A × B, C × D"), r)).toBe(true);
+    expect(confirmado(c("A × B"), r)).toBe(false);
+    expect(confirmado("git push origin HEAD:main", r)).toBe(false);
+    expect(confirmado(c("A × B, C × D"), { estado: "erro" })).toBe(false);
   });
 
   it("reconhece o que publica na main ou reinicia o servidor", () => {
