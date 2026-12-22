@@ -27,6 +27,11 @@ describe('guias do portal', () => {
     for (const g of GUIDES) expect(guideSearchText(g), g.slug).not.toMatch(/\b(nan|undefined|null)\b/);
   });
 
+  it('Progressão abre pelo resumo, com link para cada sistema', () => {
+    expect(GUIDES.find((g) => g.cat === 'progressao')?.slug).toBe('evoluir');
+    expect(getGuide('evoluir')!.related).toEqual(expect.arrayContaining(['xp-e-niveis', 'treino', 'maestria', 'atributos', 'arvore', 'linhagens']));
+  });
+
   it('busca acha por comando e por nome sem acento', () => {
     const find = (q: string) => GUIDES.filter((g) => guideSearchText(g).includes(foldText(q))).map((g) => g.slug);
     expect(find('/treino')).toContain('treino');

@@ -72,10 +72,14 @@ export interface MatchStatsLike {
   saves: number;
 }
 
+/** XP bruto de maestria por item de uma partida (o guia mostra estes mesmos números). */
+export const MATCH_XP = { play: 40, win: 40, draw: 15, goal: 25, assist: 15, pass: 1, dribble: 3, tackle: 4, interception: 4, save: 6 } as const;
+
 /** XP de uma partida: jogar, resultado e o que fez em campo. Alimenta a maestria da linhagem principal. */
 export function matchXp(st: MatchStatsLike, result: 'win' | 'draw' | 'loss'): number {
-  const res = result === 'win' ? 40 : result === 'draw' ? 15 : 0;
-  return 40 + res + st.goals * 25 + st.assists * 15 + st.passesOk + st.dribblesOk * 3 + st.tacklesOk * 4 + st.interceptions * 4 + st.saves * 6;
+  const X = MATCH_XP;
+  const res = result === 'win' ? X.win : result === 'draw' ? X.draw : 0;
+  return X.play + res + st.goals * X.goal + st.assists * X.assist + st.passesOk * X.pass + st.dribblesOk * X.dribble + st.tacklesOk * X.tackle + st.interceptions * X.interception + st.saves * X.save;
 }
 
 /** Soma XP e sobe de nível (pelo acumulado; `xp` é o progresso dentro do nível). */

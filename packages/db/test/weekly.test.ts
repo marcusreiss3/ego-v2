@@ -1,6 +1,6 @@
 import { COSMETICS, COSMETIC_RARITY_PRICE, weeklyWindow, WEEKLY_DEFAULT } from '@ego/content';
 import { describe, expect, it } from 'vitest';
-import { openDb, type Repo } from '../src/index';
+import { aplicarLancamentos, openDb, type Repo } from '../src/index';
 import { pickOffers } from '../src/weekly';
 
 const DEV = 'dev1';
@@ -228,14 +228,14 @@ describe('Loja semanal: raridades', () => {
     }
   });
 
-  it('sorteio da Mítica segue a chance configurada (15% padrão) e pula o que a conta já tem', () => {
+  it('sorteio da Mítica segue a chance configurada (30% padrão) e pula o que a conta já tem', () => {
     const cfg = { ...WEEKLY_DEFAULT, slots: 5 };
     const pool = COSMETICS.map((def) => ({ def, price: def.price }));
     let hits = 0;
     const N = 4000;
     for (let i = 0; i < N; i++) if (pickOffers(pool, cfg, (m) => Math.floor(Math.random() * m)).some((x) => x.def.rarity === 'mitica')) hits++;
-    expect(hits / N).toBeGreaterThan(0.12);
-    expect(hits / N).toBeLessThan(0.18);
+    expect(hits / N).toBeGreaterThan(0.27);
+    expect(hits / N).toBeLessThan(0.33);
     // sem Lendária para ganhar: a vaga vai para o sorteio comum (seleção continua cheia)
     const noLeg = pool.filter((x) => x.def.rarity !== 'lendaria');
     expect(pickOffers(noLeg, { ...cfg, rarity: { guaranteeLegendary: true, mythicChancePct: 0 } }, (m) => m - 1).length).toBe(5);
@@ -243,10 +243,19 @@ describe('Loja semanal: raridades', () => {
 
   it('config de raridade: salva, limita a 0–100 e aparece para o dev', () => {
     const { db } = world();
-    expect(db.weekly.config().rarity).toEqual({ guaranteeLegendary: true, mythicChancePct: 15 });
+    expect(db.weekly.config().rarity).toEqual({ guaranteeLegendary: true, mythicChancePct: 30 });
     db.weekly.setConfig({ rarity: { mythicChancePct: 250 } });
     expect(db.weekly.config().rarity.mythicChancePct).toBe(100);
     db.weekly.setConfig({ rarity: { guaranteeLegendary: false } });
     expect(db.weekly.view(DEV).admin!.config.rarity).toEqual({ guaranteeLegendary: false, mythicChancePct: 100 });
   });
+});
+
+it('lançamento da Mítica: sobe o 15% gravado para 30% e respeita outro valor da staff', () => {
+  for (const [antes, depois] of [[15, 30], [50, 50]]) {
+    const db = openDb(':memory:');
+    db.weekly.setConfig({ rarity: { mythicChancePct: antes } });
+    aplicarLancamentos(db);
+    expect(db.weekly.config().rarity).toEqual({ guaranteeLegendary: true, mythicChancePct: depois });
+  }
 });

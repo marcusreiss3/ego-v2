@@ -23,7 +23,7 @@ export const WEEKLY_DEFAULT: WeeklyShopConfig = {
   slots: 5,
   rotation: { weekday: 1, hour: 0, minute: 0, tz: 'America/Sao_Paulo' },
   discount: { enabled: false, minPct: 10, maxPct: 35 },
-  rarity: { guaranteeLegendary: true, mythicChancePct: 15 },
+  rarity: { guaranteeLegendary: true, mythicChancePct: 30 },
 };
 
 export const WEEKLY_LIMITS = { slots: 8, maxDiscount: 90 } as const;

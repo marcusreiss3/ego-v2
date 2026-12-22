@@ -6,13 +6,13 @@
 
 import { BL_RULES, PEGA, PROVA } from './bluelock';
 import { ACTION_STAMINA, DICE_BY_RARITY, FLOW, HUMAN_TURN_MS, MOD_CAPS, MOVE_BY_SPEED, ROLL, SHOT, SITUATION, STAMINA, STATUS } from './rules';
-import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, xpForLevel, xpToNext } from './progression';
+import { AWAKENING_LEVEL, GACHA_ODDS, LEVEL_UNLOCKS, MATCH_XP, MAX_LEVEL, PITY, RARITY_EXTRA_POINTS, XP_CAP, activeSlotsAt, attrPointsAt, matchXp, trainingPointLimit, xpForLevel, xpToNext } from './progression';
 import { CHECKIN_REWARD, DAILY_BONUS, DAILY_NARRATIVE, DAILY_TRAINING, FIELD_DAILY_POOL, FIELD_WEEKLY_POOL, MAX_RESONANCE, SPIN10_COST, SPIN_COST, WEEKLY_BONUS, WEEKLY_COMPETITIVE, WEEKLY_NARRATIVE } from './missions';
 import { FLOW_DUPLICATE_REFUND, FLOW_ODDS, FLOW_ROLL10_COST, FLOW_ROLL_COST, FLOW_UNLOCK_LEVEL } from './flows';
 import { MAX_TRAIT_SLOTS, TRAIT_BONUS_CAP, TRAIT_ODDS, TRAIT_REROLL_COST, TRAIT_SLOT_COSTS } from './traits';
 import { MASTERY_FARM, MASTERY_MAX, MASTERY_REWARDS, RESONANCE_MASTERY_STEP, RP_CONFIG, TRAINING_CYCLE, masteryForLevel } from './progress';
-import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS } from './training';
-import { AREA_HOW, AREA_LABEL, AREA_MAX_RARITY, AREAS, DIFFICULTY_REWARDS, FOCUS_MATCHES_PER_DAY } from './drops';
+import { DRILL_ATTEMPTS, DRILL_DEFS, DRILLS, drillXp } from './training';
+import { AREA_HOW, AREA_LABEL, AREA_MAX_RARITY, AREAS, DIFFICULTY_REWARDS, DRILL_LEVEL_AREA, FOCUS_MATCHES_PER_DAY } from './drops';
 import { FOLEGO_MILESTONES, FUSE_COST, MATERIAL_INFO, MATERIAL_LABEL, POLISH_STEP, polishCost, MAX_PLUS, RARITY_COST, SLOTS, UPGRADE_PITY, UPGRADE_SCALE, upgradeChance, upgradeCost, type GearSlot, type MaterialId } from './items';
 import { techPointsAt } from './tree';
 import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
@@ -68,7 +68,7 @@ export interface Guide {
 export const GUIDE_CATEGORIES: GuideCategory[] = [
   { id: 'inicio', title: 'Primeiros passos', glyph: 'bola', blurb: 'Criação e aprovação da ficha, comandos e tutorial.' },
   { id: 'personagem', title: 'Personagem', glyph: 'linhagem', blurb: 'Atributos, linhagens, raridades, giros, traços e árvore.' },
-  { id: 'progressao', title: 'Progressão', glyph: 'nivel', blurb: 'XP, níveis, RP, treino, missões, maestria e recompensas.' },
+  { id: 'progressao', title: 'Progressão', glyph: 'nivel', blurb: 'Comece por “Tudo que dá para evoluir”. Depois: níveis, RP, treino, missões e maestria.' },
   { id: 'partidas', title: 'Partidas', glyph: 'alvo', blurb: 'Activity, controles, ações com e sem bola, goleiro e eventos.' },
   { id: 'habilidades', title: 'Habilidades e Flow', glyph: 'flow', blurb: 'Técnicas, Fluxo, Despertar e Flow.' },
   { id: 'economia', title: 'Inventário e economia', glyph: 'mochila', blurb: 'Mochila, equipamentos, moedas, Ego Shards e cosméticos.' },
@@ -139,6 +139,10 @@ const weights = (w: Record<Rarity, number>) => {
 const matsText = (m: Partial<Record<MaterialId, number>> = {}) => (Object.entries(m) as [MaterialId, number][]).map(([k, q]) => `${q}× ${MATERIAL_LABEL[k].toLowerCase()}`).join(' · ');
 const reward = (m: { xp: number; coins: number; materials?: Partial<Record<MaterialId, number>> }) => [`${m.xp} XP`, `${m.coins} moedas`, matsText(m.materials)].filter(Boolean).join(' · ');
 const tut = TUTORIAL_REWARD_DEFAULT;
+/** XP de personagem de quem fecha tudo, por dia e por semana (sem eventos). */
+const DAY_XP = RP_CONFIG.dailyXp + DAILY_NARRATIVE.xp + DAILY_TRAINING.xp + FIELD_DAILY_POOL[0].xp + DAILY_BONUS.xp;
+const WEEK_XP = WEEKLY_NARRATIVE.xp + FIELD_WEEKLY_POOL[0].xp + WEEKLY_COMPETITIVE.xp + WEEKLY_BONUS.xp;
+const TRAIN_MAX = trainingPointLimit(MAX_LEVEL);
 const fieldMove = MOVE_BY_SPEED.slice()
   .reverse()
   .map(([min, cells], i, all) => `Velocidade ${min}${i < all.length - 1 ? `–${all[i + 1][0] - 1}` : '+'}: **${cells} casas**`);
@@ -255,7 +259,9 @@ export const GUIDES: Guide[] = [
       { t: 'h', text: 'Pontos e tetos' },
       { t: 'list', items: [
         'Todo atributo começa em **3**.',
-        'Você ganha **1 ponto por nível** e **+1 a cada 5 níveis**, mais os pontos extras da raridade da linhagem principal (liberados aos poucos até o nível 50).',
+        `Você ganha **1 ponto a cada nível que sobe** e **+1 a cada 5 níveis**: são **${attrPointsAt(MAX_LEVEL)} pontos** no nível ${MAX_LEVEL}.`,
+        `A raridade da linhagem principal dá pontos extras, liberados aos poucos até o nível ${MAX_LEVEL}: ${RARITIES.map((r) => `${RAR[r]} +${RARITY_EXTRA_POINTS[r]}`).join(' · ')}.`,
+        `O \`/treino\` dá até **${TRAIN_MAX} pontos permanentes** a mais (veja o guia Treino).`,
         'Cada linhagem tem um **teto** por atributo. Cada linhagem secundária soma +1 no teto da especialidade dela.',
         'O **automático** (ligado por padrão) põe os pontos nos tetos mais altos da linhagem principal. Distribuir na mão desliga.',
         'Redistribuir é grátis até o nível 10; depois custa 50 × nível em moedas. Trocar de linhagem devolve os pontos de graça.',
@@ -263,7 +269,7 @@ export const GUIDES: Guide[] = [
       ] },
       { t: 'example', title: 'Exemplo', text: 'No nível 10 você tem 9 + 2 = 11 pontos (mais os da raridade). Com teto 12 em Finalização, colocar 9 ali deixa o atributo em 12; o próximo ponto fica guardado até o teto subir.' },
     ],
-    related: ['linhagens', 'treino', 'raridades'],
+    related: ['evoluir', 'linhagens', 'treino', 'raridades'],
   },
   {
     slug: 'linhagens',
@@ -384,27 +390,104 @@ export const GUIDES: Guide[] = [
       ] },
       { t: 'example', title: 'Exemplo', text: 'No nível 1 você tem 3 pontos: dá para comprar a primeira técnica. No nível 5 (7 pontos) cabem uma segunda técnica e uma evolução.' },
     ],
-    related: ['tecnicas', 'builds', 'linhagens'],
+    related: ['evoluir', 'tecnicas', 'builds', 'linhagens'],
   },
 
   // ===== Progressão =====
   {
+    slug: 'evoluir',
+    cat: 'progressao',
+    title: 'Tudo que dá para evoluir',
+    summary: 'O resumo da progressão: o que evolui, como sobe, até onde vai e as dúvidas mais comuns.',
+    status: 'ativo',
+    where: '`/perfil` · `/missoes` · `/treino` · Activity (`/jogar`) · portal (`/site`)',
+    reqs: ['Ficha aprovada.'],
+    tags: ['evoluir', 'upar', 'grind', 'progressão', 'resumo', 'dúvidas', 'treino', 'maestria', 'nível', 'ressonância', 'prestígio'],
+    body: [
+      { t: 'p', text: 'Existem **dois tipos de XP**, e eles não se misturam:' },
+      { t: 'table', head: ['Tipo', 'Vem de', 'Serve para'], rows: [
+        ['**XP de personagem**', 'RP, missões, eventos e tutorial.', 'Subir o **nível** e ganhar pontos.'],
+        ['**XP de maestria**', 'Partidas e treinos na Activity.', 'Subir a **linhagem principal** e ganhar materiais.'],
+      ] },
+      { t: 'h', text: 'O que cada atividade dá' },
+      { t: 'table', head: ['Você fez…', 'Nível', 'Maestria', 'Sessão'], rows: [
+        ['Mensagem de RP', `Sim, ${RP_CONFIG.minXp} a ${RP_CONFIG.maxXp} XP`, 'Não', `Sim, com ${RP_CONFIG.trainingMessages} no dia`],
+        ['Partida', 'Só pelas missões', 'Sim', 'Não'],
+        ['Treino na Activity', 'Só pelas missões', 'Sim', 'Sim, se for do foco'],
+        ['Missão', 'Sim', 'Não', 'Não'],
+      ] },
+      { t: 'tip', text: '**Sessão** é o que conta para o `/treino`, que sobe o atributo de forma permanente.' },
+      { t: 'h', text: 'Tudo que evolui' },
+      { t: 'table', head: ['O quê', 'Como sobe', 'Limite'], rows: [
+        ['**Nível**', 'XP de personagem.', `Nível ${MAX_LEVEL}`],
+        ['**Prestígio**', `XP que passa do nível ${MAX_LEVEL}. Não dá bônus.`, 'Sem limite'],
+        ['**Atributos** (`/atributos`)', '1 ponto por nível e +1 a cada 5 níveis, mais os da raridade da linhagem principal.', `${attrPointsAt(MAX_LEVEL)} pontos no nível ${MAX_LEVEL}, mais 0 a ${RARITY_EXTRA_POINTS.mitica} da raridade`],
+        ['**Pontos de treino** (`/treino`)', `${TRAINING_CYCLE.sessions} dias de treino em pelo menos ${TRAINING_CYCLE.minDays} dias = +1 permanente.`, `${TRAIN_MAX} pontos no nível ${MAX_LEVEL} (nível ÷ 5)`],
+        ['**Árvore de habilidades** (portal)', 'Nível + 2 pontos para comprar técnicas, evoluções, talentos e Despertar.', `${techPointsAt(MAX_LEVEL)} pontos`],
+        ['**Maestria**', 'Partidas e treinos com a linhagem como principal.', `Nível ${MASTERY_MAX} em cada linhagem`],
+        ['**Ressonância**', `Tirar no \`/giro\` uma linhagem que você já tem. Cada nível dá +${pct(RESONANCE_MASTERY_STEP)} de XP de maestria nela.`, `${MAX_RESONANCE} níveis em cada linhagem`],
+        ['**Equipamento** (`/mochila`)', 'Moedas e materiais.', `+${MAX_PLUS} em cada peça`],
+      ] },
+      { t: 'h', text: 'O que fazer todo dia' },
+      { t: 'steps', items: [
+        'Abra o `/missoes` e faça o **check-in**.',
+        `Mande **${RP_CONFIG.trainingMessages} mensagens de RP** que contem. Isso fecha a Narrativa, a missão Treinamento e a sessão do \`/treino\` do dia.`,
+        'Jogue até fechar a missão de **Campo**. As partidas já rendem maestria, moedas e itens.',
+        'As três prontas pagam o **bônus diário** sozinhas.',
+      ] },
+      { t: 'tip', text: `Escolha um foco no \`/treino\` hoje, mesmo que não vá treinar agora: os ${TRAINING_CYCLE.minDays} dias só começam a contar depois da escolha.` },
+      { t: 'h', text: 'Quanto tempo demora' },
+      { t: 'list', items: [
+        `**Nível ${MAX_LEVEL}:** cerca de ${Math.ceil(XP_CAP / (DAY_XP + WEEK_XP / 7))} dias para quem faz tudo (${n(DAY_XP)} XP por dia, mais ${n(WEEK_XP)} por semana). Eventos aceleram.`,
+        `**Maestria ${MASTERY_MAX}:** pelo menos ${Math.ceil(masteryForLevel(MASTERY_MAX) / MASTERY_FARM.dailyCap)} dias por linhagem, batendo o limite diário.`,
+        `**${TRAIN_MAX} pontos de treino:** pelo menos ${TRAIN_MAX * TRAINING_CYCLE.minDays} dias, um ciclo de cada vez.`,
+      ] },
+      { t: 'h', text: 'Dúvidas comuns' },
+      { t: 'table', head: ['Dúvida', 'Resposta'], rows: [
+        ['Joguei várias partidas e meu nível não subiu.', 'Partida dá XP de **maestria**, não de personagem. Para subir de nível, faça RP e missões.'],
+        ['Fiz um treino e o atributo não subiu.', `Um treino é só 1 sessão. O +1 sai com ${TRAINING_CYCLE.sessions} sessões em dias diferentes e ${TRAINING_CYCLE.minDays} dias de ciclo.`],
+        ['Treinei hoje e a sessão não contou.', 'O treino precisa ser do **atributo em foco**, e só conta 1 sessão por dia.'],
+        [`Já fiz as ${TRAINING_CYCLE.sessions} sessões e não ganhei o ponto.`, `Ou faltam os ${TRAINING_CYCLE.minDays} dias, ou o ponto está pendente pelo limite do seu nível. O \`/treino\` mostra qual dos dois.`],
+        ['Subi de nível. Onde uso os pontos?', 'Atributo no `/atributos` e técnica no portal → Habilidades. No automático, os dois são gastos sozinhos.'],
+        ['Meu atributo não passa de um número.', 'É o **teto** da sua linhagem principal. Os pontos que sobram ficam guardados.'],
+        ['Troquei de linhagem. Perdi a maestria?', 'Não. Cada linhagem guarda a sua, e você continua de onde parou quando voltar.'],
+        ['Parei de ganhar maestria hoje.', `Você bateu o limite: ${n(MASTERY_FARM.dailyCap)} XP ou ${MASTERY_FARM.reducedUntil} atividades por dia.`],
+      ] },
+    ],
+    related: ['xp-e-niveis', 'treino', 'maestria', 'missoes', 'atributos', 'arvore', 'linhagens'],
+  },
+  {
     slug: 'xp-e-niveis',
     cat: 'progressao',
     title: 'XP e níveis',
-    summary: 'De onde vem o XP de personagem, a curva de níveis e o que cada nível libera.',
+    summary: 'O que dá XP de personagem, o que você ganha ao subir e o que cada nível libera.',
     status: 'ativo',
     where: '`/perfil` · portal → Perfil',
     reqs: ['Ficha aprovada.'],
     tags: ['xp', 'nível', 'level', 'prestígio', 'desbloqueio'],
     body: [
-      { t: 'p', text: '**XP de personagem** vem de RP nos canais configurados, das missões e de eventos ou staff. Partidas e treinos da Activity dão XP de **maestria** da linhagem, não de personagem.' },
-      { t: 'p', text: `Cada nível pede **400 + 80 × (nível − 1)** XP. O nível máximo é ${MAX_LEVEL} (${n(XP_CAP)} XP acumulados); o que passar disso vira **prestígio**, sem bônus de jogo.` },
-      { t: 'table', head: ['Nível', 'XP para o próximo', 'XP acumulado'], rows: [1, 2, 5, 10, 20, 30, 49].map((lv) => [String(lv), n(xpToNext(lv)), n(xpForLevel(lv))]) },
-      { t: 'h', text: 'Desbloqueios' },
+      { t: 'h', text: 'O que dá XP de personagem' },
+      { t: 'table', head: ['Fonte', 'Quanto'], rows: [
+        ['Mensagens de RP', `${RP_CONFIG.minXp} a ${RP_CONFIG.maxXp} cada, até ${RP_CONFIG.dailyXp} por dia`],
+        ['Missões diárias', `${n(DAY_XP - RP_CONFIG.dailyXp)} por dia, com o bônus`],
+        ['Missões semanais', `${n(WEEK_XP)} por semana, com o bônus`],
+        ['Jogos Regionais e Blue Lock', 'Conforme a colocação e os prêmios'],
+        ['Tutorial', `${tut.xp}, uma vez por conta`],
+      ] },
+      { t: 'tip', text: '**Partidas e treinos não dão XP de personagem.** Eles dão XP de maestria e ajudam a fechar missões, e são as missões que pagam XP de personagem.' },
+      { t: 'h', text: 'O que você ganha ao subir' },
+      { t: 'list', items: [
+        '**1 ponto de atributo** por nível, e **mais 1** a cada 5 níveis.',
+        '**1 ponto de técnica** por nível, para a árvore de habilidades.',
+        'A cada 5 níveis, espaço para **mais 1 ponto** do `/treino`.',
+      ] },
+      { t: 'h', text: 'Quanto XP falta' },
+      { t: 'p', text: `Cada nível pede **400 + 80 × (nível − 1)** XP. O nível máximo é ${MAX_LEVEL}. O XP que passar disso vira **prestígio**: não tem limite nem dá bônus de jogo.` },
+      { t: 'table', head: ['Nível', 'Para o próximo', 'XP somado'], rows: [...[1, 2, 5, 10, 20, 30, 40].map((lv) => [String(lv), n(xpToNext(lv)), n(xpForLevel(lv))]), [String(MAX_LEVEL), 'Máximo', n(XP_CAP)]] },
+      { t: 'h', text: 'O que cada nível libera' },
       { t: 'table', head: ['Nível', 'Libera'], rows: LEVEL_UNLOCKS.map((u) => [String(u.level), u.label]) },
     ],
-    related: ['rp-automatico', 'missoes', 'maestria'],
+    related: ['evoluir', 'rp-automatico', 'missoes', 'maestria'],
   },
   {
     slug: 'rp-automatico',
@@ -420,7 +503,8 @@ export const GUIDES: Guide[] = [
         `Cada mensagem nos canais de RP dá de **${RP_CONFIG.minXp} a ${RP_CONFIG.maxXp} XP** na hora, até **${RP_CONFIG.dailyXp} XP por dia**.`,
         'Pode ser sozinho: não precisa de outro jogador nem de tempo mínimo de cena.',
         `Para contar: **${RP_CONFIG.minChars} caracteres** de texto ou mais, ${RP_CONFIG.minIntervalMs / 1000} s desde a última que contou, sem repetir mensagem e sem ser comando.`,
-        `As mensagens enchem as missões de Narrativa. Com **${RP_CONFIG.trainingMessages} no dia**, o RP também vale como o treino do dia: missão Treinamento e 1 sessão do \`/treino\`.`,
+        `Depois dos ${RP_CONFIG.dailyXp} XP do dia, as mensagens param de contar para tudo (XP e missões) até a meia-noite, no horário de Brasília.`,
+        `As mensagens enchem as missões de Narrativa. Com **${RP_CONFIG.trainingMessages} no dia**, o RP também vale como o treino do dia: missão Treinamento e 1 sessão do \`/treino\`, seja qual for o atributo em foco.`,
       ] },
       { t: 'tip', text: 'Bots e webhooks (Tupperbox etc.) não contam. O texto das mensagens não é guardado.' },
     ],
@@ -430,27 +514,53 @@ export const GUIDES: Guide[] = [
     slug: 'treino',
     cat: 'progressao',
     title: 'Treino',
-    summary: 'Treino focado na Activity e treinamento especializado (+1 permanente num atributo).',
+    summary: 'A diferença entre o treino da Activity e o /treino, e como ganhar +1 permanente num atributo.',
     status: 'ativo',
-    where: 'Activity → Treinos · `/treino` (especializado)',
-    reqs: ['Ficha aprovada.', 'Treinos de nível 2 e 3 dependem da área.'],
-    tags: ['/treino', 'treino focado', 'especializado', 'ciclo', 'sessão'],
+    where: 'Treino focado: Activity (`/jogar`) → Treinos · Treinamento especializado: `/treino`',
+    reqs: ['Ficha aprovada.', `Treino nível 2: área ${AREA_LABEL[DRILL_LEVEL_AREA[2]]}. Nível 3: área ${AREA_LABEL[DRILL_LEVEL_AREA[3]]}.`],
+    tags: ['/treino', 'treino focado', 'especializado', 'ciclo', 'sessão', 'pendente', 'foco'],
     body: [
-      { t: 'h', text: 'Treino focado (Activity)' },
-      { t: 'p', text: `Solo, ${DRILL_ATTEMPTS} tentativas, cada uma com 3 opções (segura, média e ousada). Rende moedas, material de equipamento e XP de maestria.` },
+      { t: 'p', text: 'Existem **dois treinos** com nomes parecidos. O **treino focado** é o minijogo da Activity. O **treinamento especializado** (`/treino`) é o plano que sobe o atributo.' },
+      { t: 'table', head: ['', 'Treino focado', '`/treino`'], rows: [
+        ['**O que é**', 'Um minijogo rápido, sozinho.', `Um ciclo de pelo menos ${TRAINING_CYCLE.minDays} dias.`],
+        ['**Onde**', 'Activity → Treinos', 'Comando no Discord'],
+        ['**O que dá**', 'Moedas, material e XP de maestria, na hora.', '**+1 permanente** no atributo, no fim do ciclo.'],
+        ['**Sobe atributo?**', 'Sozinho, não. Vale como sessão do `/treino`.', 'Sim.'],
+      ] },
+      { t: 'h', text: 'Como ganhar o +1 permanente' },
+      { t: 'steps', items: [
+        'Use `/treino` e escolha **1 atributo** em foco. O ciclo começa nessa hora.',
+        `Faça **1 sessão por dia**, em **${TRAINING_CYCLE.sessions} dias diferentes**. Não precisam ser dias seguidos.`,
+        `Espere completar **${TRAINING_CYCLE.minDays} dias** desde que escolheu o foco.`,
+        'O +1 entra sozinho, e um novo ciclo começa no mesmo atributo.',
+      ] },
+      { t: 'h', text: 'O que vale como sessão' },
+      { t: 'table', head: ['Você fez…', 'Conta?'], rows: [
+        ['Treino focado do atributo em foco, até o fim', 'Sim'],
+        ['Treino focado de outro atributo', 'Não (mas fecha a missão Treinamento)'],
+        [`${RP_CONFIG.trainingMessages} mensagens de RP válidas no mesmo dia`, 'Sim, para qualquer foco'],
+        ['Um segundo treino no mesmo dia', 'Não, é 1 sessão por dia'],
+        ['Partida', 'Não'],
+      ] },
+      { t: 'example', title: 'Exemplo', text: `Você põe o foco em **${ATTR_LABEL.passe}** no dia 1. Faz o ${DRILL_DEFS.rondo.name} em 4 dias e ${RP_CONFIG.trainingMessages} mensagens de RP em outros 2: são ${TRAINING_CYCLE.sessions} sessões. Quando os ${TRAINING_CYCLE.minDays} dias se completam, ${ATTR_LABEL.passe} ganha +1.` },
+      { t: 'h', text: 'Limite e ponto pendente' },
+      { t: 'p', text: 'O total de pontos treinados, somando todos os atributos, é o seu **nível ÷ 5**, arredondado para baixo.' },
+      { t: 'table', head: ['Nível', 'Pontos treinados, no máximo'], rows: [4, 5, 10, 20, 30, MAX_LEVEL].map((lv) => [String(lv), String(trainingPointLimit(lv))]) },
+      { t: 'list', items: [
+        'Terminou o ciclo com o limite cheio? O ponto fica **pendente**. Você não perde: ele entra sozinho quando um nível novo abrir espaço.',
+        'Enquanto houver ponto pendente, **não dá para começar outro ciclo**.',
+        'Trocar o foco no meio **abandona o ciclo**: as sessões e os dias voltam ao zero.',
+        'O ponto treinado é seu mesmo se você trocar de linhagem, mas o atributo continua preso ao **teto** da principal.',
+      ] },
+      { t: 'h', text: 'Qual treino é de qual atributo' },
+      { t: 'p', text: `Cada treino focado tem ${DRILL_ATTEMPTS} tentativas. Em cada uma você escolhe entre a opção segura (1 ponto), a média (2) e a ousada (3). Errar vale 0, e crítico soma +1.` },
       { t: 'table', head: ['Treino', 'Atributo', 'Material'], rows: DRILLS.map((id) => {
         const d = DRILL_DEFS[id];
         return [`${d.name}${d.keeperOnly ? ' (goleiro)' : ''}`, ATTR_LABEL[d.attr], MATERIAL_LABEL[d.material]];
       }) },
-      { t: 'h', text: 'Treinamento especializado (/treino)' },
-      { t: 'list', items: [
-        'Escolha 1 atributo em foco. O ciclo pede **' + TRAINING_CYCLE.sessions + ' sessões em dias diferentes** e dura pelo menos **' + TRAINING_CYCLE.minDays + ' dias**; no fim, +1 permanente nesse atributo.',
-        'Sessão válida: um treino focado do atributo em foco na Activity, ou ' + RP_CONFIG.trainingMessages + ' mensagens de RP no mesmo dia.',
-        'Limite total de pontos treinados: nível ÷ 5 (arredondado para baixo). Trocar o foco abandona o ciclo.',
-        'Goleiro treina Reflexo no lugar de Finalização.',
-      ] },
+      { t: 'tip', text: 'No `/treino`, o goleiro treina Reflexo no lugar de Finalização.' },
     ],
-    related: ['activity', 'atributos', 'maestria'],
+    related: ['evoluir', 'atributos', 'maestria', 'rp-automatico'],
   },
   {
     slug: 'missoes',
@@ -485,24 +595,45 @@ export const GUIDES: Guide[] = [
     slug: 'maestria',
     cat: 'progressao',
     title: 'Maestria de linhagem',
-    summary: 'O XP das partidas e treinos da Activity, guardado por linhagem.',
+    summary: 'O nível de cada linhagem: quanto XP cada jogada rende, limites do dia e prêmios.',
     status: 'ativo',
     where: 'Activity (tela final e saguão) · portal → Perfil',
     reqs: ['Ficha aprovada.'],
-    tags: ['maestria', 'farm', 'limite diário'],
+    tags: ['maestria', 'farm', 'limite diário', 'xp de partida', 'ressonância'],
     body: [
-      { t: 'p', text: `Partidas e treinos dão XP para a linhagem **principal no início da atividade**. Níveis de 1 a ${MASTERY_MAX} (${n(masteryForLevel(MASTERY_MAX))} XP no ${MASTERY_MAX}).` },
-      { t: 'list', items: [
-        `Atividades 1–${MASTERY_FARM.fullActivities} do dia: XP integral · ${MASTERY_FARM.fullActivities + 1}–${MASTERY_FARM.reducedUntil}: metade · depois: nada.`,
-        `Treinos do ${MASTERY_FARM.fullDrills + 1}º em diante no dia rendem 25%.`,
-        `Teto de ${n(MASTERY_FARM.dailyCap)} XP de maestria por dia (no máximo ${MASTERY_FARM.drillDailyCap} vindos de treinos).`,
+      { t: 'p', text: `É o nível da **linhagem**, separado do nível do personagem. Vai de 1 a ${MASTERY_MAX} (${n(masteryForLevel(MASTERY_MAX))} XP). O XP vai para a linhagem que era a **principal quando a atividade começou**; as secundárias não ganham.` },
+      { t: 'h', text: 'Quanto rende uma partida' },
+      { t: 'table', head: ['Você fez…', 'XP de maestria'], rows: [
+        ['Jogar até o fim', `+${MATCH_XP.play}`],
+        ['Vitória · empate', `+${MATCH_XP.win} · +${MATCH_XP.draw}`],
+        ['Gol', `+${MATCH_XP.goal}`],
+        ['Assistência', `+${MATCH_XP.assist}`],
+        ['Defesa do goleiro', `+${MATCH_XP.save}`],
+        ['Desarme ou interceptação', `+${MATCH_XP.tackle}`],
+        ['Drible certo', `+${MATCH_XP.dribble}`],
+        ['Passe certo', `+${MATCH_XP.pass}`],
       ] },
-      { t: 'h', text: 'Marcos' },
-      { t: 'p', text: 'Cada linhagem paga os marcos uma vez, direto na mochila. A moldura aparece em volta da linhagem no `/perfil`.' },
-      { t: 'table', head: ['Nível', 'Marco', 'Materiais'], rows: MASTERY_REWARDS.map((r) => [String(r.level), r.name, matsText(r.materials)]) },
-      { t: 'tip', text: `**Ressonância** acelera: cada repetida da linhagem dá +${pct(RESONANCE_MASTERY_STEP)} de XP de maestria nela. Os tetos do dia não mudam.` },
+      { t: 'example', title: 'Exemplo', text: `Vitória com 2 gols, 1 assistência e 10 passes certos: **${matchXp({ goals: 2, assists: 1, passesOk: 10, dribblesOk: 0, tacklesOk: 0, interceptions: 0, saves: 0 }, 'win')} XP**.` },
+      { t: 'h', text: 'Quanto rende um treino' },
+      { t: 'p', text: 'Depende dos pontos feitos e do nível do treino: 10 + 2 × pontos × nível.' },
+      { t: 'table', head: ['Pontos no treino', 'Nível 1', 'Nível 2', 'Nível 3'], rows: [6, 12, 18].map((p) => [String(p), ...([1, 2, 3] as const).map((l) => `${drillXp(l, p)} XP`)]) },
+      { t: 'h', text: 'Limites do dia' },
+      { t: 'p', text: 'Partidas e treinos somam no mesmo contador, que zera à meia-noite (horário de Brasília).' },
+      { t: 'table', head: ['Atividade do dia', 'Rende'], rows: [
+        [`1ª à ${MASTERY_FARM.fullActivities}ª`, 'XP inteiro'],
+        [`${MASTERY_FARM.fullActivities + 1}ª à ${MASTERY_FARM.reducedUntil}ª`, 'Metade'],
+        [`Da ${MASTERY_FARM.reducedUntil + 1}ª em diante`, 'Nada'],
+      ] },
+      { t: 'list', items: [
+        `Só os **${MASTERY_FARM.fullDrills} primeiros treinos** do dia rendem o normal. Do ${MASTERY_FARM.fullDrills + 1}º em diante, ${pct(MASTERY_FARM.lateDrillMult)}.`,
+        `O máximo é **${n(MASTERY_FARM.dailyCap)} XP por dia**, somando todas as linhagens. Só ${MASTERY_FARM.drillDailyCap} podem vir de treinos.`,
+      ] },
+      { t: 'h', text: 'Prêmios' },
+      { t: 'p', text: 'Cada linhagem paga cada prêmio uma vez, direto na mochila. A moldura aparece em volta da linhagem no `/perfil`.' },
+      { t: 'table', head: ['Nível', 'Prêmio', 'Materiais'], rows: MASTERY_REWARDS.map((r) => [String(r.level), r.name, matsText(r.materials)]) },
+      { t: 'tip', text: `**Ressonância** acelera: cada repetida da linhagem dá +${pct(RESONANCE_MASTERY_STEP)} de XP de maestria nela, até +${pct(RESONANCE_MASTERY_STEP * MAX_RESONANCE)}. Os limites do dia não mudam.` },
     ],
-    related: ['treino', 'activity', 'linhagens', 'materiais'],
+    related: ['evoluir', 'treino', 'activity', 'linhagens', 'materiais'],
   },
   {
     slug: 'builds',
