@@ -178,6 +178,60 @@ describe('Ego Shards: compra de saldo (pedidos)', () => {
     expect(db.premium.view('u').firstPurchase.used).toBe(true);
   });
 
+  it('primeira compra: Moedas e baú caem uma vez; sem ficha esperam; estorno tira só o que restou', () => {
+    const db = openDb(':memory:', { paymentsReady: () => true });
+    db.premium.setPayments(true);
+    db.premium.setFirstPurchase(true, 50);
+    let n = 0;
+    const pay = (uid: string, status: 'aprovado' | 'estornado' = 'aprovado', id?: string, ref = `mp${++n}`) => {
+      const o = id ? null : db.premium.createOrder(uid, 'shards-1200', 'pix');
+      if (o && !o.ok) throw new Error(o.error);
+      const orderId = id ?? (o as { order: { id: string } }).order.id;
+      const r = db.premium.applyPayment({ provider: 'mercadopago', eventId: `${ref}:${status}`, orderId, status, amountCents: 3990, currency: 'BRL', providerRef: ref });
+      return { orderId, ref, r };
+    };
+
+    db.createCharacter({ discordId: 'u', name: 'U', lineage: 'isagi' });
+    const antes = db.getCharacter('u')!;
+    const a = pay('u');
+    expect(a.r).toMatchObject({ credited: 1800 });
+    const c = db.getCharacter('u')!;
+    expect(c.coins - antes.coins).toBe(3500);
+    expect(c.materials).toMatchObject({ travas: 9, couro: 9, tecido: 9, essencia_lendaria: 1, ascensao: 1 });
+    expect(db.premium.deliverExtras()).toBe(0);
+    pay('u'); // segunda compra: só os Shards do pacote
+    expect(db.getCharacter('u')!.coins).toBe(c.coins);
+
+    // gastou quase tudo: o estorno não deixa negativo
+    const g = db.getCharacter('u')!;
+    g.coins = 100;
+    g.materials.travas = 2;
+    db.saveCharacter(g);
+    pay('u', 'estornado', a.orderId, a.ref);
+    expect(db.getCharacter('u')!.coins).toBe(0);
+    expect(db.getCharacter('u')!.materials).toMatchObject({ travas: 0, essencia_lendaria: 0 });
+
+    // sem ficha: guardado, e cai quando a ficha existe
+    const b = pay('novo');
+    expect(db.premium.order(b.orderId)!.firstExtra).toMatchObject({ coins: 3500, delivered: false });
+    expect(db.premium.deliverExtras()).toBe(0);
+    const e = pay('desistiu');
+    pay('desistiu', 'estornado', e.orderId, e.ref);
+    db.createCharacter({ discordId: 'novo', name: 'N', lineage: 'isagi' });
+    db.createCharacter({ discordId: 'desistiu', name: 'D', lineage: 'isagi' });
+    const zero = db.getCharacter('novo')!.coins;
+    expect(db.premium.deliverExtras()).toBe(1);
+    expect(db.premium.deliverExtras()).toBe(0);
+    expect(db.getCharacter('novo')!.coins - zero).toBe(3500);
+    expect(db.getCharacter('desistiu')!.materials.ascensao ?? 0).toBe(0);
+  });
+
+  it('lançamento liga o bônus de primeira compra em 50%', () => {
+    const db = shop();
+    aplicarLancamentos(db);
+    expect(db.premium.config().firstPurchase).toEqual({ enabled: true, percent: 50 });
+  });
+
   it('recusado não credita e fecha o pedido; valor divergente vai para análise', () => {
     const db = shop({ payments: true });
     db.premium.setPack({ id: 'p', name: 'P', base: 100, bonus: 0, priceCents: 990, enabled: true });

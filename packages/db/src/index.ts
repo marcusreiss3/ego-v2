@@ -1392,6 +1392,13 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     history: (id, limit) => repo.shards(id, limit).history,
     getSetting: (k) => repo.getSetting(k),
     setSetting: (k, v) => repo.setSetting(k, v),
+    goods: (id, g, reason) => {
+      const c = repo.getCharacter(id);
+      if (!c) return false;
+      const fit = (have: number, delta: number) => Math.max(delta, -Math.max(0, have));
+      const materials = Object.fromEntries((Object.entries(g.materials) as [MaterialId, number][]).map(([m, q]) => [m, fit(c.materials[m] ?? 0, q)]));
+      return !!repo.grant(id, { coins: fit(c.coins, g.coins), materials }, reason);
+    },
     tutorialShards: () => repo.tutorial.reward().shards,
     paymentsReady: opts.paymentsReady ?? (() => false),
   });

@@ -63,6 +63,18 @@ describe('vendas na DM dos sócios', () => {
     expect(w.to('100000000000000001').length).toBe(1);
   });
 
+  it('primeira compra: a DM conta das Moedas e do baú, e avisa quando esperam a ficha', async () => {
+    const w = world();
+    w.repo.premium.setFirstPurchase(true, 50);
+    const o = w.repo.premium.createOrder('100000000000000001', 'shards-550', 'pix');
+    if (!o.ok) throw new Error(o.error);
+    expect(w.pay('aprovado', o.order.id, 'mpx')).toMatchObject({ credited: 825 });
+    await notifyBuyers(w.client, w.repo);
+    const body = w.to('100000000000000001')[0].body;
+    expect(body).toContain('Baú Épico');
+    expect(body).toContain('Guardados para você');
+  });
+
   it('estorno tira os Shards, avisa os sócios e só vale para o pagamento que creditou', async () => {
     const w = world();
     const s = w.buy();

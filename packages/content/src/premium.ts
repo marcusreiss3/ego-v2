@@ -11,6 +11,7 @@
 // - Pacotes de Shards: catálogo editável (quantidade, preço em centavos, ordem e disponibilidade). A venda com
 //   dinheiro real só liga com o checkout de produção configurado (Mercado Pago).
 
+import { MATERIAL_LABEL, type MaterialId } from './items';
 import type { Rarity } from './types';
 
 /** Onde o visual aparece. */
@@ -211,6 +212,33 @@ export const PREMIUM_DEFAULT: PremiumConfig = {
   packsVersion: 1,
 };
 
+/**
+ * Prêmio extra da PRIMEIRA compra da conta (liga e desliga junto com o bônus em %): Moedas e um baú, pela faixa de
+ * preço do pacote. O conteúdo do baú é FIXO e aparece antes da compra: baú pago com dinheiro nunca tem sorteio.
+ */
+export interface FirstPurchaseExtra {
+  coins: number;
+  chest: { name: string; materials: Partial<Record<MaterialId, number>> };
+}
+
+export const FIRST_PURCHASE_TIERS: ({ minCents: number } & FirstPurchaseExtra)[] = [
+  { minCents: 1, coins: 500, chest: { name: 'Baú Comum', materials: { travas: 3, couro: 3, tecido: 3 } } },
+  { minCents: 990, coins: 1000, chest: { name: 'Baú Raro', materials: { travas: 4, couro: 4, tecido: 4, essencia_rara: 1 } } },
+  { minCents: 1990, coins: 2000, chest: { name: 'Baú Épico', materials: { travas: 6, couro: 6, tecido: 6, essencia_epica: 1 } } },
+  { minCents: 3990, coins: 3500, chest: { name: 'Baú Lendário', materials: { travas: 9, couro: 9, tecido: 9, essencia_lendaria: 1, ascensao: 1 } } },
+  { minCents: 7990, coins: 6000, chest: { name: 'Baú Supremo', materials: { travas: 15, couro: 15, tecido: 15, essencia_lendaria: 2, ascensao: 3 } } },
+];
+
+/** Prêmio extra para um pacote deste preço. */
+export function firstPurchaseExtra(priceCents: number): FirstPurchaseExtra | null {
+  const t = FIRST_PURCHASE_TIERS.filter((x) => priceCents >= x.minCents).at(-1);
+  return t ? { coins: t.coins, chest: { name: t.chest.name, materials: { ...t.chest.materials } } } : null;
+}
+
+/** "6 Travas, 6 Couro, 1 Essência épica" */
+export const chestText = (x: FirstPurchaseExtra) =>
+  (Object.entries(x.chest.materials) as [MaterialId, number][]).map(([m, q]) => `${q} ${MATERIAL_LABEL[m]}`).join(', ');
+
 export const packTotal = (p: Pick<ShardPack, 'base' | 'bonus'>) => p.base + p.bonus;
 export const brl = (cents: number) => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
@@ -233,5 +261,6 @@ export const SHARD_FAQ: { q: string; a: string }[] = [
   { q: 'Posso passar Shards para outro jogador ou trocar por moedas?', a: 'Não. Ego Shards não são transferíveis e não viram moeda comum. Também não expiram.' },
   { q: 'Onde compro visuais?', a: 'Na loja semanal: cada conta recebe a própria seleção de até 5 visuais, com preço fixo até o próximo giro. O que você já tem não aparece.' },
   { q: 'Como funciona uma compra?', a: 'Você confirma, o preço sai do saldo e o item entra na sua coleção na mesma operação — se algo falhar, nada é cobrado. Site e bot mostram a mesma compra.' },
+  { q: 'O que vem na primeira compra?', a: 'Com o bônus ligado, a primeira compra da conta traz Shards extras, Moedas e um baú de materiais. O conteúdo do baú é fixo e aparece no pacote antes de pagar. Moedas e baú caem na ficha; se você ainda não tem ficha aprovada, ficam guardados até ter.' },
   { q: 'Posso comprar Shards com dinheiro?', a: 'Sim, por PIX ou cartão (Mercado Pago), aqui no portal. O saldo entra só depois que o pagamento é confirmado, e o bot avisa na sua DM. O status de cada pedido aparece aqui.' },
 ];

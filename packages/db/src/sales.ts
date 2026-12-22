@@ -2,6 +2,7 @@
 // A entrega é anotada por pessoa: a DM que falha fica pendente só para quem falhou (apps/bot/src/pagamentos.ts).
 
 import type { DatabaseSync } from 'node:sqlite';
+import type { FirstPurchaseExtra } from '@ego/content';
 
 export const SALES_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS payment_notice (
@@ -28,6 +29,8 @@ export interface Sale {
   providerRef: string | null;
   status: string;
   creditedAt: number;
+  /** Moedas e baú da primeira compra; `delivered` false = esperando a ficha. */
+  firstExtra: (FirstPurchaseExtra & { delivered: boolean }) | null;
 }
 
 export interface SalesWeek {
@@ -57,6 +60,7 @@ export interface SalesStore {
 type Row = {
   id: string; discord_id: string; pack_name: string; shards_base: number; shards_bonus: number; first_bonus: number; amount_cents: number;
   net_cents: number | null; method: string; provider_ref: string | null; status: string; credited_at: number;
+  first_extra?: string | null; first_extra_at?: number | null;
 };
 const toSale = (r: Row): Sale => ({
   id: r.id,
@@ -69,6 +73,7 @@ const toSale = (r: Row): Sale => ({
   providerRef: r.provider_ref,
   status: r.status,
   creditedAt: r.credited_at,
+  firstExtra: r.first_extra ? { ...(JSON.parse(r.first_extra) as FirstPurchaseExtra), delivered: r.first_extra_at != null } : null,
 });
 
 export function createSalesStore(db: DatabaseSync, now: () => number): SalesStore {

@@ -102,6 +102,19 @@
 .pack .pk-mais { position: absolute; top: -15px; padding: 4px 12px; background: var(--gold); color: #2a1a00; font: 600 17px/1.25 var(--cond); transform: skewX(-10deg); }
 @media (max-width: 1180px) { .packs { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 30px 10px; } }
 @media (max-width: 700px) { .packs { grid-template-columns: 1fr 1fr; } .pack { min-height: 250px; } .pk-arte { height: calc(88px + var(--i) * 8px); } .pack:last-child:nth-child(odd) { grid-column: 1 / -1; } .pk-mais { font-size: 15px !important; white-space: nowrap; } }
+/* primeira compra: faixa acima dos pacotes e o prêmio dentro de cada um */
+.promo1 { position: relative; isolation: isolate; overflow: hidden; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 34px; align-items: center; padding: 22px 34px; margin: 6px 0 22px; background: linear-gradient(100deg, #7a4a00, #c98a10 38%, #1c49d8 88%); clip-path: polygon(0 0, 100% 0, 100% calc(100% - 26px), calc(100% - 26px) 100%, 0 100%); }
+.promo1::before { content: ""; position: absolute; inset: -120% -10%; z-index: -1; background: repeating-conic-gradient(from 4deg at 88% 50%, #ffffff24 0 2deg, transparent 2.3deg 9deg); }
+.promo1-num { display: grid; justify-items: center; line-height: 1; color: #fff; text-shadow: 0 3px 0 #050a1c80; } .promo1-num small { font: 600 21px/1.2 var(--cond); } .promo1-num b { font: 400 92px/1.08 var(--display); transform: skewX(-8deg); } .promo1-num span { font: 400 23px/1.2 var(--display); }
+.promo1-txt h2 { font-size: 36px; line-height: 1.12; margin: 0; } .promo1-txt p { margin: 6px 0 12px; color: #fff; font-size: 17px; } .promo1-it { display: flex; flex-wrap: wrap; gap: 8px; } .promo1-it span { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; background: #050a1cb8; font: 600 17px/1.2 var(--cond); } .promo1-it .ico { width: 30px; height: 30px; }
+.promo1-bau { width: 168px; height: 168px; filter: drop-shadow(0 0 26px #ffd45ecc); animation: pula 1.6s ease-in-out infinite; }
+.pk-total s { font-size: 21px; color: #9fb1e6; text-decoration-thickness: 2px; }
+.pk-gift { justify-self: stretch; display: grid; gap: 5px; margin: 8px -4px 0; padding: 0 8px 9px; background: #050a1cd9; border: 2px solid var(--gold); text-align: left; } .pk-gift em { justify-self: center; margin-top: -2px; padding: 2px 12px 3px; background: var(--gold); color: #2a1a00; font: 600 15px/1.25 var(--cond); }
+.pg-l { display: flex; align-items: center; gap: 7px; font: 600 16px/1.15 var(--cond); } .pg-l .ico { width: 25px; height: 25px; flex: none; } .pg-l b { font: 400 18px/1.15 var(--display); color: #ffd977; }
+.pg-m { display: flex; flex-wrap: wrap; gap: 3px 8px; } .pg-m i { display: inline-flex; align-items: center; gap: 2px; font: 600 15px/1 var(--cond); color: #d5e0ff; } .pg-m .ico { width: 21px; height: 21px; }
+@media (max-width: 900px) { .promo1 { grid-template-columns: auto minmax(0, 1fr); gap: 20px; } .promo1-bau { display: none; } }
+@media (max-width: 700px) { .promo1 { grid-template-columns: 1fr; gap: 10px; padding: 18px 18px 26px; } .promo1-num { justify-items: start; } .promo1-num b { font-size: 74px; } .promo1-txt h2 { font-size: 27px; } .promo1-bau { display: block; position: absolute; right: 8px; top: 14px; width: 118px; height: 118px; } }
+@media (prefers-reduced-motion: reduce) { .promo1-bau { animation: none; } }
 @media (max-width: 1320px) { .com-alvo .pa-fig { right: 10px; } }
 @media (max-width: 700px) { .com-alvo .pa-fig { right: -70px; } }
 

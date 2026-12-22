@@ -3,7 +3,7 @@
 // O envio varre o banco: a compra feita com o bot fora do ar sai quando ele volta.
 
 import type { Client } from "discord.js";
-import { PAYMENT_METHOD_LABEL, type PaymentMethod } from "@ego/content";
+import { PAYMENT_METHOD_LABEL, chestText, type PaymentMethod } from "@ego/content";
 import { paymentsConfigured, type NoticeKind, type Repo, type Sale, type SalesWeek } from "@ego/db";
 import { BAD, BRAND, OK, card, num, sep, text, view, type Part } from "./ui";
 
@@ -94,11 +94,14 @@ export async function sendSales(client: DmClient, repo: Repo): Promise<boolean> 
   return failed;
 }
 
+const firstExtraText = (x: NonNullable<Sale["firstExtra"]>) =>
+  `### 🎁 Primeira compra\n**${num(x.coins)}** Moedas · **${x.chest.name}** (${chestText(x)})\n-# ${x.delivered ? "Já estão na sua ficha: veja em /mochila." : "Guardados para você: caem sozinhos quando a sua ficha for aprovada."}`;
+
 /** Avisa quem comprou. Uma tentativa só: DM fechada é comum, e o saldo já está no portal. */
 export async function notifyBuyers(client: DmClient, repo: Repo) {
   for (const s of repo.sales.buyersToNotify()) {
     repo.sales.markDelivered("comprador", s.id, s.discordId);
-    const m = dm(OK, [`## ✅ Pagamento aprovado\n**${num(s.shards)} Ego Shards** já estão na sua conta. Veja em \`/loja-premium\` ou no portal. Obrigado por apoiar o EGO!`]);
+    const m = dm(OK, [`## ✅ Pagamento aprovado\n**${num(s.shards)} Ego Shards** já estão na sua conta. Veja em \`/loja-premium\` ou no portal. Obrigado por apoiar o EGO!`, ...(s.firstExtra ? [firstExtraText(s.firstExtra)] : [])]);
     await client.users.fetch(s.discordId).then((u) => u.send(m)).catch((err) => console.warn(`[pagamento] comprador ${s.discordId} não avisado: ${err?.code ?? err?.message}`));
   }
 }
@@ -136,6 +139,7 @@ export function startSalesNotices(client: Client, repo: Repo) {
   if (!paymentsConfigured()) return;
   let waitUntil = 0;
   every("avisos", 20_000, async () => {
+    repo.premium.deliverExtras();
     await notifyBuyers(client, repo);
     if (Date.now() >= waitUntil && (await sendSales(client, repo))) waitUntil = Date.now() + RETRY_MS;
   });

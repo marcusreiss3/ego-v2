@@ -8,6 +8,9 @@ import {
   PAYMENT_METHOD_LABEL,
   brl,
   packIcon,
+  chestText,
+  firstPurchaseExtra,
+  type MaterialId,
   packTotal,
   type CosmeticDef,
   type CosmeticKind,
@@ -18,7 +21,7 @@ import {
   type ShardPack,
   type WeeklyShopConfig,
 } from "@ego/content";
-import { RARITY_LABEL, icon, rarityIcon } from "../icons";
+import { MATERIAL_ICON, RARITY_LABEL, icon, rarityIcon } from "../icons";
 import { faiscas, festa } from "./festa";
 import { cosArte, glyph, visualArte } from "./glyphs";
 import { revelar } from "./vitrine";
@@ -126,12 +129,19 @@ export function packsSection(p: StorePremium, busy: boolean) {
     .map((k, i) => {
       const first = fp.enabled && !fp.used ? Math.floor((k.base * fp.percent) / 100) : 0;
       const mais = menor ? Math.round((rende(k) / menor - 1) * 100) : 0;
+      const extra = fp.enabled && !fp.used ? firstPurchaseExtra(k.priceCents) : null;
       return `<button class="pack" style="--i:${i}" data-pack="${k.id}" ${p.payments.enabled && !busy ? "" : "disabled"}>
         ${mais >= 5 ? `<span class="pk-mais">Rende ${mais}% mais</span>` : ""}
         <span class="pk-arte">${icon(packIcon(packTotal(k)))}</span>
         <b class="pk-nome">${esc(k.name)}</b>
-        <span class="pk-total">${icon("moeda-premium")}${num(packTotal(k) + first)}</span>
-        ${k.bonus || first ? `<small>${num(k.base)}${k.bonus ? ` + ${num(k.bonus)} de bônus` : ""}${first ? ` + ${num(first)} da 1ª compra` : ""}</small>` : ""}
+        <span class="pk-total">${first ? `<s>${num(packTotal(k))}</s>` : ""}${icon("moeda-premium")}${num(packTotal(k) + first)}</span>
+        ${k.bonus ? `<small>${num(k.base)} + ${num(k.bonus)} de bônus</small>` : ""}
+        ${extra ? `<span class="pk-gift"><em>Só na 1ª compra</em>
+          <span class="pg-l">${icon("moeda-premium")}<b>+${num(first)}</b> Shards</span>
+          <span class="pg-l">${icon("moeda-jogo")}<b>+${num(extra.coins)}</b> Moedas</span>
+          <span class="pg-l">${icon("bau")}<b>${esc(extra.chest.name)}</b></span>
+          <span class="pg-m" title="${esc(chestText(extra))}">${(Object.entries(extra.chest.materials) as [MaterialId, number][]).map(([m, q]) => `<i>${icon(MATERIAL_ICON[m])}${q}</i>`).join("")}</span>
+        </span>` : ""}
         <span class="pk-price">${brl(k.priceCents)}</span>
       </button>`;
     })
@@ -139,10 +149,19 @@ export function packsSection(p: StorePremium, busy: boolean) {
   const note = p.payments.enabled
     ? `Pagamento por ${p.payments.methods.map((m) => PAYMENT_METHOD_LABEL[m]).join(" ou ")} (Mercado Pago). O saldo entra só depois que o pagamento é confirmado.`
     : "A venda de Ego Shards ainda não abriu. Quando abrir, será por PIX ou cartão (Mercado Pago), e o saldo entra só depois da confirmação do pagamento.";
+  const maior = p.packs.map((k) => firstPurchaseExtra(k.priceCents)?.coins ?? 0).reduce((a, b) => Math.max(a, b), 0);
+  const promo = fp.enabled && !fp.used && p.packs.length
+    ? `<div class="promo1"><div class="promo1-num"><small>Primeira compra</small><b>+${fp.percent}%</b><span>de Ego Shards</span></div>
+        <div class="promo1-txt"><h2>E ainda leva Moedas e um baú</h2><p>Vale uma vez por conta, em qualquer pacote. Quanto maior o pacote, melhor o baú.</p>
+          <div class="promo1-it"><span>${icon("moeda-jogo")}Até ${num(maior)} Moedas</span><span>${icon("essencia-lendaria")}Até essências lendárias</span><span>${icon("material-ascensao")}Cristais de ascensão</span></div></div>
+        ${icon("bau", "ico promo1-bau")}</div>`
+    : "";
   return `<div class="card" id="pacotes">
-    <h2>Pegue mais Shards ${fp.enabled && !fp.used ? `<small>1ª compra: +${fp.percent}%</small>` : ""}</h2>
+    ${promo}
+    <h2>Pegue mais Shards</h2>
     ${p.packs.length ? `<div class="packs">${cards}</div>` : `<div class="empty">${icon("moeda-premium", "ico lg")}<b>Pacotes em definição</b><p>Os pacotes ainda não foram configurados.</p></div>`}
     <p class="muted" style="font-size:12.5px;margin:12px 0 0">${note}</p>
+    ${promo ? `<p class="muted" style="font-size:12.5px;margin:6px 0 0">O conteúdo do baú é fixo, sem sorteio. Moedas e baú caem na sua ficha assim que o pagamento é aprovado.</p>` : ""}
     ${ordersList(p.orders)}
   </div>`;
 }
@@ -162,9 +181,13 @@ function ordersList(orders: Order[]) {
 export function packModal(p: StorePremium, packId: string, busy: boolean) {
   const k = p.packs.find((x) => x.id === packId);
   if (!k) return "";
+  const novo = p.firstPurchase.enabled && !p.firstPurchase.used;
+  const first = novo ? Math.floor((k.base * p.firstPurchase.percent) / 100) : 0;
+  const extra = novo ? firstPurchaseExtra(k.priceCents) : null;
   return `<div class="modal" data-packm="cancel"><div class="card" role="dialog" aria-label="Comprar Ego Shards">
     <h2>${icon("moeda-premium", "ico md")}${esc(k.name)}</h2>
-    <div class="buy-facts"><div><small>Você recebe</small><b>${icon("moeda-premium", "ico sm")}${num(packTotal(k))}</b></div><div><small>Valor</small><b>${brl(k.priceCents)}</b></div></div>
+    <div class="buy-facts"><div><small>Você recebe</small><b>${icon("moeda-premium", "ico sm")}${num(packTotal(k) + first)}</b></div><div><small>Valor</small><b>${brl(k.priceCents)}</b></div></div>
+    ${first ? `<p style="font-size:13.5px"><b>Bônus da 1ª compra:</b> +${num(first)} Shards (já somados)${extra ? `, ${num(extra.coins)} Moedas e ${esc(extra.chest.name)} (${esc(chestText(extra))})` : ""}.</p>` : ""}
     <p class="muted" style="font-size:12.5px">Você vai para a página do Mercado Pago. O saldo entra só depois que o pagamento for aprovado; o status aparece em "Seus pedidos".</p>
     <div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap">
       <button class="btn" data-packm="cancel">Cancelar</button>

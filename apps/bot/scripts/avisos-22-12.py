@@ -3,7 +3,8 @@
   python3 apps/bot/scripts/avisos-22-12.py            # mostra os textos, não posta
   python3 apps/bot/scripts/avisos-22-12.py --postar   # posta (uma vez: recusa se o aviso já estiver no canal)
 
-  --bonus: inclui o bônus de primeira compra de 50%. Só use com /admin loja-bonus já ligado em 50.
+  --bonus: inclui o bônus de primeira compra de 50%. Só use com a versão da primeira compra no ar
+           (lançamento primeira-compra-50: +50%, Moedas e baú).
 
 O token entra pelo proxy (Authorization). As vagas são lidas do anúncio do Regional na hora.
 """
@@ -107,7 +108,7 @@ def aviso():
           f"1. Vá em <#{FICHA}> e use `/ficha`: o bot guia cada etapa.\n"
           f"2. Com a ficha aprovada, faça o `/tutorial` e pegue a recompensa inicial.\n"
           f"3. Use `/codigo` com **`700MEMBROS`**: **3** giros de linhagem e **1** giro de traço."),
-        *([SEP, t(f"**{e('presente')} Primeira compra com +50% de Ego Shards**\nVale uma vez por conta, em qualquer pacote. Veja em {LOJA_LINK}.")] if BONUS else []),
+        *([SEP, t(f"**{e('presente')} Primeira compra com +50% de Ego Shards**\nE mais **Moedas** e um **baú de materiais**, em qualquer pacote. Vale uma vez por conta. Veja em {LOJA_LINK}.")] if BONUS else []),
         SEP,
         t(f"**{e('apito')} Ficou sem vaga?**\nChame gente em <#{AMISTOSO}> e jogue com `/jogar`.\n\n<@&{REGISTRADO}> <@&{SEM_REGISTRO}>"),
         {"type": 1, "components": [link("Ver o Regional", f"https://discord.com/channels/{GUILD}/{JORNAL}/{ANUNCIO}"),
@@ -115,8 +116,14 @@ def aviso():
     ], [REGISTRADO, SEM_REGISTRO]
 
 
-PACOTES = [("moeda-premium", 100, "4,90"), ("pacote-punhado", 250, "9,90"), ("pacote-bolsa", 550, "19,90"),
-           ("pacote-bau", 1200, "39,90"), ("pacote-cofre", 2600, "79,90")]
+# Shards, preço e prêmio da primeira compra: os mesmos de packages/content/src/premium.ts (FIRST_PURCHASE_TIERS)
+PACOTES = [
+    ("moeda-premium", 100, "4,90", 500, "Baú Comum", "3 travas, 3 couros, 3 tecidos"),
+    ("pacote-punhado", 250, "9,90", 1000, "Baú Raro", "4 travas, 4 couros, 4 tecidos, 1 essência rara"),
+    ("pacote-bolsa", 550, "19,90", 2000, "Baú Épico", "6 travas, 6 couros, 6 tecidos, 1 essência épica"),
+    ("pacote-bau", 1200, "39,90", 3500, "Baú Lendário", "9 travas, 9 couros, 9 tecidos, 1 essência lendária, 1 cristal de ascensão"),
+    ("pacote-cofre", 2600, "79,90", 6000, "Baú Supremo", "15 travas, 15 couros, 15 tecidos, 2 essências lendárias, 3 cristais de ascensão"),
+]
 
 
 def loja():
@@ -139,9 +146,11 @@ def loja():
           f"{ou('espaco-traco', 'area-trancada')} Espaço de traço · **250** (2º) e **500** (3º)"),
         SEP,
         t(f"**{e('bau')} Pacotes**\n"
-          + (f"{e('presente')} **Primeira compra: +50% de Shards**, uma vez por conta\n" if BONUS else "")
-          + "\n".join(f"{e(i)} **{q:,}**".replace(",", ".") + (f" → **{q * 3 // 2:,}** na 1ª compra".replace(",", ".") if BONUS else "") + f" · R$ {v}"
-                      for i, q, v in PACOTES)),
+          + "\n".join(f"{e(i)} **{q:,}**".replace(",", ".") + f" · R$ {v}" for i, q, v, *_ in PACOTES)),
+        *([SEP, t(f"**{e('presente')} Na primeira compra você ganha a mais** · uma vez por conta\n"
+                  + "\n".join(f"{e(i)} **+{q // 2:,}** Shards · {e('moeda-jogo')} **{m:,}** · {e('bau')} **{bau}**".replace(",", ".") + f"\n-# {dentro}"
+                              for i, q, _, m, bau, dentro in PACOTES)
+                  + "\n-# O conteúdo do baú é fixo, sem sorteio. Moedas e baú caem na ficha; sem ficha, ficam guardados até ela ser aprovada.")] if BONUS else []),
         SEP,
         t(f"**{e('portal')} Como comprar**\n"
           "1. Use `/site` no Discord para entrar com a sua conta.\n"

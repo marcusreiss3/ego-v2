@@ -117,6 +117,14 @@ export const LANCAMENTOS: Lancamento[] = [
       return 'chance de Mítica: 15% → 30%';
     },
   },
+  {
+    // pedido do dono (22/12/2026): primeira compra com +50% de Shards, Moedas e baú
+    id: 'primeira-compra-50',
+    aplicar(repo) {
+      const c = repo.premium.setFirstPurchase(true, 50);
+      return `bônus de primeira compra ligado em ${c.firstPurchase.percent}%`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

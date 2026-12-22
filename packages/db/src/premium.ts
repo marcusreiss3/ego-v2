@@ -23,6 +23,9 @@ import {
   SHARD_SOURCES,
   getCosmetic,
   packName,
+  firstPurchaseExtra,
+  type FirstPurchaseExtra,
+  type MaterialId,
   packTotal,
   type CosmeticDef,
   type CosmeticKind,
@@ -85,6 +88,9 @@ export const PREMIUM_COLUMNS: [table: string, column: string, ddl: string][] = [
   ['payment_order', 'currency', `ALTER TABLE payment_order ADD COLUMN currency TEXT NOT NULL DEFAULT 'BRL'`],
   ['payment_order', 'checkout_url', 'ALTER TABLE payment_order ADD COLUMN checkout_url TEXT'],
   ['payment_order', 'net_cents', 'ALTER TABLE payment_order ADD COLUMN net_cents INTEGER'],
+  // prêmio extra da primeira compra (JSON) e quando caiu na ficha (null = esperando a ficha)
+  ['payment_order', 'first_extra', 'ALTER TABLE payment_order ADD COLUMN first_extra TEXT'],
+  ['payment_order', 'first_extra_at', 'ALTER TABLE payment_order ADD COLUMN first_extra_at INTEGER'],
 ];
 
 export interface CatalogEntry {
@@ -113,6 +119,8 @@ export interface PaymentOrder {
   createdAt: number;
   updatedAt: number;
   creditedAt: number | null;
+  /** Moedas e baú da primeira compra; `delivered` false = guardado até a pessoa ter ficha. */
+  firstExtra: (FirstPurchaseExtra & { delivered: boolean }) | null;
 }
 
 export interface PremiumView {
@@ -187,6 +195,8 @@ export interface PremiumStore {
   attachCheckout(orderId: string, r: { url: string; ref?: string } | { failed: true }): void;
   /** Aplica um aviso do provedor. Idempotente: o mesmo aviso ou o mesmo pagamento nunca credita duas vezes. */
   applyPayment(u: PaymentUpdate): { ok: true; order: PaymentOrder; credited: number; duplicate: boolean } | { ok: false; error: string };
+  /** Entrega Moedas e baú de primeira compra que esperavam a ficha. Devolve quantos caíram. */
+  deliverExtras(): number;
   orders(discordId: string, limit?: number): PaymentOrder[];
   order(id: string): (PaymentOrder & { discordId: string }) | null;
 }
@@ -201,6 +211,8 @@ interface Deps {
   history(discordId: string, limit: number): PremiumView['history'];
   getSetting(key: string): string | null;
   setSetting(key: string, value: string): void;
+  /** Moedas e materiais na ficha (negativo = tira só o que houver). false = sem ficha. Chamar dentro de transação. */
+  goods(discordId: string, g: { coins: number; materials: Partial<Record<MaterialId, number>> }, reason: string): boolean;
   /** Shards da recompensa do tutorial (fonte ativa se > 0). */
   tutorialShards(): number;
   /** A integração com o provedor de pagamento está pronta (variáveis de ambiente/credenciais)? */
@@ -281,6 +293,8 @@ type OrderRow = {
   updated_at: number;
   credited_at: number | null;
   provider_ref: string | null;
+  first_extra?: string | null;
+  first_extra_at?: number | null;
 };
 
 const toOrder = (r: OrderRow): PaymentOrder => ({
@@ -298,6 +312,7 @@ const toOrder = (r: OrderRow): PaymentOrder => ({
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   creditedAt: r.credited_at,
+  firstExtra: r.first_extra ? { ...(JSON.parse(r.first_extra) as FirstPurchaseExtra), delivered: r.first_extra_at != null } : null,
 });
 
 export function createPremiumStore(d: Deps): PremiumStore {
@@ -315,6 +330,13 @@ export function createPremiumStore(d: Deps): PremiumStore {
 
   const save = (c: PremiumConfig) => d.setSetting(CONFIG_KEY, JSON.stringify(c));
   const sourceOn = (c: PremiumConfig, id: ShardSourceId) => c.sources[id] ?? SHARD_SOURCES.find((s) => s.id === id)!.defaultOn;
+
+  /** Tenta pôr o prêmio extra na ficha. Sem ficha, continua guardado no pedido. Dentro de transação. */
+  const giveExtra = (id: string, uid: string, x: FirstPurchaseExtra) => {
+    if (!d.goods(uid, { coins: x.coins, materials: x.chest.materials }, `primeira compra (pedido ${id})`)) return false;
+    db.prepare('UPDATE payment_order SET first_extra_at = ? WHERE id = ?').run(d.now(), id);
+    return true;
+  };
 
   const store: PremiumStore = {
     config() {
@@ -507,6 +529,12 @@ export function createPremiumStore(d: Deps): PremiumStore {
           const bal = d.balance(row.discord_id);
           const back = Math.min(Math.max(0, bal), packTotal({ base: row.shards_base, bonus: row.shards_bonus }) + row.first_bonus);
           if (back) d.ledger(row.discord_id, -back, bal - back, `estorno do pacote ${row.pack_name} (pedido ${row.id})`);
+          // o prêmio extra também volta (o que ainda houver); o que esperava a ficha não é mais entregue
+          if (row.first_extra && row.first_extra_at != null) {
+            const x = JSON.parse(row.first_extra) as FirstPurchaseExtra;
+            const minus = Object.fromEntries(Object.entries(x.chest.materials).map(([m, q]) => [m, -q])) as FirstPurchaseExtra['chest']['materials'];
+            d.goods(row.discord_id, { coins: -x.coins, materials: minus }, `estorno da primeira compra (pedido ${row.id})`);
+          }
           return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: -back, duplicate: false };
         }
         // pedido já fechado (pago, recusado...): registra o aviso e não muda nada
@@ -527,7 +555,9 @@ export function createPremiumStore(d: Deps): PremiumStore {
           return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: 0, duplicate: false };
         }
         const c = store.config();
-        const first = c.firstPurchase.enabled && !creditedStmt.get(row.discord_id) ? Math.floor((row.shards_base * c.firstPurchase.percent) / 100) : 0;
+        const isFirst = c.firstPurchase.enabled && !creditedStmt.get(row.discord_id);
+        const first = isFirst ? Math.floor((row.shards_base * c.firstPurchase.percent) / 100) : 0;
+        const extra = isFirst ? firstPurchaseExtra(row.amount_cents) : null;
         // só um aviso passa daqui por pedido
         const done = db
           .prepare("UPDATE payment_order SET status = 'aprovado', first_bonus = ?, provider_ref = COALESCE(?, provider_ref), net_cents = ?, credited_at = ?, updated_at = ? WHERE id = ? AND credited_at IS NULL")
@@ -536,8 +566,18 @@ export function createPremiumStore(d: Deps): PremiumStore {
         const total = packTotal({ base: row.shards_base, bonus: row.shards_bonus }) + first;
         const bal = d.balance(row.discord_id);
         d.ledger(row.discord_id, total, bal + total, `pacote ${row.pack_name} (pedido ${row.id})`);
+        if (extra) {
+          db.prepare('UPDATE payment_order SET first_extra = ? WHERE id = ?').run(JSON.stringify(extra), row.id);
+          giveExtra(row.id, row.discord_id, extra);
+        }
         return { ok: true as const, order: toOrder(orderStmt.get(row.id) as OrderRow), credited: total, duplicate: false };
       });
+    },
+
+    deliverExtras() {
+      const waiting = "SELECT id, discord_id, first_extra FROM payment_order WHERE status = 'aprovado' AND first_extra IS NOT NULL AND first_extra_at IS NULL";
+      if (!db.prepare(`${waiting} LIMIT 1`).get()) return 0;
+      return d.tx(() => (db.prepare(waiting).all() as { id: string; discord_id: string; first_extra: string }[]).filter((r) => giveExtra(r.id, r.discord_id, JSON.parse(r.first_extra) as FirstPurchaseExtra)).length);
     },
 
     orders(uid, limit = 10) {

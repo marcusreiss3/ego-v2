@@ -20,6 +20,8 @@ import {
   SHARD_SOURCES,
   brl,
   getCosmetic,
+  chestText,
+  firstPurchaseExtra,
   packTotal,
   type CosmeticKind,
   type PremiumConfig,
@@ -142,6 +144,9 @@ export function sources(repo: Repo, uid: string, art?: Part): Part[] {
         })
         .join("\n")
     : "Pacotes em definição.";
+  const extras = fp.enabled && !fp.used
+    ? `### ${e("presente")} Só na primeira compra\n${v.packs.map((p) => ({ p, x: firstPurchaseExtra(p.priceCents) })).filter((o) => o.x).map(({ p, x }) => `**${p.name}** · ${e("moeda-jogo")} ${num(x!.coins)} · ${e("bau")} ${x!.chest.name}\n-# ${chestText(x!)}`).join("\n")}`
+    : "";
   const pay = v.payments.enabled
     ? `-# Pagamento por ${v.payments.methods.map((m) => PAYMENT_METHOD_LABEL[m]).join(" ou ")} (Mercado Pago) no portal. O saldo entra só depois da confirmação.`
     : "-# A venda de Ego Shards ainda não abriu. Quando abrir: PIX ou cartão (Mercado Pago) no portal, com crédito só depois da confirmação do pagamento.";
@@ -149,6 +154,7 @@ export function sources(repo: Repo, uid: string, art?: Part): Part[] {
   if (art)
     return [
       art,
+      ...(extras ? [text(extras), sep()] : []),
       text(`${pay}${orders}`),
       sep(),
       text(`### Como conseguir Ego Shards\n${active.join("\n")}${later.length ? `\n-# Em definição: ${later.join(", ")}.` : ""}`),
@@ -157,7 +163,7 @@ export function sources(repo: Repo, uid: string, art?: Part): Part[] {
   return [
     text(`-# Loja Premium\n## Como conseguir Ego Shards\n${active.join("\n")}${later.length ? `\n-# Em definição: ${later.join(", ")}.` : ""}`),
     sep(),
-    text(`### Pacotes de Ego Shards${fp.enabled && !fp.used ? ` · 1ª compra +${fp.percent}%` : ""}\n${packs}\n${pay}${orders}`),
+    text(`### Pacotes de Ego Shards${fp.enabled && !fp.used ? ` · 1ª compra +${fp.percent}%` : ""}\n${packs}${extras ? `\n${extras}` : ""}\n${pay}${orders}`),
     row(btn(pid(uid, "ver"), "Voltar ao catálogo")),
   ];
 }
