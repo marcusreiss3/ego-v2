@@ -135,8 +135,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
     }
   }
 
-  /** Mensagem nova do evento. O anúncio já publicado é editado onde está (`refreshAnnouncement`). */
-  async function post(ev: EventRow, parts: Part[], color: number, opts: { mentions?: string[]; roles?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
+  /** Mensagem nova do evento. Só marca cargos (escolas, Sem Clube), nunca pessoas. O anúncio já publicado é editado onde está (`refreshAnnouncement`). */
+  async function post(ev: EventRow, parts: Part[], color: number, opts: { roles?: string[]; art?: AttachmentBuilder | null; anexos?: AttachmentBuilder[] } = {}) {
     if (!ev.channelId) return null;
     const ch = await client.channels.fetch(canalDeEventos(ev.channelId)).catch(() => null);
     if (!ch || !ch.isSendable()) return null;
@@ -144,7 +144,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
     const shown = opts.art === null ? parts.filter((p) => !JSON.stringify(p).includes("attachment://cronograma.webp") && !JSON.stringify(p).includes("attachment://campeao.png")) : parts;
     const files = [...(opts.art ? [opts.art] : []), ...(opts.anexos ?? [])];
     return ch
-      .send({ ...edit(card(color, shown)), files, allowedMentions: { users: opts.mentions ?? [], roles: opts.roles ?? [] } })
+      .send({ ...edit(card(color, shown)), files, allowedMentions: { roles: opts.roles ?? [] } })
       .catch((err) => (console.error("evento:", err), null));
   }
 
@@ -282,7 +282,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
           for (const t of times) {
             repo.events.patchData(ev.id, (d) => (d.pinged = [...(d.pinged ?? []), t]));
             const call = roundCallScreen(repo, ev, pending.filter((m) => m.scheduledAt === t));
-            await post(ev, call.parts, LIVE_COLOR, { mentions: call.mentions, roles: call.roles, art: await render(call.art) });
+            await post(ev, call.parts, LIVE_COLOR, { roles: call.roles, art: await render(call.art) });
           }
           for (const m of repo.events.dueForSim(ev.id)) simulate(m);
           // janela perto do fim: chama de novo quem ainda não jogou (só partidas com gente)
@@ -295,7 +295,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
               const at = faltam[0].scheduledAt;
               repo.events.patchData(ev.id, (d) => (d.reminded = [...(d.reminded ?? []), at]));
               const s = lastCallScreen(repo, ev, faltam.filter((m) => m.scheduledAt === at));
-              await post(ev, s.parts, LIVE_COLOR, { mentions: s.mentions });
+              await post(ev, s.parts, LIVE_COLOR, { roles: s.roles });
             }
           }
           await announceResults(ev);
