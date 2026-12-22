@@ -241,7 +241,7 @@ export function myEntryScreen(repo: Repo, ev: EventRow, uid: string, msg = ""): 
   }
   const t = repo.events.teams(ev.id).find((x) => x.team.id === entry.team)!;
   const captain = t.captain?.discordId === uid;
-  const parts: Part[] = [section(`## ${crestE(t.team.id)} ${t.team.name} \`${t.team.tag}\`\n-# ${t.team.motto} · ${captain ? `${e("chefe")} você é o capitão` : `capitão ${t.captain?.name ?? "—"}`}${msg ? `\n${msg}` : ""}`, emojiUrl(`escola-${t.team.id}`))];
+  const parts: Part[] = [section(`## ${crestE(t.team.id)} ${t.team.name} \`${t.team.tag}\`\n-# ${t.team.motto} · ${captain ? `${e("chefe")} você é o capitão${ev.status === "encerrado" ? "" : " · **/marcar** chama o time"}` : `capitão ${t.captain?.name ?? "—"}`}${msg ? `\n${msg}` : ""}`, emojiUrl(`escola-${t.team.id}`))];
   if (ev.status === "inscricoes") {
     parts.push(
       sep(),

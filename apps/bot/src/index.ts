@@ -491,6 +491,7 @@ async function onCommand(i: ChatInputCommandInteraction) {
       return doReset(i, u, !i.options.getBoolean("manter_giros"));
     }
     case "evento":
+    case "marcar":
     case "eventoadm":
       return events.onCommand(i);
     case "bluelock":
