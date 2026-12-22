@@ -1,8 +1,8 @@
-// Eventos competitivos no bot: /evento (jogador), /eventoadm (staff), botões do anúncio e o relógio que conduz o
+// Eventos competitivos no bot: /evento (jogador), /marcar (capitão), /eventoadm (staff), botões do anúncio e o relógio que conduz o
 // evento sozinho (fecha inscrições, chama as rodadas, simula ausências, publica resultados, cria semis e final,
 // paga os prêmios). O convite do Blue Lock, no fim, sai por bluelock.ts. As partidas ao vivo rodam na Activity.
 
-import { EVENT_RULES, getRegionalTeam } from "@ego/content";
+import { EVENT_RULES, LINEUP_TAG, getRegionalTeam } from "@ego/content";
 import { atHourOn, dayKey, defaultSchedule, localClock, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
 import {
@@ -10,6 +10,7 @@ import {
   AttachmentBuilder,
   ChannelType,
   MessageFlags,
+  PermissionFlagsBits,
   type ButtonInteraction,
   type ChatInputCommandInteraction,
   type Client,
@@ -18,17 +19,19 @@ import {
 } from "discord.js";
 import {
   EVENT_COLOR,
+  SPOT_STEP,
   LIVE_COLOR,
   adminStatusScreen,
   championScreen,
   lastCallScreen,
   noticeCard,
+  rostersScreen,
   roundCallScreen,
   teamName,
   ts,
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
-import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, tableCena } from "./event-cenas";
+import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, spotsCena, tableCena } from "./event-cenas";
 import type { ArtSpec } from "./event-screens";
 import type { BlueLock } from "./bluelock";
 import { CARGO_ESCOLA, CHAMADA_EVENTOS, SEM_CLUBE, type Cargos } from "./cargos";
@@ -38,6 +41,11 @@ import { BAD, ButtonStyle, OK, btn, card, cenaEdit, responder, e, edit, mostrar,
 
 export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   { name: "evento", description: "Jogos Regionais: sua inscrição, partida, escalação, tabela e agenda" },
+  {
+    name: "marcar",
+    description: "[Capitão] Marca o seu time dos Jogos Regionais neste canal",
+    options: [{ name: "mensagem", description: "Recado para o time (opcional)", type: ApplicationCommandOptionType.String, max_length: 500 }],
+  },
   {
     name: "eventoadm",
     description: "[Staff] Eventos competitivos (Jogos Regionais)",
@@ -101,6 +109,9 @@ const AUTO = {
 
 /** Canal das mensagens novas: o que foi anunciado no jornal continua no canal de eventos. */
 export const canalDeEventos = (id: string) => (id === JORNAL ? AUTO.channel : id);
+
+/** Espera entre duas marcações do mesmo time pelo capitão. */
+const MARCAR_ESPERA_MS = 2 * 60_000;
 
 /** Minutos em texto curto: "30 min", "24h", "1h30". */
 const duracao = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)}h${min % 60 ? String(min % 60).padStart(2, "0") : ""}`);
@@ -231,7 +242,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
   async function onClosed(ev: EventRow) {
     refreshAnnouncement(ev.id);
     const s = await groupsCena(repo, ev);
-    await post(ev, s.parts, LIVE_COLOR, { art: await render(s.art), anexos: s.files });
+    await post(ev, s.parts, LIVE_COLOR, { anexos: s.files });
   }
 
   async function onAdvance(ev: EventRow, step: "semis" | "final" | "encerrado", payout?: Parameters<typeof championScreen>[2]) {
@@ -378,8 +389,40 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
       const s = await myEntryCena(repo, ev, i.user.id);
       return responder(i, s.color, s.cena);
     }
+    if (i.commandName === "marcar") return onMarcar(i);
     if (!isStaff(i)) return i.reply(notice("Só a staff pode usar esse comando."));
     return onAdmin(i);
+  }
+
+  /** Última marcação de cada time (`evento:escola`). */
+  const marcados = new Map<string, number>();
+
+  /** /marcar: o capitão da edição em andamento chama o cargo da própria escola no canal onde está. */
+  async function onMarcar(i: ChatInputCommandInteraction) {
+    const ev = repo.events.active();
+    if (!ev) return i.reply(notice("Não há Jogos Regionais em andamento."));
+    const t = repo.events.teams(ev.id).find((x) => x.captain?.discordId === i.user.id);
+    if (!t) return i.reply(notice(`${e("area-trancada")} Só o **capitão** de uma escola nos Jogos Regionais pode marcar o time.`));
+    // o bot escreve pelo capitão: vale a permissão dele no canal
+    const escrever = i.channel?.isThread() ? PermissionFlagsBits.SendMessagesInThreads : PermissionFlagsBits.SendMessages;
+    if (!i.memberPermissions?.has(escrever)) return i.reply(notice("Você não pode enviar mensagens neste canal."));
+    const key = `${ev.id}:${t.team.id}`;
+    const antes = marcados.get(key);
+    if (antes && Date.now() - antes < MARCAR_ESPERA_MS) return i.reply(notice(`O time acabou de ser marcado. Dá para marcar de novo ${ts(antes + MARCAR_ESPERA_MS, "R")}.`));
+    marcados.set(key, Date.now());
+    await i.deferReply({ flags: MessageFlags.Ephemeral });
+    const cargo = CARGO_ESCOLA[t.team.id];
+    const recado = i.options.getString("mensagem")?.trim();
+    const parts = [text(`## ${e(`escola-${t.team.id}`)} Chamada da ${t.team.name}\n${recado || "O capitão está chamando o time."}\n-# ${e("chefe")} Capitão <@${i.user.id}>`), text(`<@&${cargo}>`)];
+    const ch = i.channel ?? (await client.channels.fetch(i.channelId).catch(() => null));
+    // só o cargo da escola notifica: @everyone e outras menções no recado ficam mudas
+    const msg = ch?.isSendable() ? await ch.send({ ...edit(card(t.team.color, parts)), allowedMentions: { roles: [cargo] } }).catch((err) => (console.error("marcar time:", err), null)) : null;
+    if (!msg) {
+      if (antes) marcados.set(key, antes);
+      else marcados.delete(key);
+      return i.editReply(edit(card(BAD, [text(`${e("area-trancada")} Não consegui enviar mensagem neste canal. Tente em outro.`)])));
+    }
+    return i.editReply(mostrarAviso(`${e("check-in")} **${t.team.name}** marcada.`));
   }
 
   const mostrarAviso = (md: string) => edit(card(OK, [text(md)]));
@@ -546,6 +589,8 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
         return mostrar(i, LIVE_COLOR, () => tableCena(repo, ev));
       case "agenda":
         return mostrar(i, LIVE_COLOR, () => scheduleCena(repo, ev));
+      case "elencos":
+        return mostrar(i, LIVE_COLOR, async () => ({ parts: rostersScreen(repo, ev), files: [] }));
       case "minha":
         return show(() => myEntryCena(repo, ev, uid));
       // convites antigos tinham o botão de pré-inscrição: agora ele abre o painel do Blue Lock
@@ -605,6 +650,26 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
         const v = i.values[0];
         const r = repo.events.setLineup(ev.id, entry.team, args[0], v === "-" ? null : v, uid, isStaff(i));
         return show(async () => (await lineupCena(repo, ev, uid, r.ok ? `${e("check-in")} Escalação salva.` : `${e("area-trancada")} ${r.error}`))!);
+      }
+      case "campo":
+      case "mv":
+      case "forma": {
+        const entry = repo.events.entryOf(ev.id, uid);
+        if (!entry) return i.reply(notice("Você não está inscrito."));
+        const slot = args[0];
+        const at = repo.events.spotsOf(ev.id, entry.team)[slot];
+        if (!at) return i.reply(notice("Posição inválida."));
+        let msg = "";
+        if (action === "mv") {
+          const [dx, dy] = SPOT_STEP[args[1]] ?? [0, 0];
+          const r = repo.events.setSpot(ev.id, entry.team, slot, { x: at.x + dx, y: at.y + dy }, uid, isStaff(i));
+          msg = !r.ok ? `${e("area-trancada")} ${r.error}` : r.swapped ? `${e("check-in")} ${LINEUP_TAG[slot]} trocou de lugar com ${LINEUP_TAG[r.swapped]}.` : "";
+        } else if (action === "forma") {
+          if (!i.isStringSelectMenu()) return;
+          const r = repo.events.setSpotPreset(ev.id, entry.team, i.values[0], uid, isStaff(i));
+          msg = r.ok ? `${e("check-in")} Formação aplicada.` : `${e("area-trancada")} ${r.error}`;
+        }
+        return show(async () => (await spotsCena(repo, ev, uid, slot, msg))!);
       }
     }
   }

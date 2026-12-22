@@ -5,7 +5,7 @@
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { naFila } from "./fila";
-import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getRegionalTeam, getSchoolBot, isBotRef } from "@ego/content";
+import { EVENT_RULES, LINEUP_ORDER, LINEUP_TAG, REGIONAL_TEAMS, STAGE_LABEL, botRefId, getMode, getRegionalTeam, getSchoolBot, inSpotArea, isBotRef } from "@ego/content";
 import type { EventMatch, EventRow, PlayerLine, Repo, TeamView } from "@ego/db";
 import { ALTURA_MAX, COR, Tela, chanfro, hexagono } from "./art/kit";
 
@@ -325,6 +325,47 @@ export async function escalacaoArt(repo: Repo, ev: EventRow, time: string): Prom
     t.txt(LINEUP_TAG[s], x, y, 34, { a: "c", fonte: "titulo", cor: COR.texto });
     t.svg(`<path d="${chanfro(x - 73, y + 56, 146, 40, 10)}" fill="${COR.noite}" fill-opacity="0.92" stroke="${bot ? COR.fio : cor}" stroke-width="2"/>`).txt(nome, x, y + 76, 25, { a: "c", max: 130, min: 17, cor: bot ? COR.suave : COR.texto });
   }
+  return t.render();
+}
+
+/**
+ * Posições iniciais no próprio campo: uma casa por quadrado, o time ataca para a direita. O lugar escolhido fica dourado
+ * com setas para onde dá para andar; ao lado, quem joga em cada lugar.
+ */
+export async function posicoesArt(repo: Repo, ev: EventRow, time: string, sel: string): Promise<Buffer[]> {
+  const e = getRegionalTeam(time)!, cor = corEscola(time), l = repo.events.lineupOf(ev.id, time), spots = repo.events.spotsOf(ev.id, time);
+  const m = getMode(EVENT_RULES.mode), meio = Math.floor(m.width / 2), gy = Math.floor(m.height / 2);
+  const cw = 66, ch = 42, x0 = MARG, y0 = 178, w = cw * (meio + 1), h = ch * m.height;
+  const t = new Tela(LARG, y0 + h + 34, cor).cortar(156).cenario(null).cabecalho(`escola-${time}`, "Onde cada um começa", `Posições · ${e.name}`);
+  const fio = `stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3" fill="none"`;
+  let campo = `<clipPath id="cp"><rect x="${x0}" y="${y0}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#cp)">`;
+  for (let x = 0; x <= meio; x++) for (let y = 0; y < m.height; y++) campo += `<rect x="${x0 + x * cw}" y="${y0 + y * ch}" width="${cw}" height="${ch}" fill="${(x + y) % 2 ? "#14402C" : "#184A33"}"/>`;
+  // gol e linha do meio: ninguém de linha começa ali
+  campo += `<rect x="${x0}" y="${y0}" width="${cw}" height="${h}" fill="#000" opacity="0.32"/><rect x="${x0 + meio * cw}" y="${y0}" width="${cw}" height="${h}" fill="#000" opacity="0.32"/>`;
+  campo += `<rect x="${x0}" y="${y0 + m.areaRows[0] * ch}" width="${m.areaDepth * cw}" height="${(m.areaRows[1] - m.areaRows[0] + 1) * ch}" ${fio}/><path d="M${x0 + (meio + 0.5) * cw},${y0} v${h}" ${fio}/><ellipse cx="${x0 + (meio + 0.5) * cw}" cy="${y0 + h / 2}" rx="${cw * 1.5}" ry="${ch * 1.5}" ${fio}/></g><rect x="${x0}" y="${y0}" width="${w}" height="${h}" fill="none" stroke="${COR.fio}" stroke-width="3"/>`;
+  t.svg(campo).icone("bola", x0 + (meio + 0.5) * cw, y0 + h / 2, 34);
+  const todos: Record<string, { x: number; y: number }> = { ...spots, G: { x: 0, y: gy } };
+  // o escolhido primeiro: as setas ficam por baixo de quem está ao lado
+  for (const s of [...LINEUP_ORDER].sort((a, b) => Number(b === sel) - Number(a === sel))) {
+    const c = todos[s], x = x0 + c.x * cw, y = y0 + c.y * ch, on = s === sel;
+    if (on) {
+      const cx = x + cw / 2, cy = y + ch / 2, seta = (dx: number, dy: number, d: string) => (inSpotArea({ x: c.x + dx, y: c.y + dy }, EVENT_RULES.mode) ? `<path d="${d}" fill="${COR.ouro}" stroke="${COR.noite}" stroke-width="2"/>` : "");
+      t.svg(
+        `<rect x="${x - 5}" y="${y - 5}" width="${cw + 10}" height="${ch + 10}" rx="8" fill="${COR.ouro}" opacity="0.35"/>` +
+          seta(-1, 0, `M${x - 26},${cy} l15,-12 v24 z`) + seta(1, 0, `M${x + cw + 26},${cy} l-15,-12 v24 z`) + seta(0, -1, `M${cx},${y - 24} l-13,14 h26 z`) + seta(0, 1, `M${cx},${y + ch + 24} l-13,-14 h26 z`),
+      );
+    }
+    t.svg(`<path d="${chanfro(x + 1, y + 1, cw - 2, ch - 2, 9)}" fill="${on ? COR.ouro : s === "G" ? COR.painel : cor}" stroke="#FFFFFF" stroke-width="3"/>`);
+    t.txt(LINEUP_TAG[s], x + cw / 2, y + ch / 2, 30, { a: "c", fonte: "titulo", max: cw - 10, min: 20, cor: on ? COR.noite : COR.texto });
+  }
+  const px = x0 + w + 20, pw = LARG - MARG - px, ph = 74;
+  t.txt("ATAQUE  >>>", px + pw / 2, y0 + 22, 30, { a: "c", fonte: "rotulo", esp: 3, cor: COR.neon });
+  LINEUP_ORDER.forEach((s, i) => {
+    const y = y0 + 52 + i * (ph + 8), v = l[s] ?? null, on = s === sel;
+    const nome = !v ? "Automático" : isBotRef(v) ? (getSchoolBot(botRefId(v))?.name ?? "Bot") : (repo.getCharacter(v)?.name ?? "?");
+    t.painel(px, y, pw, ph, { corte: 14, cor: on ? COR.ouro : COR.fio, faixa: on ? COR.ouro : undefined });
+    t.txt(LINEUP_TAG[s], px + 52, y + ph / 2, 34, { a: "c", fonte: "titulo", cor: on ? COR.ouro : COR.texto }).txt(nome, px + 98, y + ph / 2, 30, { max: pw - 112, min: 20, cor: !v || isBotRef(v) ? COR.suave : COR.texto });
+  });
   return t.render();
 }
 

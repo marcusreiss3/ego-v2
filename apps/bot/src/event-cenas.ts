@@ -7,8 +7,8 @@ import { AttachmentBuilder } from "discord.js";
 import { fileURLToPath } from "node:url";
 import { hex } from "./art/kit";
 import { faixaArt, faixaFixa } from "./art/telas";
-import { escalacaoArt, escolasArt, gruposArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
-import { BANNER, announceScreen, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, tableScreen, teamName } from "./event-screens";
+import { escalacaoArt, escolasArt, gruposArt, posicoesArt, posterFinalArt, posterRegionalArt, resultadoArt, scheduleArt, tabelaArt } from "./event-art";
+import { BANNER, announceScreen, eventArtMatches, groupsScreen, phaseScreen, joinConfirm, lineupScreen, myEntryScreen, noEntryText, resultScreen, rulesScreen, scheduleScreen, spotsScreen, tableScreen, teamName } from "./event-screens";
 import { chamadaEventos } from "./cargos";
 import { comArte, text, type Cena } from "./ui";
 
@@ -41,17 +41,14 @@ export const tableCena = (repo: Repo, ev: EventRow): Promise<Cena> | Cena =>
 
 export const resultCena = (m: EventMatch, best: PlayerLine | null): Promise<Cena> => comArte("resultado", `${teamName(m.home)} ${m.scoreHome} × ${m.scoreAway} ${teamName(m.away)}`, () => resultadoArt(m, best), (art) => resultScreen(m, best, art));
 
-/** Grupos sorteados: a imagem dos grupos no topo; o cronograma continua no fim (quem publica anexa). */
-export async function groupsCena(repo: Repo, ev: EventRow) {
-  const s = groupsScreen(repo, ev);
-  const c = await comArte("grupos", `Grupos: A com ${ev.data.groups?.A.map(teamName).join(", ")}; B com ${ev.data.groups?.B.map(teamName).join(", ")}`, () => gruposArt(repo, ev), (art) => groupsScreen(repo, ev, art).parts);
-  return { ...c, art: s.art };
-}
+/** Grupos sorteados: a imagem dos grupos, a 1ª rodada e as datas. */
+export const groupsCena = (repo: Repo, ev: EventRow): Promise<Cena> =>
+  comArte("grupos", `Grupos: A com ${ev.data.groups?.A.map(teamName).join(", ")}; B com ${ev.data.groups?.B.map(teamName).join(", ")}`, () => gruposArt(repo, ev), (art) => groupsScreen(repo, ev, art));
 
 export async function scheduleCena(repo: Repo, ev: EventRow): Promise<Cena> {
   if (!repo.events.matches(ev.id).length) return { parts: scheduleScreen(repo, ev), files: [] };
   // só a próxima rodada (ou a última, se acabou): os 15 jogos juntos ficam ilegíveis no celular
-  const jogos = groupsScreen(repo, ev).art.matches;
+  const jogos = eventArtMatches(repo, ev);
   const at = jogos.find((m) => !m.score)?.at ?? jogos.at(-1)!.at;
   const rodada = jogos.filter((m) => m.at === at);
   return comArte("agenda", "Próxima rodada dos Jogos Regionais", () => scheduleArt({ title: rodada.every((m) => m.score) ? "Último jogo" : "Próxima rodada", subtitle: "Jogos Regionais · agenda completa abaixo", matches: rodada, janelaMs: repo.events.windowMs(ev) }), (art) => scheduleScreen(repo, ev, art));
@@ -79,6 +76,13 @@ export async function lineupCena(repo: Repo, ev: EventRow, uid: string, msg = ""
   if (!s) return null;
   const time = repo.events.entryOf(ev.id, uid)!.team;
   return { color: s.color, cena: await comArte("escalacao", `Escalação da ${teamName(time)} no campo`, () => escalacaoArt(repo, ev, time), (art) => lineupScreen(repo, ev, uid, msg, art)!.parts) };
+}
+
+export async function spotsCena(repo: Repo, ev: EventRow, uid: string, slot: string, msg = ""): Promise<{ cena: Cena; color: number } | null> {
+  const s = spotsScreen(repo, ev, uid, slot, msg);
+  if (!s) return null;
+  const time = repo.events.entryOf(ev.id, uid)!.team;
+  return { color: s.color, cena: await comArte("posicoes", `Posições iniciais da ${teamName(time)} no campo`, () => posicoesArt(repo, ev, time, slot), (art) => spotsScreen(repo, ev, uid, slot, msg, art)!.parts) };
 }
 
 export const joinCena = (uid: string, t: TeamView, cur: EntryRow | null, cap: boolean): Promise<Cena> =>

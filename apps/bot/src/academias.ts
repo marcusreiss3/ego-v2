@@ -40,7 +40,7 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "akudo",
     titulos: 9,
-    detalhe: "8 nacionais e 1 regional",
+    detalhe: "9 regionais",
     estilo: "Formação de elite, busca pela perfeição e atacantes velozes",
     reputacao: "Um colégio que fabrica jogadores. Os rivais chamam seus alunos de máquinas, e a escola nunca reclamou do apelido.",
     rival: "daruma",
@@ -48,7 +48,7 @@ export const ACADEMIAS: Academia[] = [
       "A Akudo passou boa parte de sua história como uma escola promissora e sem grandes conquistas. Tudo mudou quando ela decidiu tratar o talento como matéria-prima.",
       "Desde então, cada aluno tem um laudo: passada, tempo de reação, ângulo do chute. O que está fora da medida é corrigido. O que não se corrige é dispensado.",
       "O pior laudo já emitido ali tinha uma palavra só: \"Irregular\". Era o de **Genzo Kuroda**, dispensado sem que ninguém pensasse duas vezes. Anos depois, ele assumiu a Daruma e passou a reunir justamente os jogadores que a Akudo recusaria.",
-      "Faltava uma taça na estante: a do Regional. Ela veio em junho, a primeira da escola, e igualou a Akudo à Ichigan no topo do país. O próximo título de qualquer uma das duas desfaz o empate.",
+      "Faltava uma taça para alcançar a Ichigan. Ela veio em junho, no Regional, e deixou as duas empatadas no topo do país. O próximo título de qualquer uma das duas desfaz o empate.",
     ],
     campanha: "Campeã. Passou pela Ichigan nos pênaltis, com o goleiro pegando tudo, venceu a Daruma na semifinal e segurou a pressão da Matsukaze até o apito final.",
     jogos: [
@@ -65,7 +65,7 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "aomori",
     titulos: 2,
-    detalhe: "2 nacionais",
+    detalhe: "2 regionais",
     estilo: "Resistência física, disciplina e organização defensiva",
     reputacao: "Uma das escolas mais difíceis de enfrentar em jogos eliminatórios.",
     rival: "matsukaze",
@@ -85,14 +85,14 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "daruma",
     titulos: 1,
-    detalhe: "1 nacional",
+    detalhe: "1 regional",
     estilo: "Criatividade, improvisação e jogadores imprevisíveis",
     reputacao: "A escola que contraria todos os padrões e derruba favoritos quando ninguém espera.",
     rival: "akudo",
     historia: [
       "A Daruma nunca seguiu os padrões do futebol escolar. Sua identidade ganhou forma com **Genzo Kuroda**, dispensado da Akudo na juventude com um laudo de uma palavra só: \"Irregular\".",
       "Ao virar treinador, Kuroda colocou um boneco daruma na entrada da escola, com o laudo escondido dentro. Pintou um dos olhos e prometeu: o direito só seria pintado no dia em que a Daruma vencesse a Akudo em uma final.",
-      "Riram dele até a Daruma derrubar três favoritos seguidos e conquistar o título nacional. Naquela noite, os alunos correram até o boneco com tinta e pincel, mas Kuroda não deixou. A Akudo tinha caído antes de cruzar com eles.",
+      "Riram dele até a Daruma derrubar três favoritos seguidos e conquistar o título regional. Naquela noite, os alunos correram até o boneco com tinta e pincel, mas Kuroda não deixou. A Akudo tinha caído antes de cruzar com eles.",
       "Em junho, as duas enfim se encontraram, mas na semifinal, e a Akudo venceu. O olho direito continua em branco. Antes de cada jogo, o time inteiro passa pelo boneco e toca nele.",
     ],
     campanha: "Semifinalista. Venceu a Ikarigaoka no último suspiro, quando todos já esperavam os pênaltis, e caiu diante da Akudo em um jogo estudado e muito físico.",
@@ -105,14 +105,14 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "hakuho",
     titulos: 6,
-    detalhe: "6 nacionais",
+    detalhe: "6 regionais",
     estilo: "Técnica refinada, disciplina e domínio individual",
     reputacao: "Uma das escolas mais tradicionais e respeitadas do futebol juvenil japonês.",
     rival: "ikarigaoka",
     historia: [
       "Durante muito tempo, falar de futebol escolar era falar da Hakuho. Seu treinamento exigente atraiu talentos de todo o país e formou gerações de jogadores excepcionais.",
       "Então Akudo e Ichigan cresceram, passaram à sua frente em títulos e tomaram o topo. A Hakuho continuou treinando do mesmo jeito: o mesmo chute, mil vezes por dia, até sair perfeito.",
-      "Sua maior rivalidade nasceu em uma final nacional contra a Ikarigaoka, uma escola sem tradição que ninguém esperava ver ali. A Hakuho ficou com a taça, mas saiu de campo exausta, como nunca tinha saído.",
+      "Sua maior rivalidade nasceu em uma final regional contra a Ikarigaoka, uma escola sem tradição que ninguém esperava ver ali. A Hakuho ficou com a taça, mas saiu de campo exausta, como nunca tinha saído.",
       "Desde aquele dia, a Ikarigaoka joga cada encontro como se a final não tivesse terminado. E a Hakuho, que carrega o peso da tradição, não pode se dar ao luxo de cair diante dela.",
     ],
     campanha: "Caiu nas quartas. O duelo com a Aomori era tratado como final antecipada e só foi decidido nos pênaltis, por uma cobrança de diferença.",
@@ -122,7 +122,7 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "ichigan",
     titulos: 9,
-    detalhe: "9 nacionais",
+    detalhe: "9 regionais",
     estilo: "Inteligência tática, entrosamento e movimentação coletiva",
     reputacao: "A mais misteriosa das grandes escolas, capaz de neutralizar adversários individualmente superiores.",
     rival: "kanau",
@@ -146,7 +146,7 @@ export const ACADEMIAS: Academia[] = [
     historia: [
       "Por boa parte de sua existência, a Ikarigaoka foi tratada como figurante. Não tinha dinheiro, estrutura nem tradição, e raramente disputava algo importante.",
       "Isso mudou com a chegada de um treinador que proibiu uma única coisa: entrar em campo se sentindo menor. Os treinos ficaram mais duros, a marcação virou duelo pessoal e a escola da colina começou a derrubar adversários muito mais famosos.",
-      "A ascensão levou a Ikarigaoka à sua primeira final nacional, contra a Hakuho. Ela perdeu. A medalha de prata está pendurada no vestiário, na altura dos olhos, para que ninguém se acostume com ela.",
+      "A ascensão levou a Ikarigaoka à sua primeira final regional, contra a Hakuho. Ela perdeu. A medalha de prata está pendurada no vestiário, na altura dos olhos, para que ninguém se acostume com ela.",
       "A Hakuho tem a tradição e as taças. A Ikarigaoka tem uma final para cobrar. A colina não recua, e ainda espera o seu primeiro título.",
     ],
     campanha: "Caiu nas quartas. Fez um jogo tenso e muito equilibrado com a Daruma e já se preparava para os pênaltis quando levou o gol, de fora da área.",
@@ -156,7 +156,7 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "kanau",
     titulos: 3,
-    detalhe: "3 nacionais",
+    detalhe: "3 regionais",
     estilo: "Meio-campistas inteligentes, distribuição de jogo e controle tático",
     reputacao: "Uma das escolas mais organizadas do país, conhecida por ditar o ritmo de qualquer partida.",
     rival: "ichigan",
@@ -173,7 +173,7 @@ export const ACADEMIAS: Academia[] = [
   {
     id: "matsukaze",
     titulos: 1,
-    detalhe: "1 nacional",
+    detalhe: "1 regional",
     estilo: "Versatilidade, equilíbrio coletivo e adaptação durante as partidas",
     reputacao: "Uma escola que sempre compete, mesmo contra adversários teoricamente superiores.",
     rival: "aomori",

@@ -414,6 +414,29 @@
       .ev-slot.here { border-color: var(--ok); }
       .ev-slot.here small { color: var(--ok); }
       .ev-slot.bot span { color: var(--muted); font-style: italic; }
+      .sp { display: grid; gap: 6px; }
+      .sp-head { display: flex; align-items: baseline; justify-content: space-between; font-size: 13px; }
+      .sp-head small { color: var(--muted); }
+      .sp-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+      .sp-field { --cw: calc(100% / var(--cols)); --ch: calc(100% / var(--rows)); position: relative; width: 100%; max-width: 560px; margin: 0 auto; aspect-ratio: 27 / 26; border-radius: 10px; border: 1px solid var(--line); overflow: hidden; user-select: none; -webkit-user-select: none; background: linear-gradient(90deg, rgba(0,0,0,.35) var(--cw), transparent 0 calc(100% - var(--cw)), rgba(0,0,0,.35) 0), linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / var(--cw) 100%, linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px) 0 0 / 100% var(--ch), #153824; }
+      .sp-field i { position: absolute; pointer-events: none; box-sizing: border-box; border: 2px solid rgba(255,255,255,.35); }
+      .sp-area { left: -2px; top: calc(var(--ch) * var(--area-y)); width: calc(var(--cw) * var(--area-x)); height: calc(var(--ch) * var(--area-h)); }
+      .sp-field .sp-mid { right: calc(var(--cw) / 2); top: 0; bottom: 0; border-width: 0 2px 0 0; }
+      .sp-circle { right: calc(var(--cw) * -1); top: calc(50% - var(--ch) * 1.5); width: calc(var(--cw) * 3); height: calc(var(--ch) * 3); border-radius: 50%; }
+      .sp-chip, .sp-field .sp-drop { position: absolute; left: calc(var(--cw) * var(--x)); top: calc(var(--ch) * var(--y)); width: var(--cw); height: var(--ch); box-sizing: border-box; }
+      .sp-field .sp-drop { display: none; border: 2px dashed var(--ok); background: rgba(80,220,130,.25); }
+      .sp-field .sp-drop.show { display: block; }
+      .sp-field .sp-drop.bad { border-color: #ff4d5e; background: rgba(255,77,94,.25); }
+      .sp-chip { display: grid; place-content: center; text-align: center; line-height: 1.05; border-radius: 8px; border: 2px solid var(--team, #3b6cff); background: #0a1330; color: var(--text); overflow: hidden; }
+      .sp-chip b { font-size: 13px; }
+      .sp-chip small { font-size: 9px; color: var(--muted); white-space: nowrap; }
+      .sp-chip.gk { opacity: .6; }
+      /* celular: casas mais altas para o dedo e só a sigla (o nome já está na escalação acima) */
+      @media (max-width: 600px) { .sp-field { aspect-ratio: 27 / 38; } .sp-chip small { display: none; } }
+      .sp-chip.free { cursor: grab; touch-action: none; }
+      .sp-chip.free:hover { border-color: #fff; }
+      .sp-chip.on { border-color: #f5c542; box-shadow: 0 0 0 3px rgba(245,197,66,.4); }
+      .sp-chip.drag { cursor: grabbing; z-index: 2; opacity: .85; border-color: #f5c542; }
       .ev-members, .ev-results { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
       .ev-watch { display: grid; gap: 6px; }
       .ev-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }

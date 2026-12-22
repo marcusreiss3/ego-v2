@@ -30,6 +30,12 @@ import {
   type MaterialId,
   type ModeId,
   getMode,
+  EVENT_RULES,
+  SPOT_PRESETS,
+  inSpotArea,
+  moveSpot,
+  sameSpots,
+  type Spots,
 } from "@ego/content";
 import type { RollView } from "@ego/rules";
 import type { BlInfo } from "../server/bluelock";
@@ -92,6 +98,8 @@ export interface EventInfo {
     bots: { id: string; name: string; tag: string; keeper: boolean; lineage: string; portrait: string; bio: string }[];
     lineup: { slot: string; label: string; tag: string; id: string | null; name: string | null; bot: boolean }[];
     editable: boolean;
+    /** Casa inicial de cada lugar de linha. */
+    spots: Spots;
     next: MatchCard | null;
     results: MatchCard[];
   }) | null;
@@ -140,6 +148,116 @@ export const when = (m: MatchCard) => {
   const [label, at] = !m.window ? ["apito", m.at] : open ? ["limite para começar", m.deadline] : ["sala abre", m.opensAt];
   return `${label} <b data-at="${at}">${countdown(at as number)}</b>`;
 };
+
+// ---------- posições iniciais (campo do capitão) ----------
+
+type EvTeam = NonNullable<EventInfo["team"]>;
+/** Lugar tocado, aviso da última jogada e arrasto em andamento (ficam entre mensagens). */
+const board = { sel: null as string | null, note: "", drag: null as HTMLElement | null };
+
+/** O próprio campo, com uma casa por quadrado; o time ataca para a direita, como no jogo de quem é mandante. */
+function spotsHtml(t: EvTeam): string {
+  const m = getMode(EVENT_RULES.mode);
+  const cols = Math.floor(m.width / 2) + 1;
+  const who = (slot: string) => t.lineup.find((l) => l.slot === slot);
+  const chip = (slot: string, x: number, y: number) => {
+    const l = who(slot);
+    const free = t.editable && slot !== "G";
+    return `<div class="sp-chip${slot === "G" ? " gk" : ""}${free ? " free" : ""}${free && board.sel === slot ? " on" : ""}" ${free ? `data-spot="${slot}"` : ""} style="--x:${x};--y:${y}" title="${esc(`${l?.label ?? slot}: ${l?.name ?? "bot"}`)}"><b>${l?.tag ?? slot}</b><small>${esc((l?.name ?? "bot").split(" ")[0])}</small></div>`;
+  };
+  const hint = board.note || (t.editable ? "Arraste um jogador (ou toque nele e depois na casa). Solte em cima de outro para trocar os dois." : `Escolhidas pelo capitão ${esc(t.captainName ?? "")}.`);
+  const presets = t.editable ? `<div class="sp-presets">${SPOT_PRESETS.map((p) => `<button class="seg${sameSpots(p.spots, t.spots) ? " on" : ""}" data-preset="${p.id}" title="${esc(p.desc)}">${esc(p.name)}</button>`).join("")}</div>` : "";
+  return `<div class="sp">
+    <div class="sp-head"><b>Onde cada um começa</b><small>ataque ▶</small></div>
+    ${presets}
+    <div class="sp-field" style="--cols:${cols};--rows:${m.height};--area-x:${m.areaDepth};--area-y:${m.areaRows[0]};--area-h:${m.areaRows[1] - m.areaRows[0] + 1}"><i class="sp-area"></i><i class="sp-mid"></i><i class="sp-circle"></i><i class="sp-drop"></i>${chip("G", 0, Math.floor(m.height / 2))}${Object.entries(t.spots).map(([s, c]) => chip(s, c.x, c.y)).join("")}</div>
+    <small class="note sp-hint">${hint}</small>
+    <small class="note">Vale a cada saída de bola. Quem dá a saída é sempre o ATA, no meio-campo.</small></div>`;
+}
+
+function bindSpots(root: HTMLElement, t: EvTeam, render: () => void, send: Send) {
+  const field = root.querySelector<HTMLElement>(".sp-field");
+  if (!field || !t.editable) return;
+  const m = getMode(EVENT_RULES.mode);
+  const cols = Math.floor(m.width / 2) + 1;
+  // o campo fica parado na tela ao redesenhar (senão o próximo toque cai na casa errada)
+  const redraw = () => {
+    const top = root.querySelector(".sp-field")?.getBoundingClientRect().top ?? 0;
+    render();
+    const now = root.querySelector(".sp-field");
+    for (let el = now?.parentElement ?? null; now && el; el = el.parentElement) {
+      const diff = now.getBoundingClientRect().top - top;
+      if (Math.abs(diff) < 1) break;
+      if (el.scrollHeight > el.clientHeight) el.scrollTop += diff;
+    }
+  };
+  const drop = field.querySelector<HTMLElement>(".sp-drop")!;
+  const cellAt = (e: PointerEvent) => {
+    const r = field.getBoundingClientRect();
+    return { x: Math.floor(((e.clientX - r.left) / r.width) * cols), y: Math.floor(((e.clientY - r.top) / r.height) * m.height) };
+  };
+  const move = (slot: string, to: { x: number; y: number }) => {
+    const r = moveSpot(t.spots, slot, to, EVENT_RULES.mode);
+    board.sel = null;
+    board.note = r.ok ? "" : esc(r.error);
+    if (r.ok) {
+      // aparece na hora; o servidor confirma (ou devolve o que está salvo)
+      t.spots = r.spots;
+      send({ type: "ev_spot", slot, x: to.x, y: to.y });
+    }
+    redraw();
+  };
+  root.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => (b.onclick = () => {
+    t.spots = SPOT_PRESETS.find((p) => p.id === b.dataset.preset)!.spots;
+    Object.assign(board, { sel: null, note: "" });
+    send({ type: "ev_spot", preset: b.dataset.preset });
+    redraw();
+  }));
+  // toque na casa: leva o escolhido. Não usa `click`: no celular ele chega depois do redesenho e cairia em outra casa
+  let tap: PointerEvent | null = null;
+  field.onpointerdown = (e) => { tap = (e.target as HTMLElement).closest("[data-spot]") ? null : e; };
+  field.onpointercancel = () => { tap = null; };
+  field.onpointerup = (e) => {
+    if (tap && board.sel && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) < 10) move(board.sel, cellAt(e));
+    tap = null;
+  };
+  field.querySelectorAll<HTMLElement>("[data-spot]").forEach((chip) => {
+    const slot = chip.dataset.spot!;
+    chip.onpointerdown = (down) => {
+      if (down.button !== 0 || board.drag?.isConnected) return;
+      down.preventDefault();
+      chip.setPointerCapture(down.pointerId);
+      board.drag = chip;
+      let moved = false;
+      chip.onpointermove = (e) => {
+        const dx = e.clientX - down.clientX, dy = e.clientY - down.clientY;
+        if (!moved && Math.hypot(dx, dy) < 6) return;
+        moved = true;
+        chip.classList.add("drag");
+        chip.style.transform = `translate(${dx}px, ${dy}px)`;
+        const c = cellAt(e);
+        drop.classList.toggle("show", inSpotArea(c, EVENT_RULES.mode));
+        drop.classList.toggle("bad", !moveSpot(t.spots, slot, c, EVENT_RULES.mode).ok);
+        drop.style.setProperty("--x", String(c.x));
+        drop.style.setProperty("--y", String(c.y));
+      };
+      const end = (e: PointerEvent, cancel: boolean) => {
+        chip.onpointermove = chip.onpointerup = chip.onpointercancel = null;
+        board.drag = null;
+        const other = board.sel && board.sel !== slot ? board.sel : null;
+        if (cancel) redraw();
+        else if (moved) move(slot, cellAt(e));
+        else if (other) move(other, t.spots[slot]);
+        else {
+          Object.assign(board, { sel: board.sel === slot ? null : slot, note: "" });
+          redraw();
+        }
+      };
+      chip.onpointerup = (e) => end(e, false);
+      chip.onpointercancel = (e) => end(e, true);
+    };
+  });
+}
 
 function eventHtml(ev: EventInfo): string {
   const head = `<h3>${icon("trofeu-regional")}Jogos Regionais <small>${ev.status === "inscricoes" ? "inscrições abertas" : ev.status === "grupos" ? "fase de grupos" : ev.status === "mata" ? "mata-mata" : ev.status === "encerrado" ? "encerrado" : "cancelado"}</small></h3>`;
@@ -197,7 +315,7 @@ function eventHtml(ev: EventInfo): string {
   const results = t.results.length ? `<div class="ev-results">${t.results.map((m) => `<span class="badge">${esc(m.home.tag)} ${m.score![0]}×${m.score![1]} ${esc(m.away.tag)}</span>`).join("")}</div>` : "";
   return `<div class="sec ev" style="--team:${t.color}">${head}${champ}
     <div class="ev-team">${crest(t, true)}<div><b>${esc(t.name)}</b><small>${t.captain ? `${icon("chefe", "ico xs")}Você é o capitão` : `Capitão: ${esc(t.captainName ?? "—")}`}</small></div></div>
-    ${nextHtml}${lineup}${results}${watchHtml}</div>`;
+    ${nextHtml}${lineup}${ev.status === "grupos" || ev.status === "mata" ? spotsHtml(t) : ""}${results}${watchHtml}</div>`;
 }
 
 /** Vestiário da partida oficial (antes do apito). */
@@ -322,6 +440,8 @@ function seatsHtml(msg: LobbyMsg): string {
 export function renderLobby(msg: LobbyMsg, send: Send) {
   lastLobby = msg;
   setSkew(msg.now);
+  // no meio de um arrasto nada é redesenhado: soltar redesenha com a mensagem mais nova
+  if (board.drag?.isConnected) return;
   // atualização periódica não fecha o menu da escalação no meio da escolha
   const focused = document.activeElement;
   if (focused instanceof HTMLSelectElement && $("lobby").contains(focused)) return;
@@ -394,6 +514,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   $("lobbyPlay").onclick = () => send({ type: "start", cfg: { mode: pick.mode, kind: pick.kind, difficulty: pick.difficulty, campo: pick.campo } });
   root.querySelectorAll<HTMLButtonElement>("[data-evjoin]").forEach((b) => (b.onclick = () => { b.disabled = true; send({ type: "ev_join", matchId: Number(b.dataset.evjoin) }); }));
   if (msg.bluelock) bindBlueLock(root, msg.bluelock, send);
+  if (msg.event?.team) bindSpots(root, msg.event.team, () => renderLobby(lastLobby ?? msg, send), send);
   root.querySelectorAll<HTMLSelectElement>("[data-slot]").forEach((s) => (s.onchange = () => send({ type: "ev_lineup", slot: s.dataset.slot, id: s.value || null })));
 }
 

@@ -8,7 +8,7 @@ import { botAttrs, botLoadout, quickSetup } from './bots';
 import { rngFrom, seedFrom } from './rng';
 import { createMatch, gearBuffs, maxFolegoOf } from './state';
 import { applyTurn } from './turn';
-import type { Attrs, GearFx, MatchSetup, MatchState, PlayerSetup, PlayerState, Rarity, Team } from './types';
+import type { Attrs, Cell, GearFx, MatchSetup, MatchState, PlayerSetup, PlayerState, Rarity, Team } from './types';
 
 /** O que a ficha leva para o campo. */
 export interface RosterData {
@@ -107,6 +107,8 @@ export interface RosterSide {
   slots: Record<string, RosterData | null | undefined>;
   /** Nível dos bots comuns deste time. */
   level: number;
+  /** Posições iniciais escolhidas pelo capitão (ausente = formação do modo). */
+  spots?: Record<string, Cell>;
 }
 
 /** Montagem de uma partida oficial: mandante no Azul (A), visitante no Vermelho (B). */
@@ -120,6 +122,7 @@ export function rosterSetup(mode: ModeId, o: { seed: string; home: RosterSide; a
     const r = side.slots[p.id.slice(1)];
     if (r) applyRosterSetup(p, r);
   }
+  setup.spots = { A: o.home.spots, B: o.away.spots };
   if (o.turnsPerHalf) setup.turnsPerHalf = o.turnsPerHalf;
   return setup;
 }

@@ -331,6 +331,7 @@ function eventInfo(uid: string) {
       bots: schoolBots(entry.team).map((b) => ({ id: `bot:${b.id}`, name: b.name, tag: SLOT_TAG[b.slot], keeper: b.slot === "G", lineage: getLineage(b.lineage)?.name ?? b.lineage, portrait: schoolBotPortrait(b), bio: b.bio })),
       lineup: LINEUP_ORDER.map((slot) => ({ slot, label: LINEUP_LABEL[slot], tag: LINEUP_TAG[slot], id: l[slot] ?? null, name: repo.events.ownerName(l[slot] ?? null), bot: isBotRef(l[slot]) })),
       editable: tv.captain?.discordId === uid && (ev.status === "grupos" || ev.status === "mata") && !playing,
+      spots: repo.events.spotsOf(ev.id, entry.team),
       next: next ? matchCard(next) : null,
       results: ms.filter((m) => m.status === "encerrada" && (m.home === entry.team || m.away === entry.team)).map(matchCard),
     };
@@ -1350,6 +1351,17 @@ wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
           lobbyAll(x);
         }
         sendLobby(r, ws, c);
+        return;
+      }
+      case "ev_spot": {
+        // posições iniciais: uma casa (slot + x + y) ou uma formação pronta (preset)
+        const ev = repo.events.active();
+        const entry = ev ? repo.events.entryOf(ev.id, c.userId) : null;
+        if (!ev || !entry) return err("Você não está inscrito no evento.");
+        const res = msg.preset ? repo.events.setSpotPreset(ev.id, entry.team, String(msg.preset), c.userId) : repo.events.setSpot(ev.id, entry.team, String(msg.slot), { x: Number(msg.x), y: Number(msg.y) }, c.userId);
+        // recusado também redesenha: o campo volta ao que está salvo
+        sendLobby(r, ws, c);
+        if (!res.ok) return err(res.error);
         return;
       }
       case "afk_back": {
