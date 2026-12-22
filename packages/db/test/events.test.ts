@@ -534,6 +534,36 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.teams(id).find((x) => x.team.id === 'aomori')!.captain?.discordId).toBe(vez);
   });
 
+  it('lançamento Donk: joga a 1ª rodada da Ikarigaoka sem estatística, e só ela', () => {
+    for (const jaAcabou of [false, true]) {
+      const { repo, char } = setup();
+      const donk = '435097463561519115';
+      char(donk);
+      const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+      const id = ev.ok ? ev.event.id : 0;
+      expect(repo.events.join(id, donk, 'ikarigaoka').ok).toBe(true);
+      repo.events.close(id);
+      const jogos = repo.events.matches(id).filter((m) => m.home === 'ikarigaoka' || m.away === 'ikarigaoka');
+      const joga = (m: EventMatch) => {
+        const own = repo.events.slotOwners(m);
+        const t = m.home === 'ikarigaoka' ? 'A' : 'B';
+        const slot = Object.entries(own[t]).find(([, v]) => v === donk)![0];
+        const lines = repo.events.linesFrom(m, [{ id: t + slot, team: t, name: 'Donk', human: donk, stats: { ...emptyLine(), goals: 2 } }] as unknown as Parameters<typeof repo.events.linesFrom>[1], new Set([donk]));
+        expect(repo.events.finish(m.id, { scoreHome: 2, scoreAway: 0, lines, simulated: false }).ok).toBe(true);
+      };
+      const gols = () => repo.events.playerTotals(id).find((p) => p.discordId === donk)?.stats.goals ?? 0;
+      if (jaAcabou) joga(jogos[0]);
+      expect(aplicarLancamentos(repo).join('\n')).toContain(`donk-sem-premio-1a-rodada: ${jaAcabou ? 'jogo já encerrado' : 'marcado antes'}`);
+      expect(repo.events.unranked(jogos[0].id, donk)).toBe(true);
+      expect(repo.events.unranked(jogos[1].id, donk)).toBe(false);
+      if (!jaAcabou) joga(jogos[0]);
+      expect(gols()).toBe(0);
+      expect(repo.events.match(jogos[0].id)?.scoreHome).toBe(2);
+      joga(jogos[1]);
+      expect(gols()).toBe(2);
+    }
+  });
+
   it('relógio local: dia da semana e hora no fuso', () => {
     expect(localClock(Date.parse('2026-12-21T10:00:00-03:00'))).toEqual({ wd: 1, hour: 10 });
     expect(localClock(Date.parse('2026-12-21T01:30:00Z'))).toEqual({ wd: 0, hour: 22 });

@@ -627,6 +627,10 @@ function finishMatch(room: Room) {
   // na final do Blue Lock, quem jogou o 1º tempo e saiu também recebe
   for (const p of [...(room.event?.first ?? []), ...s.players].filter((x) => x.human)) {
     const uid = p.human!;
+    if (room.event?.src === "ev" && repo.events.unranked(room.event.matchId, uid)) {
+      repo.progress.builds.setInMatch(uid, null);
+      continue;
+    }
     const result = s.winner === "draw" ? "draw" : s.winner === p.team ? "win" : "loss";
     const xp = matchXp(p.stats, result);
     const vsBots = room.cfg.kind === "bots";

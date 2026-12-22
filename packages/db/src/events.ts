@@ -165,6 +165,8 @@ export interface EventData {
   vice?: string;
   /** Rodadas cuja tabela já foi publicada. */
   tables?: number[];
+  /** Partida → quem joga nela sem estatística, prêmio individual nem recompensa (ex.: já jogou a rodada por outra escola). */
+  unranked?: Record<string, string[]>;
 }
 
 export interface EventRow {
@@ -594,6 +596,7 @@ export function createEventStore(d: EventDeps) {
         const t = by.get(l.discordId) ?? { discordId: l.discordId, name: l.name, team: l.team, stats: emptyLine(), matches: 0 };
         for (const k of Object.keys(t.stats) as (keyof EventStatLine)[]) t.stats[k] += l.stats[k] ?? 0;
         t.matches++;
+        t.team = l.team; // trocou de escola no meio do evento: vale a última
         by.set(l.discordId, t);
       }
     }
@@ -1171,12 +1174,34 @@ export function createEventStore(d: EventDeps) {
       return { home: side(m.home, l.home), away: side(m.away, l.away) };
     },
 
+    /** A pessoa joga esta partida sem estatística nem recompensa? */
+    unranked(matchId: number, discordId: string): boolean {
+      const m = match(matchId);
+      return !!m && !!get(m.eventId)?.data.unranked?.[matchId]?.includes(discordId);
+    },
+
+    /** Marca alguém como sem estatística nem recompensa numa partida. Se ela já acabou, só tira a linha das estatísticas. */
+    setUnranked(matchId: number, discordId: string): 'marcado' | 'encerrada' | null {
+      return tx(() => {
+        const m = match(matchId);
+        const ev = m && get(m.eventId);
+        if (!m || !ev) return null;
+        const u = (ev.data.unranked ??= {});
+        u[matchId] = [...new Set([...(u[matchId] ?? []), discordId])];
+        saveData(ev.id, ev.data);
+        if (m.status !== 'encerrada') return 'marcado' as const;
+        db.prepare('UPDATE event_match SET lines = ? WHERE id = ?').run(JSON.stringify(m.lines.map((l) => (l.discordId === discordId ? { ...l, discordId: null, live: false } : l))), matchId);
+        return 'encerrada' as const;
+      });
+    },
+
     /** Estatísticas do fim da partida por lugar, com o dono de cada lugar (Azul = mandante). */
     linesFrom(m: EventMatch, players: FinalPlayer[], live: Set<string> = new Set()): PlayerLine[] {
       const own = store.slotOwners(m);
       return players.map((p) => {
         const slot = p.id.slice(1);
-        const discordId = (p.team === 'A' ? own.A : own.B)[slot] ?? null;
+        const owner = (p.team === 'A' ? own.A : own.B)[slot] ?? null;
+        const discordId = owner && store.unranked(m.id, owner) ? null : owner;
         const stats = emptyLine();
         for (const k of Object.keys(stats) as (keyof EventStatLine)[]) stats[k] = p.stats[k] ?? 0;
         return { discordId, name: p.name, team: p.team === 'A' ? m.home : m.away, slot, stats, live: !!discordId && live.has(discordId) };

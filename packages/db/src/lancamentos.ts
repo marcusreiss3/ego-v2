@@ -167,6 +167,17 @@ export const LANCAMENTOS: Lancamento[] = [
       return `fora da ${r.team}; capitania: ${r.captain?.name ?? 'vaga'}`;
     },
   },
+  {
+    // pedido do dono (22/12/2026): o Donk já jogou a 1ª rodada pela Ichigan; na da Ikarigaoka ele joga sem estatística nem recompensa
+    id: 'donk-sem-premio-1a-rodada',
+    aplicar(repo) {
+      const donk = '435097463561519115';
+      const ev = repo.events.active();
+      const m = ev && repo.events.matches(ev.id).find((x) => (x.stage === 'A' || x.stage === 'B') && x.round === 1 && (x.home === 'ikarigaoka' || x.away === 'ikarigaoka'));
+      if (!m || repo.events.entryOf(ev.id, donk)?.team !== 'ikarigaoka') return 'NÃO marcado: sem partida da Ikarigaoka com o Donk';
+      return repo.events.setUnranked(m.id, donk) === 'marcado' ? 'marcado antes do jogo' : 'jogo já encerrado: saiu das estatísticas, mas as recompensas da partida já tinham sido pagas';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
