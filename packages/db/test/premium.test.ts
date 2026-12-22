@@ -285,9 +285,24 @@ it('lançamento da Moldura Prisma: entrega e equipa uma vez só', () => {
   const db = openDb(':memory:');
   const dono = '935974318523961354';
   aplicarLancamentos(db);
-  expect(db.premium.owned(dono).map((x) => x.id)).toEqual(['moldura-prisma']);
+  expect(db.premium.owned(dono).map((x) => x.id)).toContain('moldura-prisma');
   expect(db.premium.equipped(dono).moldura).toBe('moldura-prisma');
   db.premium.unequip(dono, 'moldura');
   aplicarLancamentos(db); // já rodou: não equipa de novo por cima da escolha do dono
   expect(db.premium.equipped(dono).moldura).toBeUndefined();
+});
+
+it('lançamento dos visuais raros: equipa no dono e no Hiroki uma vez só, sem mexer na moldura', () => {
+  const db = openDb(':memory:');
+  const [dono, hiroki] = ['935974318523961354', '994267309264871564'];
+  const raros = { aura: 'aura-singularidade', trilha: 'trilha-cometa', entrada: 'entrada-fenix', comemoracao: 'comemoracao-coroa' };
+  db.premium.grant(hiroki, FRAME, 'staff');
+  db.premium.equip(hiroki, FRAME);
+  aplicarLancamentos(db);
+  expect(db.premium.equipped(dono)).toEqual({ ...raros, moldura: 'moldura-prisma' });
+  expect(db.premium.equipped(hiroki)).toEqual({ ...raros, moldura: FRAME });
+  expect(db.premium.owned(hiroki).map((x) => x.id)).toContain('aura-eclipse');
+  db.premium.unequip(hiroki, 'trilha');
+  aplicarLancamentos(db);
+  expect(db.premium.equipped(hiroki).trilha).toBeUndefined();
 });
