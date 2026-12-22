@@ -23,8 +23,8 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.1";
-const SUBTITULO = "Temporada 1 do Passe de Batalha, a Vitrine Secreta aberta, regiro de traço e mais XP nas missões.";
+const VERSAO = "Patch Note 1.2";
+const SUBTITULO = "Código 700MEMBROS, missões pagando todo mundo, essências com uso e o painel novo da partida.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "2c72951";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
@@ -34,7 +34,7 @@ const DESDE = "2c72951";
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
-const CAPA = "assets/art/anuncio-temporada-1.webp";
+const CAPA = "";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
 const AVISO = "";
 
@@ -53,51 +53,46 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "passe-temporada", titulo: "Passe de Batalha · Temporada 1", linhas: [
-    "[+] **A Temporada 1 está no ar**: **50 níveis**, com as trilhas **Gratuita** e **Premium** subindo juntas, até <t:1802660400:D> (<t:1802660400:R>).",
-    "[+] XP de passe sai de **partidas, treinos, missões, mensagens de RP e eventos**. Ele não tira nada do XP do personagem.",
-    "[+] Trilha Gratuita: giros grátis de **linhagem**, **Flow** e **traço**, equipamentos raros e épicos e um {raridade-lendaria} **lendário no nível 50**.",
-    "[+] Premium por {moeda-premium} **550 Ego Shards**: **Moldura Desafiante** no nível 1, **Aura do Desafiante** no nível 50 e o {fluxo} **Flow Coroa do Campeão** no 45, os três exclusivos do passe.",
-    "[+] No Premium também entram mais giros, equipamentos épico e lendário, {essencia-lendaria} essências até lendária e 4 visuais da loja.",
-    "[~] Comprou o Premium no meio da temporada? Tudo o que você já passou **fica pronto para resgatar na hora**.",
-    "[~] Os giros grátis ficam guardados até você usar: linhagem no `/giro`, Flow no portal (a partir do **nível 15**) e traço no `/perfil` ou no portal.",
-    "[~] Onde: `/passe` ou no portal, em **Perfil → Passe de Batalha**.",
+  { icone: "bau", titulo: "Código 700MEMBROS", linhas: [
+    "[+] **Somos 700 membros!** Use `/codigo` e digite **`700MEMBROS`**.",
+    "[+] Recompensa: {giro} **3 giros de linhagem** e {ficha-traco} **1 giro de traço**. Os dois dá para usar **desde o nível 1**.",
+    "[~] Vale **uma vez por conta**, com ficha aprovada. Os giros ficam guardados até você usar: linhagem no `/giro` e traço no `/perfil` ou no portal.",
+    "[~] No giro de traço, o sorteado **entra no lugar** do que você escolher.",
+    "[-] O código **RELANÇAMENTO** expirou. Os giros que você já resgatou continuam valendo.",
   ] },
-  { icone: "ficha-traco", titulo: "Traços", linhas: [
-    "[+] **Regirar traço**: no portal, aba Traços, escolha um traço seu e toque em **Regirar** ({moeda-premium} **150 Ego Shards**). O traço sorteado entra no lugar desse.",
-    "[~] Pode sair um traço pior: o portal pede confirmação antes.",
-    "[~] Os giros de traço grátis (código, boost e passe) **continuam valendo** e não são gastos pela compra.",
+  { icone: "missao", titulo: "Missões", linhas: [
+    "[~] **Corrigido:** só o primeiro jogador a concluir cada missão no período recebia. Agora **todo mundo recebe**.",
+    "[+] **Os atrasados foram pagos**: o XP, as moedas e os materiais que faltaram já entraram na sua conta.",
+    "[~] Na área Regional, vencer bots no **Normal** vale para a semanal Competitiva, e o treino **nível 1** vale para a semanal de treino.",
   ] },
-  { icone: "loja", titulo: "Vitrine Secreta e visuais", capa: "assets/art/anuncio-vitrine.webp", linhas: [
-    "[+] **A Vitrine Secreta abriu**: toda semana, **5 cartas viradas só para você**, sorteadas entre os visuais que você ainda não tem.",
-    "[+] As cartas são **3D**: brilho e película holográfica crescem com a raridade, e revelar uma Lendária ou Mítica escurece a sala. Tem **Revelar todas**.",
-    "[~] A frente da carta mostra o visual **animado no seu jogador**. O preço fica **fixo até a próxima troca**, e às vezes vem com desconto.",
-    "[~] **Auras, trilhas, entradas e comemorações refeitas** em campo, com efeitos novos. A trilha agora aparece em **qualquer movimento**.",
-    "[~] Visual é **só aparência**. Os exclusivos do passe não aparecem na Vitrine.",
-    "[~] Onde: portal, em **Shards → Vitrine Secreta**, ou `/loja-premium`.",
+  { icone: "chuteira", titulo: "Equipamento e materiais", linhas: [
+    "[+] **Lapidar**: 1 essência da raridade da peça e moedas dão **+10% de qualidade**. A {essencia-mitica} essência mítica leva direto a **100%**.",
+    "[+] **Fundir**: **5 essências iguais** viram 1 da raridade seguinte, sem custo.",
+    "[+] **Cristal de ascensão**: gasta 1 e o aprimoramento é **garantido**, do +6 ao +10.",
+    "[+] A tela mostra **o que muda no próximo nível** antes de você gastar.",
+    "[~] Onde: `/mochila` ou a Mochila do portal. O guia **Materiais e essências** explica de onde vem cada um.",
   ] },
-  { icone: "missao", titulo: "Missões", novaParte: true, linhas: [
-    "[~] Missão diária: **50 → 125 XP** cada, e o bônus diário também.",
-    "[~] Missão semanal: **150 → 500 XP** cada. Bônus semanal: **200 → 700 XP**.",
-    "[~] As missões já sorteadas e ainda não começadas **passam para o XP novo**.",
+  { icone: "giro", titulo: "Maestria de linhagem", linhas: [
+    "[+] Os marcos dos níveis **5, 10, 15, 20, 25 e 30** pagam materiais, uma vez por linhagem. Os que você já tinha alcançado também.",
+    "[+] **Molduras** da linhagem no `/perfil`: bronze no 5, prata no 15 e ouro no 30.",
+    "[+] **Ressonância**: cada repetida da linhagem dá **+5% de XP de maestria** nela.",
   ] },
-  { icone: "acao-chute", titulo: "Partida", linhas: [
-    "[~] **Batido** dura até **o driblador jogar de novo** (ou quem tomou a bola), no máximo 3 turnos do seu time.",
-    "[~] Rebote espalmado: o goleiro que chega na bola solta **fica com ela**. Antes ela travava embaixo dele.",
-    "[~] **Assistência** conta enquanto quem recebeu fica com a bola até o gol. Passe no espaço também conta.",
-    "[~] Drible certo no goleiro leva a bola para o **gol vazio** na mesma jogada. Quem estiver na linha ainda pode bloquear.",
-  ] },
-  { icone: "confronto-vs", titulo: "Activity", linhas: [
-    "[+] No saguão, **cada jogador escolhe time e posição** clicando no campo. Quem não escolhe entra no primeiro lugar livre.",
-    "[~] Trocar o **modo** (3v3 a 5+G) ou o **tipo** (contra bots ou entre jogadores) vale para a sala toda.",
+  { icone: "acao-chute", titulo: "Partida", novaParte: true, linhas: [
+    "[+] Painel **Ao confirmar**: mostra a jogada na ordem em que ela acontece, e o **X** cancela só aquela parte.",
+    "[+] A tela mostra o efeito e **quanto falta** do Fluxo e do Flow. As chances já contam o Fluxo ligado.",
+    "[+] Escolher o canto do gol agora tem **Voltar**.",
+    "[~] **Corrigido:** o Chute comum saía como **Chute Predador**, porque a técnica escolhida ficava presa.",
+    "[~] **Corrigido:** o Flow de Velocidade oferecia, no último turno, casas para onde não dava para ir.",
+    "[~] **No celular**, os painéis e a placa do jogador abrem e fecham com um toque, e a escolha fica salva.",
   ] },
   { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[~] **6 vagas por escola**: 5 de linha e **1 exclusiva de goleiro**. As inscrições já feitas continuam valendo.",
+    "[~] **MVP**, Destaque da Final e melhor em campo comparam cada um com quem joga na **mesma posição**. Antes, quase só atacante ganhava.",
+    "[+] Quem disputa um Regionais até o fim libera a dificuldade **Difícil**, o treino **nível 2** e os drops {raridade-epica} **épicos**.",
+    "[~] **Pausa de fim de ano**: sem rodada de **30/12 a 01/01**. A que cairia ali passa para o próximo dia livre.",
   ] },
-  { icone: "portal", titulo: "Telas e guias", linhas: [
-    "[+] O top 3 do `/ranking` mostra a **foto da ficha** no pódio.",
-    "[~] A resposta do `/giro` aparece **só para quem usou**.",
-    "[+] Guias novos no portal: **Efeitos da partida** e o **aprimoramento** na Mochila (custos, garantia e o que cada nível dá).",
+  { icone: "escola-hakuho", titulo: "Academias", linhas: [
+    "[+] As **oito academias** têm ficha própria em <#1584708893702103255>, com arte, história e campanha no Regional de junho.",
+    "[+] O **elenco** de cada uma se atualiza sozinho quando alguém entra ou sai.",
   ] },
 ];
 

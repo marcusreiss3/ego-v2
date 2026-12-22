@@ -26,10 +26,39 @@ export interface RedeemCode {
   label: string;
   /** Título do anúncio. */
   title: string;
+  /** Frase curta da faixa do anúncio. */
+  tagline: string;
+  /** Abertura do anúncio: título e texto. */
+  intro: { title: string; text: string };
   rewards: FreeRolls;
 }
 
-export const CODES: RedeemCode[] = [{ id: 'RELANCAMENTO', label: 'RELANÇAMENTO', title: 'Código de Relançamento', rewards: { linhagem: 2, flow: 2, traco: 2 } }];
+export const CODES: RedeemCode[] = [
+  {
+    id: 'RELANCAMENTO',
+    label: 'RELANÇAMENTO',
+    title: 'Código de Relançamento',
+    tagline: 'Obrigado por voltar com a gente.',
+    intro: {
+      title: 'O EGO está de volta!',
+      text:
+        'Obrigado a todos que criaram a ficha e estão com a gente nessa reabertura. Cada ficha nova e cada jogador que voltou fazem o servidor ganhar vida de novo.\n' +
+        'Para agradecer, preparamos um código para vocês!',
+    },
+    rewards: { linhagem: 2, flow: 2, traco: 2 },
+  },
+  {
+    id: '700MEMBROS',
+    label: '700MEMBROS',
+    title: 'Código de 700 Membros',
+    tagline: 'Obrigado por crescer com a gente.',
+    intro: {
+      title: 'Somos 700 membros!',
+      text: 'O servidor chegou a **700 membros**. Obrigado a quem joga, faz RP e chama os amigos.\nPara comemorar, tem código novo para todo mundo!',
+    },
+    rewards: { linhagem: 3, flow: 0, traco: 1 },
+  },
+];
 
 /** Só o último lançado vale. */
 export const activeCode = (): RedeemCode | null => CODES.at(-1) ?? null;

@@ -48,17 +48,13 @@ export async function codeAnnouncement(code: RedeemCode) {
       icone: "bau",
       rotulo: "EGO Project",
       titulo: code.title,
-      resumo: "Obrigado por voltar com a gente.",
+      resumo: code.tagline,
       cenario: "bg-estadio",
       premios: FREE_ROLL_KINDS.filter((k) => code.rewards[k] > 0).map((k) => ({ icone: ICON[k], texto: `${code.rewards[k]} ${code.rewards[k] === 1 ? FREE_ROLL_LABEL[k].one : FREE_ROLL_LABEL[k].many}` })),
     });
   const c = await comArte(`codigo-${code.id.toLowerCase()}`, code.title, draw, (art) => [
     art ?? text(`## ${e("bau")} ${code.title}`),
-    text(
-      `## ${e("trofeu-regional")} O EGO está de volta!\n` +
-        "Obrigado a todos que criaram a ficha e estão com a gente nessa reabertura. Cada ficha nova e cada jogador que voltou fazem o servidor ganhar vida de novo.\n" +
-        "Para agradecer, preparamos um código para vocês!",
-    ),
+    text(`## ${e("trofeu-regional")} ${code.intro.title}\n${code.intro.text}`),
     sep(),
     text(`### ${e("bau")} Código\n# \`${code.label}\`\n<@&${ROLE}>`),
     sep(),
