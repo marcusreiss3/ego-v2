@@ -13,7 +13,7 @@ JORNAL, ADM, CARGO = "1511387438105235607", "1513669757365260500", "151139689145
 EVENTOS, ANUNCIO, GUILD = "1511156955094192261", "1584610283140288723", "1510360408484089987"
 FOTOS = [("artilheiro.png", "1513315813460017274", "Shoei Sion com o troféu de artilheiro do Regional"),
          ("entrevista.png", "1520549330497437801", "Shoei Sion em entrevista depois de Japão Sub-20 4 x 3 Blue Lock")]
-COMECA, FECHA, SEMI, FINAL = 1797962400, 1797980400, 1798221600, 1798308000
+COMECA, FECHA, SEMI, FINAL = 1797962400, 1797980400, 1798308000, 1798394400
 MARCA = "O rei que nasceu no Regional"
 
 
@@ -87,7 +87,7 @@ PARTES = [
       f"*\"É isso mesmo, meus amigos!\"* Oito escolas, uma taça e o trono de artilheiro vago. A 1ª rodada abre às **<t:{COMECA}:t>** e vai até as **<t:{FECHA}:t>**.\n\n"
       f"**Grupo A**\n{esc('aomori', 'matsukaze')}\n{esc('hakuho', 'ichigan')}\n"
       f"**Grupo B**\n{esc('kanau', 'daruma')}\n{esc('ikarigaoka', 'akudo')}\n\n"
-      f"Aomori e Matsukaze já abrem com clássico. As rodadas seguem todos os dias no mesmo horário, com semifinais em **<t:{SEMI}:D>** e a grande final em **<t:{FINAL}:D>**.\n"
+      f"Aomori e Matsukaze já abrem com clássico. As rodadas seguem todos os dias no mesmo horário, com pausa no Natal (25/12), semifinais em **<t:{SEMI}:D>** e a grande final em **<t:{FINAL}:D>**.\n"
       f"-# As partidas são na Activity, aba Eventos. Grupos e cronograma completo em <#{EVENTOS}>."),
     t('*"Quem vai ser o próximo a sair daqui para o mundo? A resposta começa hoje. Eu sou Daichi Kawamura, e a gente se vê no estádio!"*\n\n'
       f"<@&{CARGO}>"),
