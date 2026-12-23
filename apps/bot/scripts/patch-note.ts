@@ -23,8 +23,8 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.4";
-const SUBTITULO = "Pênaltis jogáveis, falta dentro da área e turnos mais rápidos.";
+const VERSAO = "Patch Note 1.5";
+const SUBTITULO = "Desarme mais arriscado, chute de longe mais difícil, vez mais justa e ranking de assistências.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "f3b260c";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
@@ -35,6 +35,7 @@ const DESDE = "f3b260c";
 // 1.3 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1584985427192971387
 // (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
 // 1.4 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1585042303314034882
+// 1.5 em teste no #chat-adm 1513669757365260500, 23/12/2026, sem cargo: MSG_IDS=1585365353800663103 (cobre até d0b1843; DESDE só muda ao postar no #update-logs)
 // (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
@@ -58,35 +59,25 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "acao-chute", titulo: "Pênalti durante a partida", linhas: [
-    "[+] {acao-desarme} **Falta na área vira pênalti:** errar o desarme **dentro da própria área** pode derrubar o atacante.",
-    "[+] Chance de falta ao errar: **35%** no desarme e **50%** no carrinho. **Falha crítica** no dado é **sempre** falta.",
-    "[+] Quem **sofreu a falta** bate, e o goleiro escolhe onde pular.",
-    "[+] Gol conta no **placar** e nas **estatísticas**. Se o goleiro defender ou a bola for para fora, ela fica com ele.",
-    "[+] Se o tempo acabar na hora da falta, o pênalti **ainda é batido**.",
-    "[~] Na sua área, o botão de desarme avisa com **Desarme (área)**. Pense antes de dar o bote.",
+  { icone: "acao-chute", titulo: "Partida", linhas: [
+    "[~] {acao-desarme} **Errou o desarme, ficou para trás:** quem erra o bote fica **Batido** até o dono da bola jogar. Antes dava para tentar de novo antes de ele agir.",
+    "[~] O **carrinho** errado continua derrubando, e a falta **dentro da área** continua podendo virar pênalti.",
+    "[~] **Chute de longe mais difícil:** cada casa **depois da 5ª** agora tira **3** da rolagem (era **1**). A 8 casas do gol, a perda vai de **6 para 12**.",
+    "[~] Chute a **até 5 casas** do gol não mudou.",
+    "[~] {relogio} **Vez mais justa:** fora dos turnos de foco (★), joga quem teve **menos turnos** no time, sem repetir quem acabou de jogar.",
   ] },
-  { icone: "trofeu-regional", titulo: "Disputa de pênaltis", linhas: [
-    "[+] Empate no **mata-mata** dos Regionais e do Blue Lock agora é decidido **jogando**, não mais por sorteio.",
-    "[+] São **5 cobranças** para cada lado. Continuou empatado? Vai para as **alternadas**.",
-    "[+] Quem bate escolhe **1 de 6 pontos do gol** e o goleiro escolhe o pulo. **Um não vê a escolha do outro.**",
-    "[+] Os **cantos altos** têm mais risco de ir para fora. O **meio baixo** é o mais seguro de acertar.",
-    "[+] Contam só a **Finalização** de quem bate e o **Reflexo** do goleiro. Técnicas e equipamentos **não entram**.",
-    "[+] Botão **Só pênaltis** no saguão da Activity: treine a disputa quando quiser, **sem recompensa**.",
-  ] },
-  { icone: "relogio", titulo: "Tempo", linhas: [
-    "[~] Cada turno agora tem **20 segundos** (eram **30**). Se o tempo acabar, a IA joga por você.",
-    "[+] Cada cobrança de pênalti tem **15 segundos** para escolher.",
+  { icone: "ranking", titulo: "Assistências", linhas: [
+    "[+] `/ranking` tem o tipo **Assistências**.",
+    "[+] O resultado dos jogos dos Regionais e do Blue Lock mostra **quem deu as assistências**, junto dos gols.",
+    "[+] A tela de fim de jogo da Activity mostra **as suas assistências**.",
   ] },
   { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[+] Se o servidor reiniciar no meio de um jogo oficial, **a partida reabre**: entre e aceite de novo. Ela recomeça do **0 × 0**.",
-    "[~] **Corrigido:** quem esperava parado no vestiário podia cair da sala.",
-    "[~] **Corrigido:** a tela de aceite aparecia por cima do jogo quando alguém entrava ou saía.",
-    "[~] **Sem jogos em 25/12.** Fase de grupos até **24/12**, semifinais em **26/12** e final em **27/12**.",
+    "[~] **Sem jogos em 24/12 e 25/12.** A 3ª rodada passou de 24/12 para **26/12**.",
+    "[~] Semifinais em **27/12** e final em **28/12**.",
+    "[~] As inscrições do próximo Regionais abrem na **terça, 29/12**, e não na segunda.",
   ] },
-  { icone: "portal", titulo: "Bots", linhas: [
-    "[~] Os bots agora **chutam** contra goleiros fortes, em vez de só tocar a bola.",
-    "[~] Eles também evitam o desarme arriscado dentro da própria área.",
+  { icone: "giro", titulo: "Maestria de linhagem", linhas: [
+    "[~] O aviso de marco agora lista **os materiais que você ganhou**. Eles já caem na mochila: não tem baú para abrir.",
   ] },
 ];
 
