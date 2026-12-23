@@ -27,25 +27,32 @@ Antes de começar, abra todas as referências:
 
 Abra **todos** os arquivos do jogador antes de desenhá-lo. O primeiro arquivo é a aparência aprovada na ficha e vale mais que os outros: use os demais para entender rosto, cabelo, ângulos e expressões.
 
-Cada aparência vem de um personagem conhecido. Se você tiver busca na web, procure de 2 a 4 imagens oficiais e coloridas dele antes de gerar, sobretudo para quem tem um arquivo só. Se elas divergirem da ficha, siga a ficha.
+Cada aparência vem de um personagem conhecido. As imagens numeradas vêm do MyAnimeList, do VNDB e do que os próprios jogadores postaram. Se elas divergirem da ficha, siga a ficha. Faltam mais imagens de Lydia e de Kuro Kyō: para Kuro Kyō, se tiver busca na web, procure outras artes oficiais de Michael Kaiser.
+
+Vale conferir:
+
+- **Jv** mistura Aqua e Hikaru Kamiki. Das imagens extras, use o formato do rosto e os olhos em estrela. O cabelo castanho com mechas loiras é o de `jv.jpg`.
+- **Hiroki** aparece sem venda, sem faixa e sem óculos.
+- **Karla** tem a marca rosa no rosto e no pescoço. O boné fica de fora.
+- **Seven** e **Vibuh** têm as cores certas nas imagens extras.
 
 | Jogador | Arquivos | Personagem de origem |
 |---|---|---|
-| Tia Romba | `tia-romba.jpg`, `tia-romba-2.jpg` | Natsuki, *Doki Doki Literature Club* |
-| Raúl Portillo | `raul-portillo.jpg` | Monika, *Doki Doki Literature Club* |
+| Tia Romba | `tia-romba.jpg`, `tia-romba-2.jpg` a `tia-romba-5.jpg` | Natsuki, *Doki Doki Literature Club* |
+| Raúl Portillo | `raul-portillo.jpg`, `raul-portillo-2.jpg` a `raul-portillo-4.jpg` | Monika, *Doki Doki Literature Club* |
 | Donk | `donk.jpg`, `donk-2.jpg` (em cores), `donk-3.jpg`, `donk-4.jpg` | Kaleb, *Sense Life* |
-| Paulo Dybala | `dybala.jpg` | Sae Itoshi, *Blue Lock* |
-| Karla | `karla.jpg` | Omi, *Cyberpunk: Edgerunners 2* |
-| Seven | `seven.jpg` | Joe Yabuki, *Ashita no Joe* |
-| Jv | `jv.jpg`, `jv-2.jpg`, `jv-3.jpg` | Aqua Hoshino e Hikaru Kamiki, *Oshi no Ko* |
-| Koma Kageyama | `koma.jpg`, `koma-2.jpg` a `koma-5.jpg` | Rebecca, *Cyberpunk: Edgerunners* |
-| Sayuri | `sayuri.jpg`, `sayuri-2.jpg`, `sayuri-3.jpg` | Sarada Uchiha, *Boruto: Two Blue Vortex* |
-| Vibuh | `vibuh.jpg` | Portgas D. Ace, *One Piece* |
-| Hiroki | `hiroki.jpg` | Satoru Gojo, *Jujutsu Kaisen* |
-| Kuro Kyō | `kuro-kyo.jpg` | Michael Kaiser, *Blue Lock* |
-| GABZERA | `gabzera.jpg` | Denji, *Chainsaw Man* |
+| Paulo Dybala | `dybala.jpg`, `dybala-2.jpg` a `dybala-5.jpg` | Sae Itoshi, *Blue Lock* |
+| Karla | `karla.jpg`, `karla-2.jpg` a `karla-4.jpg` | Omi, *Cyberpunk: Edgerunners 2* |
+| Seven | `seven.jpg`, `seven-2.jpg` a `seven-5.jpg` | Joe Yabuki, *Ashita no Joe* |
+| Jv | `jv.jpg`, `jv-2.jpg` a `jv-7.jpg` | Aqua Hoshino e Hikaru Kamiki, *Oshi no Ko* |
+| Koma Kageyama | `koma.jpg`, `koma-2.jpg` a `koma-8.jpg` | Rebecca, *Cyberpunk: Edgerunners* |
+| Sayuri | `sayuri.jpg`, `sayuri-2.jpg` a `sayuri-6.jpg` | Sarada Uchiha, *Boruto: Two Blue Vortex* |
+| Vibuh | `vibuh.jpg`, `vibuh-2.jpg` a `vibuh-5.jpg` | Portgas D. Ace, *One Piece* |
+| Hiroki | `hiroki.jpg`, `hiroki-2.jpg` a `hiroki-6.jpg` | Satoru Gojo, *Jujutsu Kaisen* |
+| Kuro Kyō | `kuro-kyo.jpg`, `kuro-kyo-2.jpg` | Michael Kaiser, *Blue Lock* |
+| GABZERA | `gabzera.jpg`, `gabzera-2.jpg` a `gabzera-5.jpg` | Denji, *Chainsaw Man* |
 | Lydia | `lydia.jpg` | arte da cantora Ado; use só a ilustração do arquivo |
-| Nagito | `nagito.jpg`, `nagito-2.jpg` a `nagito-4.jpg` | Nagito Komaeda, *Danganronpa 2* |
+| Nagito | `nagito.jpg`, `nagito-2.jpg` a `nagito-7.jpg` | Nagito Komaeda, *Danganronpa 2* |
 
 ## Uniformes
 
@@ -83,13 +90,13 @@ Cada aparência vem de um personagem conhecido. Se você tiver busca na web, pro
 ### 4. `04-aomori.png`
 - **Quem:** Jv (`jv.jpg`), Koma Kageyama (`koma.jpg`) e Sayuri (`sayuri.jpg`), da Aomori.
 - **Cena:** saída de campo depois do clássico, noite fria, neve leve. Jv à frente, apontando para si mesmo, confiante. Koma sorri ao lado, com a bola debaixo do braço. Sayuri, de braços cruzados, olha séria para os dois.
-- **Manter:** o cabelo castanho e loiro e os olhos azuis em estrela de Jv; o cabelo verde-água longo, os olhos verde e rosa e as marcas no rosto e no pescoço de Koma; o cabelo preto preso, os olhos vermelhos e a faixa vermelha de Sayuri, sem a placa de metal. Sayuri segue `sayuri.jpg`: mais velha que nas outras duas imagens e sem óculos.
+- **Manter:** o cabelo castanho e loiro e os olhos azuis em estrela de Jv; o cabelo verde-água longo, os olhos verde e rosa e as marcas no rosto e no pescoço de Koma; o cabelo preto preso, os olhos vermelhos e a faixa vermelha de Sayuri, sem a placa de metal. Sayuri segue `sayuri.jpg`: mais velha que em `sayuri-2.jpg` e `sayuri-3.jpg`, e sem óculos.
 - **Texto na imagem:** faixa inferior com `"PRECISAMOS MELHORAR"`
 
 ### 5. `05-daruma.png`
 - **Quem:** Vibuh (`vibuh.jpg`) no centro, Hiroki (`hiroki.jpg`) e Kuro Kyō (`kuro-kyo.jpg`) nos lados, da Daruma.
 - **Cena:** comemoração do gol. Vibuh corre para a câmera de punho erguido. Hiroki grita, eufórico e de olhos arregalados. Kuro Kyō aponta para os dois, calmo. Bandeiras vermelhas na arquibancada.
-- **Manter:** as sardas, o curativo no nariz, o colar de contas vermelhas e o chapéu laranja de Vibuh, com o chapéu nas costas, preso pelo cordão; o cabelo branco e azul-claro bagunçado e os olhos azuis de Hiroki; o cabelo claro na altura do queixo e as marcas escuras no pescoço de Kuro Kyō.
+- **Manter:** as sardas, o curativo no nariz, o colar de contas vermelhas e o chapéu laranja de Vibuh, com o chapéu nas costas, preso pelo cordão; o cabelo branco e azul-claro bagunçado e os olhos azuis de Hiroki; o cabelo loiro na altura do queixo, com as pontas azuis, os olhos azuis e a tatuagem de rosa azul no pescoço de Kuro Kyō.
 - **Texto na imagem:** nenhum.
 
 ### 6. `06-gabzera.png`
