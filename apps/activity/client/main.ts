@@ -665,6 +665,15 @@ function recenter() {
   stage.pitch = 0.62;
   stage.zoom = 1;
 }
+// No celular o "click" sai depois do pointerup: se o toque no campo abriu um menu embaixo do dedo, esse click
+// escolheria sozinho a opção que apareceu ali. Clique que começou no campo não vale para botão (detail 0 = teclado).
+let comecouNoCampo = false;
+document.addEventListener("pointerdown", (e) => { comecouNoCampo = e.target === canvas; }, true);
+document.addEventListener("click", (e) => {
+  if (!comecouNoCampo || e.target === canvas || e.detail === 0) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 canvas.addEventListener("dblclick", recenter);
 $("recenter").addEventListener("click", recenter);
 
