@@ -79,8 +79,10 @@ export const EVENT_RULES = {
     startHour: 15,
     endHour: 20,
   },
-  /** Dias sem jogo, Natal e virada do ano (fuso do servidor): a rodada que cairia neles vai para o próximo dia livre. */
-  pauses: ['2026-12-25', '2026-12-30', '2026-12-31', '2027-01-01'] as readonly string[],
+  /** Dias sem jogo, véspera, Natal e virada do ano (fuso do servidor): a rodada que cairia neles vai para o próximo dia livre. */
+  pauses: ['2026-12-24', '2026-12-25', '2026-12-30', '2026-12-31', '2027-01-01'] as readonly string[],
+  /** Abertura semanal adiada (segunda → dia em que sai): em 28/12 ainda tem a final do Regionais anterior. */
+  delayedOpenings: { '2026-12-28': '2026-12-29' } as Readonly<Record<string, string>>,
   /** Com janela: aviso de última chamada antes do limite. */
   lastCallMs: 60 * 60_000,
 } as const;

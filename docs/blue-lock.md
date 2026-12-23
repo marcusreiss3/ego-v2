@@ -157,37 +157,41 @@ use apenas `avancar`, dez vezes ou mais.
 - **Todos que terminam o Blue Lock vão para a NEL**, até quem foi eliminado e ficou no Wild Card. Os 12 convocados (Wild Card incluído)
   escolhem o clube primeiro, na ordem do ranking; os outros ficam com as vagas que sobrarem, também na ordem.
 - **Ninguém é eliminado na segunda**: o último da sala vai para o fim do ranking.
-- **Começo em 28/12, com pausa de fim de ano**, se ficar pronto; senão, 4/1.
+- **Começo em 4/1** (era 28/12; mudou em 23/12 com a pausa da véspera de Natal, que levou a final do Regionais 1 para 28/12).
 - **Quem nunca jogou um Regionais** só entra a partir de um nível bom. Escolhido: **10** (6.480 XP, uns 8 ou 9 dias de missões; é quando abre a 2ª linhagem).
 
 ### Rotação
 
 | Semana | Turma 1 | Turma 2 | Turma 3 |
 | --- | --- | --- | --- |
-| 21/12 (sem jogo em 25/12, final em 27/12) | Regionais 1 | | |
-| 28/12 (com pausa, até 6/1) | Blue Lock 1 | Regionais 2 | |
+| 21/12 (sem jogo em 24 e 25/12, final em 28/12) | Regionais 1 | | |
+| 29/12 (com pausa, até 6/1) | | Regionais 2 | |
+| 4/1 (até 10/1) | Blue Lock 1 | Regionais 2 (fim) | |
 | 11/1 | NEL 1 | Blue Lock 2 | Regionais 3 |
 
-Cada pessoa fica em uma competição por vez. A pausa empurra a rotação uma semana: em 4/1 não abre evento novo, porque os de 28/12 ainda estão
-em andamento. A NEL precisa estar pronta em 11/1.
+Cada pessoa fica em uma competição por vez. Em 4/1 não abre Regionais novo, porque o de 29/12 ainda está em andamento. O Regionais 2
+acaba em 6/1, e o convite do Blue Lock 2 espera o Blue Lock 1 terminar, em 10/1. A NEL precisa estar pronta em 11/1.
 
-### Primeira edição, com a pausa
+### Primeira edição, depois da pausa
 
 | Dia | Blue Lock 1 | Regionais 2 |
 | --- | --- | --- |
-| Seg 28/12 | Teste de Entrada | Inscrições |
-| Ter 29/12 | 1ª Seleção, rodadas 1 a 3 | Grupos, rodada 1 |
+| Seg 28/12 | Convite, à noite (depois da final do Regionais 1) | |
+| Ter 29/12 | Inscrições | Inscrições (até sábado 2/1, 12h) |
 | Qua 30/12 a sex 1/1 | **Sem jogo** | **Sem jogo** |
-| Sáb 2/1 | 1ª Seleção, rodadas 4 e 5 | Grupos, rodada 2 |
-| Dom 3/1 | Prova dos 100 e trios | Grupos, rodada 3 |
-| Seg 4/1 | Batalha de Rivais | Semifinais |
-| Ter 5/1 | Cinco do Mundo, 3ª Seleção, Wild Card | Final |
-| Qua 6/1 | Sub-20 | |
+| Sáb 2/1 | | Grupos, rodada 1 |
+| Dom 3/1 | | Grupos, rodada 2 |
+| Seg 4/1 | Teste de Entrada | Grupos, rodada 3 |
+| Ter 5/1 | 1ª Seleção, rodadas 1 a 3 | Semifinais |
+| Qua 6/1 | 1ª Seleção, rodadas 4 e 5 | Final |
+| Qui 7/1 | Prova dos 100 e trios | |
+| Sex 8/1 | Batalha de Rivais | |
+| Sáb 9/1 | Cinco do Mundo, 3ª Seleção, Wild Card | |
+| Dom 10/1 | Sub-20 | |
 
-A pausa já funciona nos Regionais: `EVENT_RULES.pauses` em `packages/content/src/events.ts`.
+A pausa e a abertura adiada ficam em `EVENT_RULES.pauses` e `EVENT_RULES.delayedOpenings` (`packages/content/src/events.ts`).
 
-**Trava para 28/12**: um ensaio da staff levado até o fim **antes do convite de domingo, 27/12** (a final do Regionais 1 passou de sábado para domingo por causa do Natal). O bot confere sozinho: com ensaio, o convite sai para
-28/12; sem ensaio, para 4/1. Fez o ensaio depois do convite? `/bluelockadm data dia:28/12` antecipa. O convite cancela um ensaio que esteja aberto.
+**Ensaio**: a staff completou um em 21/12, então o convite de 28/12 já sai para a segunda seguinte, 4/1. O convite cancela um ensaio que esteja aberto.
 
 ## Fontes das regras da obra
 

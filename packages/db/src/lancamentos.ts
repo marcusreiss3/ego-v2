@@ -178,6 +178,14 @@ export const LANCAMENTOS: Lancamento[] = [
       return repo.events.setUnranked(m.id, donk) === 'marcado' ? 'marcado antes do jogo' : 'jogo já encerrado: saiu das estatísticas, mas as recompensas da partida já tinham sido pagas';
     },
   },
+  {
+    // pedido do dono (23/12/2026): sem jogo na véspera de Natal. A 3ª rodada já estava gravada em 24/12
+    id: 'hiato-vespera-de-natal',
+    aplicar(repo) {
+      const ev = repo.events.active();
+      return ev ? `${repo.events.skipPauses(ev.id)} partida(s) do evento #${ev.id} remarcada(s)` : 'nenhum evento em andamento';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
