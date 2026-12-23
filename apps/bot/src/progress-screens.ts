@@ -247,6 +247,15 @@ export function adminTrainingScreen(repo: Repo, c: CharacterRow): Part[] {
 
 // ---------- avisos (DM) ----------
 
+/** Marcos de maestria liberados, um por linha, com os materiais que já caíram na mochila. */
+function masteryRewardsTxt(ids: string[] = []): string {
+  const linhas = ids.map((r) => {
+    const def = MASTERY_REWARDS.find((x) => x.id === r);
+    return def ? `**${def.name}**: ${mats(def.materials)}` : `**${r}**`;
+  });
+  return linhas.length ? `${linhas.join("\n")}\n-# Os materiais já estão na sua mochila, não precisa abrir nada.` : "";
+}
+
 export function notificationCard(kind: string, data: Record<string, any>): Part[] | null {
   if (kind === "missao") {
     const def = getMission(String(data.id));
@@ -255,8 +264,8 @@ export function notificationCard(kind: string, data: Record<string, any>): Part[
   if (kind === "nivel") return [section(`## ${e("xp")} Nível ${data.level}!\nVocê subiu do nível ${data.from} para o **${data.level}**. Veja os pontos novos em **/atributos**.`, emojiUrl("xp"))];
   if (kind === "maestria") {
     const l = getLineage(String(data.lineage));
-    const rw = (data.rewards as string[] | undefined)?.map((r) => MASTERY_REWARDS.find((x) => x.id === r)?.name ?? r).join(", ");
-    return [section(`## ${l ? e(`raridade-${l.rarity}`) : ""} Maestria ${l?.name ?? data.lineage} ${data.level}\nSua linhagem subiu de maestria.${rw ? `\nMarco liberado: **${rw}** (materiais na mochila)` : ""}`, l ? emojiUrl(`raridade-${l.rarity}`) : null)];
+    const rw = masteryRewardsTxt(data.rewards);
+    return [section(`## ${l ? e(`raridade-${l.rarity}`) : ""} Maestria ${l?.name ?? data.lineage} ${data.level}\nSua linhagem subiu de maestria.${rw ? `\n${rw}` : ""}`, l ? emojiUrl(`raridade-${l.rarity}`) : null)];
   }
   if (kind === "treino") return [section(`## ${e("treino")} Treinamento concluído\n+1 ponto treinado em **${ATTR_LABEL[data.attr as AttrKey]}** (agora +${data.trained}). Um novo ciclo começou com o mesmo foco.`, emojiUrl("treino"))];
   return null;
@@ -282,7 +291,7 @@ export async function notificationScene(kind: string, data: Record<string, any>)
   const texto = notificationCard(kind, data);
   const faixa = notificationBand(kind, data);
   if (!texto || !faixa) return texto ? { parts: texto, files: [] } : null;
-  const rw = kind === "maestria" ? (data.rewards as string[] | undefined)?.map((r) => MASTERY_REWARDS.find((x) => x.id === r)?.name ?? r).join(", ") : "";
-  const nota = kind === "nivel" ? "Use **/atributos** para distribuir os pontos." : rw ? `Marco liberado: **${rw}**` : "";
+  const rw = kind === "maestria" ? masteryRewardsTxt(data.rewards) : "";
+  const nota = kind === "nivel" ? "Use **/atributos** para distribuir os pontos." : rw;
   return comArte("aviso", `${faixa.rotulo}: ${faixa.titulo}`, () => faixaArt(faixa), (art) => (art ? [art, ...(nota ? [text(nota)] : [])] : texto));
 }
