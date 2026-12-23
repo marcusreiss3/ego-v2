@@ -3,7 +3,7 @@
 // paga os prêmios). O convite do Blue Lock, no fim, sai por bluelock.ts. As partidas ao vivo rodam na Activity.
 
 import { EVENT_RULES, LINEUP_TAG, getRegionalTeam } from "@ego/content";
-import { atHourOn, dayKey, defaultSchedule, localClock, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
+import { atHourOn, dayKey, defaultSchedule, localClock, opensWeekly, slotProblem, type EventMatch, type EventRow, type Repo } from "@ego/db";
 import { rosterSetup, shootout, simulateMatch } from "@ego/rules";
 import {
   ApplicationCommandOptionType,
@@ -104,7 +104,6 @@ const JORNAL = "1511387438105235607";
 const AUTO = {
   off: process.env.REGIONAIS_AUTO === "0",
   channel: process.env.REGIONAIS_CHANNEL || "1511156955094192261",
-  weekday: 1,
   hour: Number(process.env.REGIONAIS_AUTO_HORA ?? 10),
 };
 
@@ -221,13 +220,14 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
 
   /**
    * Jogos Regionais toda semana: na segunda a partir das 10h (fuso do servidor) o bot cria o evento com o calendário
-   * padrão (1ª rodada na terça às 15h) e publica o anúncio. Uma vez por segunda; pula se já houver evento rolando.
+   * padrão (1ª rodada na terça às 15h) e publica o anúncio. Uma vez por dia de abertura; pula se já houver evento
+   * rolando. Segunda adiada (`EVENT_RULES.delayedOpenings`) abre no dia marcado.
    */
   async function autoWeekly() {
     if (AUTO.off) return;
     const t = Date.now();
     const c = localClock(t);
-    if (c.wd !== AUTO.weekday || c.hour < AUTO.hour) return;
+    if (!opensWeekly(t) || c.hour < AUTO.hour) return;
     const key = `regionais_auto:${dayKey(t)}`;
     if (repo.getSetting(key)) return;
     const last = repo.events.latest();
@@ -376,13 +376,13 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
   }
 
   /**
-   * Hiato de Natal: a mensagem dos grupos já publicada mostra semifinais em 25/12 e final em 26/12. Edita com as datas
+   * Hiato de Natal: a mensagem dos grupos já publicada mostra as datas de antes da pausa de 24/12. Edita com as datas
    * novas, sem notificar ninguém. Roda uma vez por evento; se a edição falhar, tenta de novo quando o bot subir.
    */
   async function atualizarDatasDeNatal() {
     const ev = repo.events.active();
     if (!ev?.channelId || !ev.data.groups || dayKey(ev.createdAt) > "2026-12-25") return;
-    const key = `regionais_natal:${ev.id}`;
+    const key = `regionais_vespera:${ev.id}`;
     if (repo.getSetting(key)) return;
     const ch = await client.channels.fetch(canalDeEventos(ev.channelId));
     if (!ch?.isTextBased()) return;

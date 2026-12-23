@@ -45,7 +45,7 @@ import {
 import { schoolBotRoster } from '@ego/rules';
 import type { CharacterRow } from './character';
 import type { RosterData } from './index';
-import { dayKey, nextHour, nextReset, timeZone } from './time';
+import { dayKey, localClock, nextHour, nextReset, timeZone } from './time';
 
 /** Próxima abertura da janela em dia com jogo (pula as pausas do calendário). */
 function nextPlay(ms: number, hour: number): number {
@@ -61,6 +61,13 @@ function nextPlay(ms: number, hour: number): number {
 export function defaultSchedule(t: number, startHour: number): { firstAt: number; closesAt: number } {
   const firstAt = nextPlay(nextReset('daily', t), startHour);
   return { firstAt, closesAt: Math.max(t + 60_000, firstAt - EVENT_RULES.defaults.drawBeforeMin * 60_000) };
+}
+
+/** Hoje é dia de abrir o Regionais da semana? Toda segunda, menos as adiadas, que abrem no dia marcado. */
+export function opensWeekly(t: number): boolean {
+  const day = dayKey(t);
+  const delayed = EVENT_RULES.delayedOpenings;
+  return Object.values(delayed).includes(day) || (localClock(t).wd === 1 && !(day in delayed));
 }
 
 export const EVENT_MIGRATIONS = [
@@ -795,6 +802,26 @@ export function createEventStore(d: EventDeps) {
         }
         next = get(eventId)!;
         return { ok: true as const, event: next, times };
+      });
+    },
+
+    /** Pausa nova com o evento em andamento: as rodadas ainda não jogadas saem dos dias de pausa, sem trocar de ordem. Devolve quantas partidas mudaram. */
+    skipPauses(eventId: number): number {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || !windowMs(ev)) return 0;
+        const pending = matches(eventId).filter((m) => m.status === 'agendada');
+        let last = 0;
+        let moved = 0;
+        for (const from of [...new Set(pending.map((m) => m.scheduledAt))].sort((a, b) => a - b)) {
+          let at = from;
+          if (EVENT_RULES.pauses.includes(dayKey(at))) at = nextPlay(at, ev.cfg.startHour!);
+          if (at <= last) at = roundAfter(ev, last);
+          last = at;
+          if (at === from) continue;
+          for (const m of pending.filter((x) => x.scheduledAt === from)) moved += Number(db.prepare('UPDATE event_match SET scheduled_at = ? WHERE id = ?').run(at, m.id).changes);
+        }
+        return moved;
       });
     },
 
