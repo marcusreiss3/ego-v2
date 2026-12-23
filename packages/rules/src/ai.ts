@@ -66,7 +66,7 @@ function techGain(p: PlayerState, techId: string, tag: RollTag): number {
 }
 
 function techCostPenalty(p: PlayerState, techId: string): number {
-  const def = getTechnique(techId);
+  const def = effectiveTech(p, techId);
   if (!def) return 1;
   // fôlego vale mais quando está acabando
   const scarce = p.folego - def.cost < 30 ? 0.12 : 0.03;
@@ -386,7 +386,7 @@ function keeperWithBall(s: MatchState, p: PlayerState, prof: Profile): TurnInput
 function pickSupport(s: MatchState, p: PlayerState, tag: RollTag | null, action: ActionInput): TurnInput['support'] {
   if (!tag) return null;
   for (const id of p.loadout) {
-    const def = getTechnique(id);
+    const def = effectiveTech(p, id);
     if (!def || def.kind !== 'apoio') continue;
     const helps = def.effects.some((e) => (e.k === 'bonus' || e.k === 'vantagem' || e.k === 'desvantagemAlvo') && (e.roll === tag || e.roll === 'qualquer'));
     const params: { target?: string; cell?: Cell } = {};
@@ -406,7 +406,7 @@ function pickSupport(s: MatchState, p: PlayerState, tag: RollTag | null, action:
 function pickReaction(s: MatchState, p: PlayerState): string | null {
   if (s.ball.holder && getPlayer(s, s.ball.holder).team === p.team) return null;
   for (const id of p.loadout) {
-    const def = getTechnique(id);
+    const def = effectiveTech(p, id);
     if (!def || def.kind !== 'reacao') continue;
     if (p.folego - def.cost < 30) continue;
     if (techProblem(s, p, id, 'reacao') === null) return id;

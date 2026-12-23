@@ -19,6 +19,7 @@ import {
   techProblem,
   withPos,
   upcomingActors,
+  effectiveTech,
   type ActionInput,
   type Cell,
   type DribbleType,
@@ -297,7 +298,7 @@ function renderJogada() {
   const itens: { icon: string; nome: string; info: string; meio?: boolean; tirar: () => void }[] = [];
   if (myTurn() && !aula) {
     const p = me()!;
-    const custo = (id: string) => `${getTechnique(id)?.cost ?? 0} de fôlego`;
+    const custo = (id: string) => `${effectiveTech(p, id)?.cost ?? 0} de fôlego`;
     const { flow, support, action, arm } = plan;
     if (flow?.use === "estado") itens.push({ icon: "fluxo", nome: "Fluxo", info: `vantagem em ${FLOW.stateActions} rolagens`, tirar: () => { plan.flow = null; } });
     if (plan.move) itens.push({ icon: "corrida", nome: plan.sprint ? "Correr" : "Andar", info: plan.sprint ? `${sprintCost(p)} de fôlego` : "", tirar: () => { plan.sprint = false; setMove(null); } });
@@ -495,7 +496,7 @@ function openTechMenu(slot: "acao" | "apoio") {
   const p = me()!;
   const ids = p.loadout.concat(slot === "acao" && p.copied ? [p.copied] : []).filter((id) => getTechnique(id)?.kind === slot);
   showMenu(ids.map((id) => {
-    const def = getTechnique(id)!;
+    const def = effectiveTech(p, id)!;
     const cd = p.cooldowns[id] ?? 0;
     const noTarget = !def.target || def.target === "nenhum";
     const baseNeedsParam = def.base && def.base !== "nenhuma";
@@ -521,7 +522,7 @@ function openTechMenu(slot: "acao" | "apoio") {
 function openReactMenu(ids: string[]) {
   const p = me()!;
   showMenu(ids.map((id) => {
-    const def = getTechnique(id)!;
+    const def = effectiveTech(p, id)!;
     const prob = techProblem(s!, p, id, "reacao");
     return btn(def.name, prob ?? `${def.cost} fôlego · ${def.desc}`, { icon: techIcon(id), disabled: !!prob, on: plan.arm === id, click: () => { plan.arm = plan.arm === id ? null : id; closeMenus(); render(); } });
   }));

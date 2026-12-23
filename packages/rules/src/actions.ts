@@ -2,7 +2,7 @@
 
 import { FLOW, FOUL, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
 import { capMods, check, opposed, rollDie, type Adv, type Mod, type Side } from './dice';
-import { applyEffects, applyStatus, hasSpecial, ignores, markedCellBonus, passiveAfterRoll, rangeBonus } from './effects';
+import { applyEffects, applyStatus, effectiveTech, hasSpecial, ignores, markedCellBonus, passiveAfterRoll, rangeBonus } from './effects';
 import {
   attackDir,
   attackGoalX,
@@ -108,7 +108,7 @@ export interface ReactionBoost {
 /** Se o jogador armou uma reação com esse gatilho, dispara: devolve o bônus para a rolagem de reação. */
 export function triggerReaction(ctx: Ctx, p: PlayerState, trigger: Trigger): ReactionBoost | null {
   if (!p.armed) return null;
-  const def = getTechnique(p.armed);
+  const def = effectiveTech(p, p.armed);
   if (!def || def.trigger !== trigger) return null;
   const techId = p.armed;
   p.armed = null;
@@ -126,7 +126,7 @@ export function triggerReaction(ctx: Ctx, p: PlayerState, trigger: Trigger): Rea
 
 function reactionAfter(ctx: Ctx, p: PlayerState, boost: ReactionBoost | null, success: boolean, target: PlayerState | null): void {
   if (!boost) return;
-  const def = getTechnique(boost.techId);
+  const def = effectiveTech(p, boost.techId);
   if (!def) return;
   for (const e of def.effects)
     if ((e.k === 'aoSucesso' && success) || (e.k === 'aoFalhar' && !success)) applyEffects(ctx.s, p, e.efeitos, { target, label: def.name }, say(ctx), mover(ctx));
@@ -144,6 +144,8 @@ interface DuelSpec {
   defTag: RollTag;
   trigger?: Trigger;
   atkExtra?: Mod[];
+  /** Vitória do atacante, antes das passivas: quem anda ao vencer precisa já estar na casa nova quando elas somam casas. */
+  onWin?: () => void;
 }
 
 function duel(ctx: Ctx, d: DuelSpec) {
@@ -157,6 +159,7 @@ function duel(ctx: Ctx, d: DuelSpec) {
   b.consume();
   const vs = r.def ? { who: d.def.id, label: d.def.name, die: r.def.die, total: r.def.total } : null;
   ctx.ev.push({ t: 'roll', roll: rollView(d.atk, d.label, a.side, r.atk.die, r.atk.total, vs, r.success, r.chance, ranked(ctx)) });
+  if (r.success) d.onWin?.();
   passiveAfterRoll(ctx.s, d.atk, d.atkTag, r.success, d.def, say(ctx), mover(ctx));
   passiveAfterRoll(ctx.s, d.def, d.defTag, !r.success, d.atk, say(ctx), mover(ctx));
   reactionAfter(ctx, d.def, boost, !r.success, d.atk);
@@ -615,13 +618,13 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
   const o = getPlayer(ctx.s, targetId);
   const info = DRIBBLE_INFO[type];
   const dest = dribbleDest(ctx.s, ctx.m, p, o, type)!;
-  const r = duel(ctx, { label: info.label, atk: p, atkAttr: p.attrs[info.attr] + info.base, atkTag: 'drible', def: o, defAttr: 'defesa', defTag: 'desarme', trigger: 'drible_contra', atkExtra: extra });
+  const r = duel(ctx, { label: info.label, atk: p, atkAttr: p.attrs[info.attr] + info.base, atkTag: 'drible', def: o, defAttr: 'defesa', defTag: 'desarme', trigger: 'drible_contra', atkExtra: extra,
+    onWin: () => { if (!eq(dest, p.pos) && isFree(ctx.s, dest, ctx.m)) moveTo(ctx, p, dest); } });
   p.stats.dribbles++;
   ctx.ok = r.success;
   if (r.success) {
     p.stats.dribblesOk++;
     p.flags.ritmo = Math.min(9, (p.flags.ritmo ?? 0) + 1);
-    if (!eq(dest, p.pos) && isFree(ctx.s, dest, ctx.m)) moveTo(ctx, p, dest);
     const crit = r.atk.die.crit;
     if (type === 'corte') addStatus(o, 'desequilibrado');
     if (type === 'finta') addStatus(o, 'fora_posicao');

@@ -271,7 +271,7 @@ function payTech(p: PlayerState, def: TechDef, slot: TechSlot, s: MatchState): v
     p.fluxo = 0;
     p.awakenedHalf = s.half;
   } else p.folego -= def.cost;
-  // +1 porque o início do próximo turno já desconta; talento de recarga tira até ficar em 1
+  // +1 porque o fim desta mesma vez já desconta; talento de recarga tira até ficar em 1
   p.cooldowns[def.id] = (def.cooldown > 0 ? Math.max(1, def.cooldown - (p.gearFx?.cdReduce ?? 0)) : def.cooldown) + 1;
   if (p.copied === def.id) {
     p.copied = null;
@@ -387,7 +387,6 @@ function startOfTurn(s: MatchState, p: PlayerState): void {
   removeStatus(p, 'fora_posicao');
   removeStatus(p, 'protegendo');
   removeStatus(p, 'pedindo');
-  for (const k of Object.keys(p.cooldowns)) if (p.cooldowns[k] > 0) p.cooldowns[k]--;
   // reação armada que não disparou: devolve metade do fôlego
   if (p.armed) {
     p.folego = clampFolego(p, p.folego + Math.floor(p.armedCost / 2));
@@ -400,6 +399,8 @@ function startOfTurn(s: MatchState, p: PlayerState): void {
 }
 
 function endOfTurn(p: PlayerState): void {
+  // no fim da vez, e não no começo: assim a recarga que a tela mostra (e trava) é a mesma que o motor confere
+  for (const k of Object.keys(p.cooldowns)) if (p.cooldowns[k] > 0) p.cooldowns[k]--;
   // no fim da vez, e não no começo: as casas a mais que a tela oferece são as que o motor aceita
   if ((p.flags.flowMoveTurns ?? 0) > 0) p.flags.flowMoveTurns--;
   const h = p.statuses.find((x) => x.id === 'humilhado');
@@ -696,7 +697,7 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (resting) p.folego = clampFolego(p, p.folego + STAMINA.restBonus);
   else p.folego = clampFolego(p, p.folego - actionStamina(input.action) - moveStamina(walked));
   if (input.arm && !ctx.goal) {
-    const def = getTechnique(input.arm)!;
+    const def = effectiveTech(p, input.arm)!;
     if (p.folego >= def.cost) {
       p.folego -= def.cost;
       p.armed = input.arm;
