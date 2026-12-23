@@ -425,7 +425,8 @@ export function shotBase(m: ModeConfig, p: PlayerState, zone: Zone, header: bool
   const noDist = s ? ignores(s, p, 'distancia_chute', { tag: header ? 'cabecada' : 'chute', zone }) : false;
   const noCorner = s ? ignores(s, p, 'canto', { tag: header ? 'cabecada' : 'chute', zone }) : false;
   const corner = zoneCol(zone) !== 1 && !noCorner ? SHOT.cornerPenalty : 0;
-  return attr - (noDist ? 0 : Math.max(0, dist - SHOT.freeDistance)) + corner;
+  const far = Math.max(0, dist - SHOT.freeDistance) + Math.max(0, dist - SHOT.longDistance) * SHOT.longPenalty;
+  return attr - (noDist ? 0 : far) + corner;
 }
 
 export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, extra: Mod[] = []): string {
@@ -689,6 +690,11 @@ export function doTackle(ctx: Ctx, p: PlayerState, targetId: string, extra: Mod[
     ctx.foul = o.id;
     ctx.ev.push({ t: 'text', text: `Falta de ${p.name} na área: PÊNALTI!`, tone: 'bad' });
     return `Pênalti: falta de ${p.name} em ${o.name}`;
+  }
+  // errou o bote: fica para trás até o portador jogar (não tenta de novo antes de ele agir)
+  if (!slide) {
+    beat(ctx.s, p, o.id);
+    ctx.ev.push({ t: 'status', id: p.id, status: 'batido', on: true });
   }
   ctx.ev.push({ t: 'text', text: `${o.name} escapa do desarme`, tone: 'bad' });
   return `${p.name}: errou o desarme`;

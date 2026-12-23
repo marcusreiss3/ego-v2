@@ -37,6 +37,9 @@ export const SHOT = {
   /** Vantagem natural do goleiro na linha do gol. */
   keeperBase: 2,
   freeDistance: 2,
+  /** Chute de longe: cada casa depois desta perde mais `longPenalty`, além do 1 por casa de sempre. */
+  longDistance: 5,
+  longPenalty: 2,
   cornerPenalty: -2,
   keeperRightZone: 4,
   keeperOppositeZone: -4,

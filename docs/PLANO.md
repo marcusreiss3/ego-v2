@@ -100,7 +100,7 @@ Login: Activity via Embedded App SDK; site via Discord OAuth; bot pelo próprio 
 | Ação | Efeito |
 |---|---|
 | Mover | até o alcance de movimento |
-| Desarmar | d20 + Defesa vs d20 + Drible do portador (ou Físico +3 se ele estiver Protegendo). Falha: Desequilibrado |
+| Desarmar | d20 + Defesa vs d20 + Drible do portador (ou Físico +3 se ele estiver Protegendo). Falha: Desequilibrado e Batido até o portador jogar |
 | Marcar | alvo fica **Marcado** |
 | Pedir bola | próximo passe para você: +1 |
 | Corrida | +2 casas de movimento, custa 15 de fôlego |
@@ -122,7 +122,7 @@ Login: Activity via Embedded App SDK; site via Discord OAuth; bot pelo próprio 
 Situacionais: Apoio +1 por aliado colado (máx. +2) · Pressão −1 por adversário colado · Tabela (passou e recebeu de volta do mesmo aliado) +2.
 
 ### 3.5 Chute
-- **d20 + Finalização − max(0, dist − 2)** vs **d20 + Reflexo** do goleiro.
+- **d20 + Finalização − max(0, dist − 2) − 2 × max(0, dist − 5)** vs **d20 + Reflexo** do goleiro.
 - Alcance máximo por modo (seção 4).
 - **Zonas**: 6 (alto/baixo × esquerda/meio/direita). Quem chuta escolhe a zona; o goleiro também (IA ou humano).
   - Goleiro na zona certa: **+4** para ele.

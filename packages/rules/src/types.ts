@@ -170,7 +170,8 @@ export interface MatchState {
   turn: number;
   actor: string;
   nextTeam: Team;
-  nextIdx: Record<Team, number>;
+  /** Quem fez o último turno de cada time (o rodízio não repete). */
+  lastActor: Record<Team, string | null>;
   focusNext: Record<Team, boolean>;
   /** Turnos de rodízio desde o último foco, e quem teve o último foco (por time). */
   rotSince: Record<Team, number>;

@@ -129,8 +129,10 @@ describe('chute', () => {
     p.pos = { x: 12, y: 5 }; // 2 casas do gol
     expect(shotBase(m, p, 1, false)).toBe(10);
     expect(shotBase(m, p, 0, false)).toBe(8);
-    p.pos = { x: 8, y: 5 }; // 6 casas
-    expect(shotBase(m, p, 1, false)).toBe(6);
+    p.pos = { x: 9, y: 5 }; // 5 casas
+    expect(shotBase(m, p, 1, false)).toBe(7);
+    p.pos = { x: 8, y: 5 }; // 6 casas: de longe, cada casa tira 3
+    expect(shotBase(m, p, 1, false)).toBe(4);
   });
 
   it('gol soma no placar e dá a saída para o outro time', () => {

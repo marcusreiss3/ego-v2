@@ -41,7 +41,7 @@ export function createMatch(setup: MatchSetup): MatchState {
     turn: 0,
     actor: '',
     nextTeam: 'A',
-    nextIdx: { A: 0, B: 0 },
+    lastActor: { A: null, B: null },
     focusNext: { A: true, B: true },
     rotSince: { A: 0, B: 0 },
     lastFocus: { A: null, B: null },
@@ -92,8 +92,6 @@ export function kickoff(s: MatchState, team: Team): void {
   s.ball = { holder: starter.id, pos: { ...starter.pos } };
   s.kickoffTeam = team;
   s.nextTeam = team;
-  // a fila do rodízio continua de onde parou (não reinicia a cada gol)
-  if (s.turn === 0) s.nextIdx = { A: 1 % m.outfield, B: 1 % m.outfield };
   s.focusNext = { A: true, B: true };
   s.lastPass = null;
   s.lastTouch = starter.id;
@@ -186,9 +184,11 @@ function rotation(s: MatchState, team: Team): PlayerState[] {
 
 /**
  * Próximo a agir: goleiro (bot) com a bola age na hora; senão os times alternam e, dentro do time,
- * alternam turno de foco (portador / quem está mais perto da bola) e turno de rodízio.
+ * alternam turno de foco (portador / quem está mais perto da bola) e turno de rodízio. O rodízio chama quem jogou
+ * menos turnos (o foco conta) e não repete quem acabou de jogar.
  */
 export function advanceActor(s: MatchState): void {
+  if (s.actor) s.lastActor[getPlayer(s, s.actor).team] = s.actor;
   const holder = s.ball.holder ? getPlayer(s, s.ball.holder) : null;
   if (holder?.keeper && !holder.human) {
     s.actor = holder.id;
@@ -234,12 +234,9 @@ export function advanceActor(s: MatchState): void {
     s.rotSince[team]++;
     const m = modeOf(s);
     const slots = [...m.formation.map((f) => team + f.slot), team + 'G'];
-    for (let i = 0; i < slots.length; i++) {
-      const idx = s.nextIdx[team] % slots.length;
-      s.nextIdx[team] = (idx + 1) % slots.length;
-      const p = ready.find((x) => x.id === slots[idx]);
-      if (p) { s.actor = p.id; return; }
-    }
+    const others = ready.filter((p) => p.id !== s.lastActor[team]);
+    s.actor = (others.length ? others : ready).sort((a, b) => a.stats.turns - b.stats.turns || slots.indexOf(a.id) - slots.indexOf(b.id))[0].id;
+    return;
   }
   // todo mundo caído dos dois lados: passa para o primeiro de pé
   s.actor = s.players.find((p) => !p.keeper)!.id;
@@ -250,9 +247,10 @@ export function advanceActor(s: MatchState): void {
  * a bola trocar de time muda quem tem o foco.
  */
 export function upcomingActors(s: MatchState, n = 4): { id: string; focus: boolean }[] {
-  const c: MatchState = { ...s, players: s.players.map((p) => ({ ...p, statuses: p.statuses.map((st) => ({ ...st })) })), nextIdx: { ...s.nextIdx }, focusNext: { ...s.focusNext }, rotSince: { ...s.rotSince }, lastFocus: { ...s.lastFocus } };
+  const c: MatchState = { ...s, players: s.players.map((p) => ({ ...p, stats: { ...p.stats }, statuses: p.statuses.map((st) => ({ ...st })) })), lastActor: { ...s.lastActor }, focusNext: { ...s.focusNext }, rotSince: { ...s.rotSince }, lastFocus: { ...s.lastFocus } };
   const out: { id: string; focus: boolean }[] = [];
   for (let i = 0; i < n; i++) {
+    getPlayer(c, c.actor).stats.turns++;
     advanceActor(c);
     const p = getPlayer(c, c.actor);
     // foco: o turno do foco zera o rodízio do time (o rodízio soma 1)
