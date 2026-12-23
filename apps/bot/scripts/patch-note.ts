@@ -26,7 +26,7 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 const VERSAO = "Patch Note 1.5";
 const SUBTITULO = "Desarme mais arriscado, chute de longe mais difícil, vez mais justa e ranking de assistências.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "f3b260c";
+const DESDE = "d0b1843";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
@@ -35,7 +35,8 @@ const DESDE = "f3b260c";
 // 1.3 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1584985427192971387
 // (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
 // 1.4 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1585042303314034882
-// 1.5 em teste no #chat-adm 1513669757365260500, 23/12/2026, sem cargo: MSG_IDS=1585365353800663103 (cobre até d0b1843; DESDE só muda ao postar no #update-logs)
+// 1.5 POSTADO: #update-logs 1511157510118310011, 23/12/2026, cargo Updates chamado: MSG_IDS=1585366195522244751
+// (teste da staff em #chat-adm: MSG_IDS=1585365353800663103)
 // (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
