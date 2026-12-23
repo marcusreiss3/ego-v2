@@ -493,8 +493,11 @@ export function itemDetail(repo: Repo, c: CharacterRow, it: Item, msg = "", conf
 
 // ---------- ranking ----------
 
-export type RankKind = "nivel" | "vitorias" | "gols";
-export const RANK_LABEL: Record<RankKind, string> = { nivel: "Nível", vitorias: "Vitórias", gols: "Gols" };
+export type RankKind = "nivel" | "vitorias" | "gols" | "assistencias";
+export const RANK_LABEL: Record<RankKind, string> = { nivel: "Nível", vitorias: "Vitórias", gols: "Gols", assistencias: "Assistências" };
+const RANK_UNIT: Record<Exclude<RankKind, "nivel">, [string, string]> = { vitorias: ["vitória", "vitórias"], gols: ["gol", "gols"], assistencias: ["assistência", "assistências"] };
+/** "nível 12", "1 gol", "3 assistências". */
+export const rankValue = (kind: RankKind, p: { level: number; value: number }) => (kind === "nivel" ? `nível ${p.level}` : `${num(p.value)} ${RANK_UNIT[kind][p.value === 1 ? 0 : 1]}`);
 
 export function ranking(repo: Repo, kind: RankKind, viewer: string, art?: Part): Part[] {
   const list = repo.ranking(kind, 10);
@@ -503,7 +506,7 @@ export function ranking(repo: Repo, kind: RankKind, viewer: string, art?: Part):
     .map((r, i) => {
       const l = getLineage(r.lineage);
       const pos = i < 3 ? e(medal[i]) : `\`${String(i + 1).padStart(2, " ")}\``;
-      return `${pos} **${r.name}** ${l ? e(`raridade-${l.rarity}`) : ""} · ${kind === "nivel" ? `nível ${r.level}` : `${r.value} ${RANK_LABEL[kind].toLowerCase()}`}`;
+      return `${pos} **${r.name}** ${l ? e(`raridade-${l.rarity}`) : ""} · ${rankValue(kind, r)}`;
     })
     .join("\n");
   return [

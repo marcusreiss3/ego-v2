@@ -9,7 +9,7 @@ import { criarMemoria } from "./fila";
 import { finalScene } from "./giro-linhagem";
 import { SILHOUETTE, photoOf } from "./profile-card";
 import { buildsScreen, missionsScreen, trainingScreen, type MissionTab } from "./progress-screens";
-import { RANK_LABEL, attributes, backpack, gacha, gachaResult, itemDetail, lineages, ranking, traitsScreen, type RankKind } from "./screens";
+import { RANK_LABEL, attributes, backpack, gacha, gachaResult, itemDetail, lineages, rankValue, ranking, traitsScreen, type RankKind } from "./screens";
 import { comArte, num, type Cena } from "./ui";
 
 export const attributesScene = (c: CharacterRow, amount: number, msg = ""): Promise<Cena> =>
@@ -71,7 +71,7 @@ export function rankingScene(repo: Repo, kind: RankKind, viewer: string, avatarO
       const b = await photoOf(repo, p, async () => (await avatarOf?.(p.discordId).catch(() => null)) ?? repo.getSetting(`avatar:${p.discordId}`));
       return b === SILHOUETTE ? null : b;
     }));
-  const un = (p: (typeof lista)[number]) => (kind === "nivel" ? `nível ${p.level}` : `${num(p.value)} ${kind === "gols" ? (p.value === 1 ? "gol" : "gols") : p.value === 1 ? "vitória" : "vitórias"}`);
+  const un = (p: (typeof lista)[number]) => rankValue(kind, p);
   const desenhar = async () => {
     const fs = await fotos();
     // só quem está na lista aparece destacado; para os outros a imagem é a mesma

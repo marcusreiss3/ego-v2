@@ -292,8 +292,17 @@ export function ultimaChamadaScreen(ids: string[], limite: number, oque: string)
 /** Resultados que saíram desde a última olhada, numa mensagem só. */
 export function resultadosScreen(repo: Repo, ed: BlEdition, ms: BlMatch[]): Part[] {
   const nome = nomes(repo, ed);
-  const gols = (m: BlMatch) => m.lines.filter((l) => l.stats.goals).sort((a, b) => b.stats.goals - a.stats.goals).slice(0, 5).map((l) => `${curto(l.name)}${l.stats.goals > 1 ? ` ×${l.stats.goals}` : ""}`).join(", ");
-  return [text(`## ${e("placar") || e("apito")} Resultados · Blue Lock\n${ms.map((m) => `${partida(m, nome)}${gols(m) ? `\n-# ${e("bola")} ${gols(m)}` : ""}`).join("\n")}`.slice(0, 3800)), row(btn("bl|-|tabela", "Tabela", { icon: "calendario-evento" }), painelBtn())];
+  const lista = (m: BlMatch, k: "goals" | "assists") => m.lines.filter((l) => l.stats[k]).sort((a, b) => b.stats[k] - a.stats[k]).slice(0, 5).map((l) => `${curto(l.name)}${l.stats[k] > 1 ? ` ×${l.stats[k]}` : ""}`).join(", ");
+  const corpo = (comAssist: boolean) =>
+    ms
+      .map((m) => {
+        const g = lista(m, "goals"), a = comAssist ? lista(m, "assists") : "";
+        return `${partida(m, nome)}${g ? `\n-# ${e("bola")} ${g}` : ""}${a ? `\n-# ${e("acao-passe")} Assistências: ${a}` : ""}`;
+      })
+      .join("\n");
+  // muitos jogos de uma vez: as assistências saem antes de cortar algum resultado
+  const cheio = corpo(true);
+  return [text(`## ${e("placar") || e("apito")} Resultados · Blue Lock\n${cheio.length > 3700 ? corpo(false) : cheio}`.slice(0, 3800)), row(btn("bl|-|tabela", "Tabela", { icon: "calendario-evento" }), painelBtn())];
 }
 
 export function timesCenas(repo: Repo, ed: BlEdition): Promise<Cena[]> {
