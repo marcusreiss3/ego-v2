@@ -283,14 +283,17 @@ export async function tabelaArt(repo: Repo, ev: EventRow): Promise<Buffer[]> {
   return t.render();
 }
 
-/** Placar final de uma partida, com quem fez os gols e o melhor em campo. */
+/** Placar final de uma partida, com quem fez os gols, quem deu as assistências e o melhor em campo. */
 export async function resultadoArt(m: EventMatch, melhor: PlayerLine | null): Promise<Buffer[]> {
-  const gols = (id: string) => m.lines.filter((l) => l.team === id && l.stats.goals > 0).sort((a, b) => b.stats.goals - a.stats.goals);
-  const gh = gols(m.home), ga = gols(m.away), n = Math.min(4, Math.max(gh.length, ga.length, 1));
+  type Conta = "goals" | "assists";
+  const quem = (id: string, k: Conta) => m.lines.filter((l) => l.team === id && l.stats[k] > 0).sort((a, b) => b.stats[k] - a.stats[k]).slice(0, 4);
+  const linhas = (k: Conta) => Math.max(quem(m.home, k).length, quem(m.away, k).length);
+  const n = Math.max(linhas("goals"), 1), na = linhas("assists");
+  const hAssist = na ? na * 40 + 44 : 0; // sem assistência na partida, o painel não aparece
   const temMvp = !!melhor;
-  const cheia = 440 + n * 40 + (temMvp ? 96 : 0) > ALTURA_MAX;
+  const cheia = 440 + n * 40 + hAssist + (temMvp ? 96 : 0) > ALTURA_MAX;
   const yg = cheia ? 400 : 364;
-  const H = yg + 76 + n * 40 + (temMvp ? 96 : 0);
+  const H = yg + 76 + n * 40 + hAssist + (temMvp ? 96 : 0);
   const cor = m.winner ? corEscola(m.winner) : COR.marca;
   const t = new Tela(LARG, H, cor).cortar(...(cheia ? [372] : [])).cenario("bg-estadio", { escuro: 0.3 });
   t.svg(`<defs><linearGradient id="ph"><stop offset="0" stop-color="${corEscola(m.home)}" stop-opacity="0.55"/><stop offset="1" stop-color="${corEscola(m.home)}" stop-opacity="0"/></linearGradient><linearGradient id="pa"><stop offset="0" stop-color="${corEscola(m.away)}" stop-opacity="0"/><stop offset="1" stop-color="${corEscola(m.away)}" stop-opacity="0.55"/></linearGradient></defs><polygon points="0,0 460,0 360,${H} 0,${H}" fill="url(#ph)"/><polygon points="640,0 1000,0 1000,${H} 540,${H}" fill="url(#pa)"/>`);
@@ -302,10 +305,16 @@ export async function resultadoArt(m: EventMatch, melhor: PlayerLine | null): Pr
   t.txt(m.scoreHome ?? 0, LARG / 2 - 44, 190, 150, { a: "d", fonte: "titulo", tilt: 0.1 }).txt("x", LARG / 2 + 4, 206, 54, { a: "c", fonte: "titulo", cor: COR.suave }).txt(m.scoreAway ?? 0, LARG / 2 + 48, 190, 150, { fonte: "titulo", tilt: 0.1 });
   if (m.pensHome != null) t.etiqueta(`PÊNALTIS ${m.pensHome} x ${m.pensAway}`, LARG / 2 - 130, 310, 260, { cor: COR.ouro, size: 26, h: 44 });
   else t.txt(m.winner ? "FIM DE JOGO" : "EMPATE", LARG / 2, 310, 27, { a: "c", fonte: "rotulo", esp: 3, cor: COR.suave });
-  t.painel(MARG, yg, LARG - MARG * 2, n * 40 + 30, { corte: 18 }).icone("bola", LARG / 2, yg + (n * 40 + 30) / 2, 44);
-  const lista = (l: typeof gh, x: number, a: "e" | "d") => (l.length ? l.slice(0, 4).forEach((p, i) => t.txt(`${p.name}${p.stats.goals > 1 ? ` ×${p.stats.goals}` : ""}`, x, yg + 35 + i * 40, 27, { a, max: 390, min: 19 })) : t.txt("sem gols", x, yg + 35, 26, { a, cor: COR.apagado }));
-  lista(gh, MARG + 26, "e");
-  lista(ga, LARG - MARG - 26, "d");
+  const painel = (k: Conta, y: number, ls: number, icone: string, rotulo: string, vazio: string) => {
+    t.painel(MARG, y, LARG - MARG * 2, ls * 40 + 30, { corte: 18 }).icone(icone, LARG / 2, y + ls * 20 + 3, 38).txt(rotulo, LARG / 2, y + ls * 20 + 36, 18, { a: "c", fonte: "rotulo", esp: 1.5, cor: COR.suave });
+    for (const [id, x, a] of [[m.home, MARG + 26, "e"], [m.away, LARG - MARG - 26, "d"]] as const) {
+      const l = quem(id, k);
+      if (!l.length) t.txt(vazio, x, y + 35, 26, { a, cor: COR.apagado });
+      l.forEach((p, i) => t.txt(`${p.name}${p.stats[k] > 1 ? ` ×${p.stats[k]}` : ""}`, x, y + 35 + i * 40, 27, { a, max: 390, min: 19 }));
+    }
+  };
+  painel("goals", yg, n, "bola", "GOLS", "sem gols");
+  if (na) painel("assists", yg + n * 40 + 44, na, "acao-passe", "ASSIST.", "sem assistências");
   if (temMvp) t.painel(MARG, H - 108, LARG - MARG * 2, 76, { cor: COR.ouro, corte: 16, faixa: COR.ouro }).icone("despertar", MARG + 60, H - 70, 60).txt("Melhor em campo", MARG + 108, H - 70, 27, { cor: COR.ouro }).txt(`${melhor.name} · ${nomeEscola(melhor.team)}`, LARG - MARG - 24, H - 70, 30, { a: "d", max: 560, min: 20 });
   return t.render();
 }

@@ -330,3 +330,8 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - **Desarme errado** deixa quem tentou Batido até o portador jogar (carrinho continua derrubando). Antes dava para tentar de novo antes de ele agir.
 - **Chute de longe**: cada casa depois de 5 tira 3, não 1 (`SHOT.longDistance`, `SHOT.longPenalty`).
 - **Rodízio**: o turno que não é de foco vai para quem jogou menos, sem repetir quem acabou de jogar (`advanceActor`).
+
+## Assistências à vista (22/12/2026)
+
+- **Súmula**: o resultado dos Regionais (`resultadoArt`) ganhou o painel de assistências abaixo dos gols; some quando ninguém deu nenhuma. O resumo do Blue Lock e o fim de jogo da Activity também mostram.
+- **`/ranking` Assistências**: soma `match_player`, como o de gols, então conta também as partidas já jogadas.

@@ -100,7 +100,7 @@ const COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] = [
   {
     name: "ranking",
     description: "Ranking do servidor",
-    options: [{ name: "tipo", description: "O que contar", type: ApplicationCommandOptionType.String, choices: [{ name: "Nível", value: "nivel" }, { name: "Vitórias", value: "vitorias" }, { name: "Gols", value: "gols" }] }],
+    options: [{ name: "tipo", description: "O que contar", type: ApplicationCommandOptionType.String, choices: [{ name: "Nível", value: "nivel" }, { name: "Vitórias", value: "vitorias" }, { name: "Gols", value: "gols" }, { name: "Assistências", value: "assistencias" }] }],
   },
   {
     name: "resetar",

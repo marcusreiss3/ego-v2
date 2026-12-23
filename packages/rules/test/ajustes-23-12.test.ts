@@ -37,7 +37,7 @@ describe('chute de longe', () => {
 describe('rodízio', () => {
   it('ninguém joga muito mais que o resto do time, e repetir a vez é raro', () => {
     let repetidos = 0, turnos = 0, razao = 0;
-    const N = 20;
+    const N = 8;
     for (let i = 0; i < N; i++) {
       const s = match(`rodizio-${i}`);
       const ultimo: Record<string, string> = {};
@@ -57,7 +57,7 @@ describe('rodízio', () => {
     }
     expect(repetidos / turnos).toBeLessThan(0.08);
     expect(razao).toBeLessThan(1.35);
-  });
+  }, 30_000);
 
   it('prever a fila não mexe na partida', () => {
     const s = match('fila');

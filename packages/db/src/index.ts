@@ -239,7 +239,7 @@ const MIGRATIONS = [
 /** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
 const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS, ...MASTERY_COLUMNS];
 
-export type RankKind = 'nivel' | 'vitorias' | 'gols';
+export type RankKind = 'nivel' | 'vitorias' | 'gols' | 'assistencias';
 
 export type SpinResult = { lineage: LineageDef; rarity: Rarity; isNew: boolean; copies: number; essence: MaterialId | null };
 
@@ -1029,7 +1029,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
       if (kind !== 'nivel') {
         const rows = db.prepare('SELECT mp.discord_id AS id, mp.team, mp.stats, m.winner FROM match_player mp JOIN match m ON m.id = mp.match_id').all() as { id: string; team: string; stats: string; winner: string }[];
         for (const r of rows) {
-          const v = kind === 'vitorias' ? (r.winner === r.team ? 1 : 0) : (JSON.parse(r.stats).goals ?? 0);
+          const v = kind === 'vitorias' ? (r.winner === r.team ? 1 : 0) : (JSON.parse(r.stats)[kind === 'gols' ? 'goals' : 'assists'] ?? 0);
           extra.set(r.id, (extra.get(r.id) ?? 0) + v);
         }
       }

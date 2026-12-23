@@ -97,15 +97,17 @@ describe('missões e check-in', () => {
 });
 
 describe('ranking e configurações', () => {
-  it('ranking por nível e vitórias', () => {
+  it('ranking por nível, vitórias, gols e assistências', () => {
     const db = openDb(':memory:');
     db.createCharacter({ discordId: 'a', name: 'A', lineage: 'kuon' });
     db.createCharacter({ discordId: 'b', name: 'B', lineage: 'kuon' });
     db.grantXp('b', 1000);
-    db.recordMatch({ mode: '3v3', scoreA: 1, scoreB: 0, winner: 'A', players: [{ discordId: 'a', team: 'A', stats: { goals: 1 }, xp: 1 }] });
+    db.recordMatch({ mode: '3v3', scoreA: 1, scoreB: 0, winner: 'A', players: [{ discordId: 'a', team: 'A', stats: { goals: 1 }, xp: 1 }, { discordId: 'b', team: 'B', stats: { goals: 0, assists: 1 }, xp: 1 }] });
+    db.recordMatch({ mode: '3v3', scoreA: 2, scoreB: 3, winner: 'B', players: [{ discordId: 'b', team: 'A', stats: { goals: 0, assists: 2 }, xp: 1 }] });
     expect(db.ranking('nivel')[0].discordId).toBe('b');
     expect(db.ranking('vitorias')[0]).toMatchObject({ discordId: 'a', value: 1 });
     expect(db.ranking('gols')[0]).toMatchObject({ discordId: 'a', value: 1 });
+    expect(db.ranking('assistencias').map((r) => [r.discordId, r.value])).toEqual([['b', 3], ['a', 0]]);
     db.setSetting('x', '1');
     expect(db.getSetting('x')).toBe('1');
     db.close();
