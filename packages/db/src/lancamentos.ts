@@ -186,6 +186,24 @@ export const LANCAMENTOS: Lancamento[] = [
       return ev ? `${repo.events.skipPauses(ev.id)} partida(s) do evento #${ev.id} remarcada(s)` : 'nenhum evento em andamento';
     },
   },
+  {
+    // pedido das duas contas no tópico "Boost" (23/12/2026): 2 boosts dados de uma vez, que o bot contou como 1.
+    // Paga o que faltou e passa tudo para a conta principal
+    id: 'boost-1573510701706903562-para-505036023714021385',
+    aplicar(repo) {
+      const [de, para] = ['1573510701706903562', '505036023714021385'];
+      if (!repo.boost.view(de).boosts) return 'NÃO transferido: a conta não impulsiona mais';
+      repo.boost.atLeast(de, 2);
+      // uma tentativa só, como na outra transferência
+      try {
+        const t = repo.boost.transfer(de, para, { shards: 500, rolls: { linhagem: 2, traco: 1 } });
+        repo.setSetting(BOOST_TRANSFER_NOTICE, JSON.stringify(t));
+      } catch (err) {
+        return `NÃO transferido, os prêmios ficaram em quem impulsionou (${(err as Error).message})`;
+      }
+      return '2º boost pago; 500 Ego Shards, 2 giros de linhagem e 1 de traço transferidos';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

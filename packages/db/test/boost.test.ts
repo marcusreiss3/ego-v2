@@ -109,6 +109,17 @@ describe('Boost do servidor', () => {
     expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
   });
 
+  it('boost duplo contado como 1: paga o que faltou e passa tudo, uma vez só', () => {
+    const [de, para] = ['1573510701706903562', '505036023714021385'];
+    const db = openDb(':memory:');
+    db.boost.add(de);
+    aplicarLancamentos(db);
+    aplicarLancamentos(db);
+    expect([db.shards(de).balance, db.shards(para).balance]).toEqual([0, 500]);
+    expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
+    expect([db.boost.view(de).boosts, db.boost.view(para).boosts]).toEqual([2, 0]);
+  });
+
   it('lançamento devolve uma vez só os giros perdidos na ficha', () => {
     const db = openDb(':memory:');
     const giros = { '1526021688838324360': 1, '1389063979799806123': 2, '788798093884653600': 1 };

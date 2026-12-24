@@ -11,7 +11,7 @@ const MIN = 60_000;
 function mundo() {
   const db = openDb(":memory:");
   const membros = new Map<string, { id: string; premiumSinceTimestamp: number | null }>();
-  const msgs: { id: string; type: MessageType; author: { id: string }; createdTimestamp: number }[] = [];
+  const msgs: { id: string; type: MessageType; author: { id: string }; content: string; createdTimestamp: number }[] = [];
   const log: string[] = [];
   const dms: [string, string][] = [];
   const g = {
@@ -31,9 +31,9 @@ function mundo() {
   const boost = setupBoost(db, client as never);
   return {
     db, g, membros, log, dms, boost,
-    boosta(id: string, n = 1) {
+    boosta(id: string, n = 1, juntos = false) {
       if (!membros.get(id)?.premiumSinceTimestamp) membros.set(id, { id, premiumSinceTimestamp: Date.now() });
-      for (let i = 0; i < n; i++) msgs.push({ id: SnowflakeUtil.generate({ timestamp: Date.now() }).toString(), type: MessageType.GuildBoost, author: { id }, createdTimestamp: Date.now() });
+      for (let i = 0; i < (juntos ? 1 : n); i++) msgs.push({ id: SnowflakeUtil.generate({ timestamp: Date.now() }).toString(), type: MessageType.GuildBoost, author: { id }, content: juntos ? String(n) : "", createdTimestamp: Date.now() });
       g.premiumSubscriptionCount += n;
     },
     n: (id: string) => db.boost.view(id).boosts,
@@ -56,6 +56,17 @@ it("conta pelo histórico, inclusive o que veio com o bot desligado, e nunca dua
   await vi.advanceTimersByTimeAsync(30 * MIN);
   expect([m.n("a"), m.n("b")]).toEqual([3, 1]);
   expect(m.db.shards("a").balance).toBe(750);
+});
+
+it("dois boosts de uma vez chegam numa mensagem só, com a quantidade no texto", async () => {
+  const m = mundo();
+  m.boosta("a", 2, true);
+  await vi.advanceTimersByTimeAsync(5 * MIN);
+  await m.boost.start();
+  m.boosta("b", 2, true);
+  await vi.advanceTimersByTimeAsync(30 * MIN);
+  expect([m.n("a"), m.n("b")]).toEqual([2, 2]);
+  expect([m.db.shards("a").balance, m.db.shards("b").balance]).toEqual([500, 500]);
 });
 
 it("percebe quem tirou tudo, quem saiu do servidor e quem tirou só um", async () => {

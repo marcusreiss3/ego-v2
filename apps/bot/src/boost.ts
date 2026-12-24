@@ -1,6 +1,6 @@
 // Boost do servidor. O Discord não diz quantos boosts cada pessoa tem, então o bot junta três fontes numa conferência só:
 //   1. a lista de membros: quem impulsiona agora (quem tirou o boost ou saiu do servidor perde o bônus mensal);
-//   2. as mensagens "Fulano impulsionou o servidor": um boost cada, lidas em ordem a partir da última já contada, então
+//   2. as mensagens "Fulano impulsionou o servidor": um boost cada, ou quantos o texto disser ("2" = dois de uma vez), lidas em ordem a partir da última já contada, então
 //      o que aconteceu com o bot desligado também entra, e nada conta duas vezes;
 //   3. o total de boosts do servidor: se ficou menor que a soma, alguém tirou só parte dos seus.
 // Roda a cada 10 minutos e logo depois de qualquer sinal de boost. O bônus mensal só cai depois de uma conferência boa.
@@ -26,6 +26,8 @@ const CONFERE_MS = 10 * 60_000;
 /** Última mensagem do canal de sistema já contada. */
 const CURSOR = "boost_cursor";
 const DUVIDA = "boost_duvida";
+/** Boosts numa mensagem: vários de uma vez viram uma mensagem só, com a quantidade no texto. */
+const quantos = (texto: string) => (/^\d{1,2}$/.test(texto.trim()) ? Math.max(1, Number(texto)) : 1);
 
 export const BOOST_ADMIN_SUBCOMMAND = {
   name: "boost",
@@ -184,10 +186,10 @@ export function setupBoost(repo: Repo, client: Client) {
           if (t !== undefined && m.createdTimestamp >= t - 60_000) {
             if (salvo) {
               // grava o ponto antes de qualquer espera: a mesma mensagem nunca paga duas vezes
-              const p = repo.boost.add(m.author.id);
+              const p = repo.boost.add(m.author.id, quantos(m.content));
               repo.setSetting(CURSOR, m.id);
               await counted(p);
-            } else iniciais.set(m.author.id, (iniciais.get(m.author.id) ?? 0) + 1);
+            } else iniciais.set(m.author.id, (iniciais.get(m.author.id) ?? 0) + quantos(m.content));
           }
         }
         cursor = m.id;
