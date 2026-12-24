@@ -591,6 +591,26 @@ describe('eventos: Jogos Regionais', () => {
     expect(aplicarLancamentos(repo).join('\n')).not.toContain('luck-amity');
   });
 
+  it('lançamento Hakuho: o Raul entra na vaga de quem saiu do servidor, uma vez só', () => {
+    const { repo, char, clock } = setup();
+    const [saiu, raul] = ['660995414429925396', '508702039107305492'];
+    for (const id of [saiu, raul, 'dois']) char(id);
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const who of ['dois', saiu]) {
+      expect(repo.events.join(id, who, 'hakuho').ok).toBe(true);
+      clock.advance(1000);
+    }
+    repo.events.close(id);
+    const antes = repo.events.lineupOf(id, 'hakuho');
+
+    expect(aplicarLancamentos(repo).join('\n')).toContain('troca-regionais-hakuho-raul: Raul na hakuho; capitania: DOIS');
+    expect(repo.events.entryOf(id, saiu)).toBeNull();
+    expect(repo.events.entryOf(id, raul)?.team).toBe('hakuho');
+    expect(repo.events.lineupOf(id, 'hakuho')).toEqual(Object.fromEntries(Object.entries(antes).map(([s, v]) => [s, v === saiu ? raul : v])));
+    expect(aplicarLancamentos(repo).join('\n')).not.toContain('hakuho-raul');
+  });
+
   it('lançamento Donk: joga a 1ª rodada da Ikarigaoka sem estatística, e só ela', () => {
     for (const jaAcabou of [false, true]) {
       const { repo, char } = setup();

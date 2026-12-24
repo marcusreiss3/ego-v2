@@ -217,6 +217,18 @@ export const LANCAMENTOS: Lancamento[] = [
     },
   },
   {
+    // pedido do dono (24/12/2026): um inscrito da Hakuho saiu do servidor; o Raul (apenasleon.) entra na vaga nos Regionais em andamento
+    id: 'troca-regionais-hakuho-raul',
+    aplicar(repo) {
+      const [saiu, raul] = ['660995414429925396', '508702039107305492'];
+      const ev = repo.events.active();
+      if (!ev || repo.events.entryOf(ev.id, saiu)?.team !== 'hakuho') return 'NÃO trocado: quem saiu não está inscrito na Hakuho';
+      const r = repo.events.replacePlayer(ev.id, saiu, raul);
+      if (!r.ok) throw new Error(r.error);
+      return `Raul na ${r.team}; capitania: ${r.captain?.name ?? 'vaga'}`;
+    },
+  },
+  {
     // transferências feitas antes do /admin boost-passar: ligar essas contas não pode passar a mesma recompensa outra vez
     id: 'boost-transferencias-antigas',
     aplicar(repo) {
