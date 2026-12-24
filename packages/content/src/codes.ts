@@ -31,6 +31,10 @@ export interface RedeemCode {
   /** Abertura do anúncio: título e texto. */
   intro: { title: string; text: string };
   rewards: FreeRolls;
+  /** Quando começa a valer (ms). Antes disso o código não existe para ninguém e o anterior continua ativo. Sem isto, vale já. */
+  startsAt?: number;
+  /** O anúncio é publicado à parte (arte própria, hora marcada): o bot não posta o dele. */
+  ownAnnouncement?: boolean;
 }
 
 export const CODES: RedeemCode[] = [
@@ -45,10 +49,25 @@ export const CODES: RedeemCode[] = [
     },
     rewards: { linhagem: 3, flow: 0, traco: 1 },
   },
+  {
+    id: 'NATAL2026',
+    label: 'NATAL2026',
+    title: 'Feliz Natal!',
+    tagline: 'Um presente para quem joga com a gente.',
+    intro: {
+      title: 'Feliz Natal!',
+      text: 'A equipe do **EGO** deseja um ótimo Natal para você e para a sua família.\nO presente está garantido: tem código novo para todo mundo!',
+    },
+    rewards: { linhagem: 3, flow: 1, traco: 1 },
+    startsAt: Date.parse('2026-12-25T00:00:00-03:00'),
+    ownAnnouncement: true,
+  },
 ];
 
-/** Só o último lançado vale. */
-export const activeCode = (): RedeemCode | null => CODES.at(-1) ?? null;
+const released = (c: RedeemCode, now: number) => (c.startsAt ?? 0) <= now;
+
+/** Só o último lançado vale (os marcados para depois ainda não contam). */
+export const activeCode = (now = Date.now()): RedeemCode | null => CODES.filter((c) => released(c, now)).at(-1) ?? null;
 
 /** Maiúsculas, minúsculas, com ou sem acento e espaços: tudo vale. */
 export const normalizeCode = (s: string) =>
@@ -58,11 +77,11 @@ export const normalizeCode = (s: string) =>
     .replace(/[^a-z0-9]/gi, '')
     .toUpperCase();
 
-/** O código digitado: o ativo, um que já expirou, ou nenhum. */
-export function findCode(input: string): { code: RedeemCode; active: boolean } | null {
+/** O código digitado: o ativo, um que já expirou, ou nenhum (ainda não lançado conta como nenhum). */
+export function findCode(input: string, now = Date.now()): { code: RedeemCode; active: boolean } | null {
   const n = normalizeCode(input);
-  const code = CODES.find((c) => c.id === n);
-  return code ? { code, active: code === activeCode() } : null;
+  const code = CODES.find((c) => c.id === n && released(c, now));
+  return code ? { code, active: code === activeCode(now) } : null;
 }
 
 export const emptyFreeRolls = (): FreeRolls => ({ linhagem: 0, flow: 0, traco: 0 });

@@ -1,4 +1,4 @@
-import { CODES, FLOW_UNLOCK_LEVEL, SPIN_COST, findCode, xpForLevel } from '@ego/content';
+import { CODES, FLOW_UNLOCK_LEVEL, SPIN_COST, activeCode, findCode, xpForLevel } from '@ego/content';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openDb } from '../src/index';
 
@@ -93,5 +93,19 @@ describe('Código de resgate', () => {
     c = db.getCharacter('a')!;
     expect(c.traits).toEqual([escolha]);
     expect(c.freeRolls.traco).toBe(0);
+  });
+});
+
+describe('Código com hora marcada', () => {
+  const inicio = Date.parse('2026-12-25T00:00:00-03:00');
+
+  it('antes da hora não existe e o anterior continua valendo; na hora, troca', () => {
+    expect(findCode('natal2026', inicio - 1)).toBeNull();
+    expect(activeCode(inicio - 1)?.id).toBe('700MEMBROS');
+    expect(findCode('700membros', inicio - 1)?.active).toBe(true);
+
+    expect(findCode('Natal 2026', inicio)?.active).toBe(true);
+    expect(findCode('natal2026', inicio)?.code.rewards).toEqual({ linhagem: 3, flow: 1, traco: 1 });
+    expect(findCode('700membros', inicio)?.active).toBe(false);
   });
 });

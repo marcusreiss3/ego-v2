@@ -78,7 +78,7 @@ export async function codeAnnouncement(code: RedeemCode) {
 /** Publica o anúncio do código ativo uma vez só (marcando o cargo); nos próximos inícios só edita a mesma mensagem. */
 export async function ensureCodeAnnouncement(repo: Repo, client: Client) {
   const code = activeCode();
-  if (!code) return;
+  if (!code || code.ownAnnouncement) return;
   const key = `code_announce:${code.id}`;
   const ch = await client.channels.fetch(CHANNEL).catch(() => null);
   if (!ch || !ch.isSendable() || !("messages" in ch)) return console.warn(`anúncio do código: canal ${CHANNEL} indisponível`);
