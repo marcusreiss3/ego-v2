@@ -186,6 +186,18 @@ export const LANCAMENTOS: Lancamento[] = [
       return ev ? `${repo.events.skipPauses(ev.id)} partida(s) do evento #${ev.id} remarcada(s)` : 'nenhum evento em andamento';
     },
   },
+  {
+    // pedido do dono (24/12/2026): o Luck sai da Ichigan nos Regionais em andamento e a Amity entra na vaga
+    id: 'troca-regionais-luck-amity',
+    aplicar(repo) {
+      const [luck, amity] = ['1390600102850330666', '1526021688838324360'];
+      const ev = repo.events.active();
+      if (!ev || repo.events.entryOf(ev.id, luck)?.team !== 'ichigan') return 'NÃO trocado: o Luck não está mais na Ichigan';
+      const r = repo.events.replacePlayer(ev.id, luck, amity);
+      if (!r.ok) throw new Error(r.error);
+      return `Amity na ${r.team}; capitania: ${r.captain?.name ?? 'vaga'}`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
