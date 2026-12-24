@@ -567,6 +567,30 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.teams(id).find((x) => x.team.id === 'aomori')!.captain?.discordId).toBe(vez);
   });
 
+  it('lançamento Luck → Amity: ela entra na vaga dele na Ichigan, sem herdar a capitania, uma vez só', () => {
+    const { repo, char, clock } = setup();
+    const [luck, amity] = ['1390600102850330666', '1526021688838324360'];
+    for (const id of [luck, amity, 'dois', 'gk']) char(id, id === 'gk' ? 'goleiro' : 'linha');
+    const ev = repo.events.create({ channelId: null, registrationMin: 60 });
+    const id = ev.ok ? ev.event.id : 0;
+    for (const who of [luck, 'dois']) {
+      expect(repo.events.join(id, who, 'ichigan').ok).toBe(true);
+      clock.advance(1000);
+    }
+    expect(repo.events.replacePlayer(id, luck, amity).ok).toBe(false); // ainda em inscrições
+    repo.events.close(id);
+    expect(repo.events.replacePlayer(id, luck, 'gk').ok).toBe(false); // goleiro só com goleiro
+    expect(repo.events.replacePlayer(id, luck, 'dois').ok).toBe(false); // já inscrito
+    expect(repo.events.replacePlayer(id, luck, 'sem-ficha').ok).toBe(false);
+    const antes = repo.events.lineupOf(id, 'ichigan');
+
+    expect(aplicarLancamentos(repo).join('\n')).toContain('troca-regionais-luck-amity: Amity na ichigan; capitania: DOIS');
+    expect(repo.events.entryOf(id, luck)).toBeNull();
+    expect(repo.events.entryOf(id, amity)?.team).toBe('ichigan');
+    expect(repo.events.lineupOf(id, 'ichigan')).toEqual(Object.fromEntries(Object.entries(antes).map(([s, v]) => [s, v === luck ? amity : v])));
+    expect(aplicarLancamentos(repo).join('\n')).not.toContain('luck-amity');
+  });
+
   it('lançamento Donk: joga a 1ª rodada da Ikarigaoka sem estatística, e só ela', () => {
     for (const jaAcabou of [false, true]) {
       const { repo, char } = setup();

@@ -920,6 +920,30 @@ export function createEventStore(d: EventDeps) {
       });
     },
 
+    /**
+     * Staff põe alguém de fora no lugar de um inscrito, com o evento em andamento. Quem entra fica com a posição na
+     * escalação e vai para o fim da ordem de inscrição: se quem saiu era o capitão, a vez passa para o próximo.
+     */
+    replacePlayer(eventId: number, out: string, into: string): EvResult<{ team: string; captain: EntryRow | null }> {
+      return tx(() => {
+        const ev = get(eventId);
+        if (!ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'A substituição vale com o evento em andamento.' };
+        const cur = entryOf(eventId, out);
+        if (!cur) return { ok: false as const, error: 'Quem sai não está inscrito.' };
+        const c = d.getChar(into);
+        if (!c) return { ok: false as const, error: 'Quem entra precisa de uma ficha aprovada.' };
+        if (entryOf(eventId, into)) return { ok: false as const, error: 'Quem entra já está em uma equipe.' };
+        const other = d.elsewhere?.(into);
+        if (other) return { ok: false as const, error: other };
+        if (c.position !== cur.position) return { ok: false as const, error: 'Goleiro só troca com goleiro.' };
+        const l = lineupOf(eventId, cur.team);
+        db.prepare('DELETE FROM event_entry WHERE event_id = ? AND discord_id = ?').run(eventId, out);
+        db.prepare('INSERT INTO event_entry (event_id, discord_id, team, joined_at) VALUES (?, ?, ?, ?)').run(eventId, into, cur.team, now());
+        saveLineup(eventId, cur.team, Object.fromEntries(Object.entries(l).map(([s, id]) => [s, id === out ? into : id])));
+        return { ok: true as const, team: cur.team, captain: teams(eventId).find((t) => t.team.id === cur.team)!.captain };
+      });
+    },
+
     /** Fecha as inscrições: sorteia os grupos, monta a agenda dos grupos e as escalações padrão. */
     close(eventId: number, rng: () => number = Math.random): EvResult<{ event: EventRow }> {
       return tx(() => {
