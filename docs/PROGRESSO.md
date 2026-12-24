@@ -277,6 +277,8 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - `apps/bot/src/boost.ts` confere a cada 10 min (e 10 s depois de qualquer sinal) a lista de membros, as mensagens de boost do canal de sistema e o total de boosts. Percebe quem tirou o boost, quem saiu do servidor, quem tirou só parte e o que aconteceu com o bot desligado. O bônus mensal só cai depois de uma conferência completa.
 - Com mais de um candidato a "tirou só parte", o bot não adivinha: avisa no log da staff (`BOOST_LOG_CHANNEL`) e a correção é `/admin boost`. Sem opções, o comando lista quem impulsiona.
+- Vários boosts dados de uma vez chegam numa mensagem só, com a quantidade no texto ("2").
+- **`/admin boost-passar de para`** liga a conta que impulsiona à principal (tabela `boost_ligacao`): passa o que já foi pago e, daí em diante, os boosts novos e o bônus mensal caem na principal. Os boosts das contas ligadas contam juntos (giros do 2º boost uma vez só). `desfazer` desliga. Se a origem já gastou parte, o antigo fica nela e repetir o comando tenta de novo.
 
 ## Temporada 1 do passe, Vitrine Secreta e regiro de traço
 

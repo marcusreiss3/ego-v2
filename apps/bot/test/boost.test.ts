@@ -115,3 +115,27 @@ it("transferência de recompensa: só quem recebeu ganha a DM, uma vez, e a staf
   expect(avisos[0][1]).toContain("500");
   expect(m.log.filter((l) => l.includes("passadas para"))).toHaveLength(1);
 });
+
+it("/admin boost-passar: liga as contas, avisa quem recebe e os próximos boosts caem na principal", async () => {
+  const m = mundo();
+  m.boosta("alt", 2);
+  await vi.advanceTimersByTimeAsync(5 * MIN);
+  await m.boost.start();
+  const respostas: string[] = [];
+  const usar = (desfazer = false) =>
+    m.boost.onAdminLink(
+      { options: { getUser: (n: string) => ({ id: n === "de" ? "alt" : "main", bot: false }), getBoolean: () => desfazer }, reply: async (r: unknown) => void respostas.push(JSON.stringify(r)) } as never,
+      () => {},
+    );
+  await usar();
+  expect(respostas[0]).toContain("Passou agora");
+  expect([m.db.shards("alt").balance, m.db.shards("main").balance]).toEqual([0, 500]);
+  expect(m.dms.at(-1)![0]).toBe("main");
+  m.boosta("alt");
+  await vi.advanceTimersByTimeAsync(30 * MIN);
+  expect(m.db.shards("main").balance).toBe(750);
+  expect(m.dms.at(-1)![0]).toBe("main");
+  expect(m.log.at(-1)).toContain("→ <@main>");
+  await usar(true);
+  expect(m.db.boost.linkedTo("alt")).toBeNull();
+});

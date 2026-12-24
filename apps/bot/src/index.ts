@@ -60,7 +60,7 @@ import { setupTutorial } from "./tutorial";
 import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
 import { ensureSiteInfo } from "./site-info";
-import { BOOST_ADMIN_SUBCOMMAND, setupBoost } from "./boost";
+import { BOOST_ADMIN_SUBCOMMAND, BOOST_LINK_SUBCOMMAND, setupBoost } from "./boost";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -295,7 +295,7 @@ const boost = setupBoost(repo, client);
 const honeypot = setupHoneypot(client);
 const vagas = setupVagas(client);
 COMMANDS.push(...EVENT_COMMANDS, ...BLUELOCK_COMMANDS);
-(COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND);
+(COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND, BOOST_LINK_SUBCOMMAND);
 const premium = setupPremium(repo);
 const pass = setupPass(repo);
 
@@ -534,6 +534,7 @@ async function onAdmin(i: ChatInputCommandInteraction) {
   const loja = onPremiumAdmin(repo, i, sub, audit);
   if (loja) return loja;
   if (sub === "boost") return boost.onAdmin(i, audit);
+  if (sub === "boost-passar") return boost.onAdminLink(i, audit);
   if (sub === "anuncios") {
     const ch = i.options.getChannel("canal", true);
     repo.setSetting("announce_channel", ch.id);

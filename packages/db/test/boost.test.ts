@@ -98,6 +98,61 @@ describe('Boost do servidor', () => {
     expect(db.boost.view('a').pending).toEqual({ linhagem: 2, traco: 1 });
   });
 
+  it('contas ligadas: passa o antigo, os próximos e o mensal, somando os boosts', () => {
+    let t = 1_000_000;
+    const db = openDb(':memory:', { now: () => t });
+    const saldo = () => [db.shards('alt').balance, db.shards('main').balance];
+    db.boost.add('main');
+    db.boost.add('alt');
+    // um de cada: juntos são 2, então a principal ganha os giros do 2º
+    expect(db.boost.link('alt', 'main')).toMatchObject({ ok: true, gasto: false, passou: { to: 'main', reward: { shards: 250, rolls: { traco: 1, linhagem: 2 } } } });
+    expect(saldo()).toEqual([0, 500]);
+    // repetir não passa de novo
+    expect(db.boost.link('alt', 'main')).toEqual({ ok: true, passou: null, gasto: false });
+    // o 2º da conta ligada é o 3º do grupo: sem giros
+    expect(db.boost.add('alt')).toMatchObject({ discordId: 'alt', para: 'main', boosts: 2, reward: { shards: 250, rolls: {} } });
+    expect(saldo()).toEqual([0, 750]);
+    // e o próximo da principal também conta o grupo
+    expect(db.boost.add('main')!.reward).toEqual({ shards: 250, rolls: {} });
+    expect(db.boost.view('main').pending).toEqual({ traco: 1, linhagem: 2 });
+    t += BOOST_RULES.monthMs;
+    db.boost.payMonthly();
+    expect(saldo()).toEqual([0, 1000 + 800]);
+    // parar e voltar não paga de novo; desligada, o bônus volta para quem impulsiona
+    db.boost.stop('alt');
+    expect(db.boost.add('alt', 2)!.reward.shards).toBe(0);
+    expect(db.boost.unlink('alt')).toBe('main');
+    db.boost.stop('main');
+    t += BOOST_RULES.monthMs;
+    db.boost.payMonthly();
+    expect(saldo()).toEqual([400, 1800]);
+  });
+
+  it('contas ligadas: recusa corrente e origem que já gastou; tenta de novo ao repetir', () => {
+    const db = openDb(':memory:');
+    db.boost.add('alt', 2);
+    db.grantShards('alt', -100, 'gasto');
+    expect(db.boost.link('alt', 'main')).toEqual({ ok: true, passou: null, gasto: true });
+    expect([db.shards('alt').balance, db.shards('main').balance]).toEqual([400, 0]);
+    expect(db.boost.view('alt').pending).toEqual({ traco: 1, linhagem: 2 });
+    expect(db.boost.link('alt', 'alt').ok).toBe(false);
+    expect(db.boost.link('main', 'x').ok).toBe(false);
+    expect(db.boost.link('x', 'alt').ok).toBe(false);
+    expect(db.boost.link('alt', 'x').ok).toBe(false);
+    db.grantShards('alt', 100, 'devolvido');
+    expect(db.boost.link('alt', 'main')).toMatchObject({ ok: true, passou: { reward: { shards: 500, rolls: { traco: 1, linhagem: 2 } } } });
+  });
+
+  it('transferências antigas não passam de novo quando a staff liga as contas', () => {
+    const db = openDb(':memory:');
+    const [de, para] = ['1573510701706903562', '505036023714021385'];
+    db.boost.add(de);
+    aplicarLancamentos(db);
+    db.grantShards(de, 500, 'outra coisa');
+    expect(db.boost.link(de, para)).toEqual({ ok: true, passou: null, gasto: false });
+    expect([db.shards(de).balance, db.shards(para).balance]).toEqual([500, 500]);
+  });
+
   it('lançamento da transferência pedida: roda uma vez só', () => {
     const [de, para] = ['1558336268587372608', '1520315448791662644'];
     const db = openDb(':memory:');

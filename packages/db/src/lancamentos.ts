@@ -216,6 +216,14 @@ export const LANCAMENTOS: Lancamento[] = [
       return `Amity na ${r.team}; capitania: ${r.captain?.name ?? 'vaga'}`;
     },
   },
+  {
+    // transferências feitas antes do /admin boost-passar: ligar essas contas não pode passar a mesma recompensa outra vez
+    id: 'boost-transferencias-antigas',
+    aplicar(repo) {
+      for (const id of ['1558336268587372608', '1573510701706903562']) repo.boost.markPassed(id, 2);
+      return 'boosts já transferidos marcados';
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

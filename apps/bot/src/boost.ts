@@ -39,6 +39,17 @@ export const BOOST_ADMIN_SUBCOMMAND = {
   ],
 } as const;
 
+export const BOOST_LINK_SUBCOMMAND = {
+  name: "boost-passar",
+  description: "Passa os boosts de uma conta para outra: o que já foi pago, os próximos e o bônus mensal",
+  type: ApplicationCommandOptionType.Subcommand,
+  options: [
+    { name: "de", description: "Conta que impulsiona", type: ApplicationCommandOptionType.User, required: true },
+    { name: "para", description: "Conta principal, que vai receber", type: ApplicationCommandOptionType.User, required: true },
+    { name: "desfazer", description: "Desliga as duas contas (o que já passou fica)", type: ApplicationCommandOptionType.Boolean },
+  ],
+} as const;
+
 const shards = (n: number) => `${e("moeda-premium")} **${n.toLocaleString("pt-BR")}** Ego Shards`;
 const rewardLines = (r: BoostReward) => [
   ...(r.shards ? [shards(r.shards)] : []),
@@ -97,10 +108,11 @@ function thanksCard(p: BoostPayment) {
   const intro = mensal
     ? `Mais um mês impulsionando o EGO Project com **${p.boosts}** ${p.boosts === 1 ? "boost" : "boosts"}. Obrigado por continuar com a gente!`
     : `Você impulsionou o **EGO Project** (${p.boosts} ${p.boosts === 1 ? "boost" : "boosts"} seus agora). Obrigado por ajudar o projeto a crescer!`;
+  const outra = p.para !== p.discordId;
   const lines = rewardLines(p.reward);
   const rolls = FREE_ROLL_KINDS.some((k) => p.reward.rolls[k]);
   return card(OK, [
-    text(`## ${title}\n${intro}`),
+    text(`## ${title}\n${outra ? `A conta <@${p.discordId}>, ligada à sua, impulsiona o **EGO Project** com **${p.boosts}** ${p.boosts === 1 ? "boost" : "boosts"}. A recompensa caiu aqui. Obrigado!` : intro}`),
     ...(lines.length ? [sep(), text(`### ${e("presente")} Você recebeu\n${lines.join("\n")}`)] : []),
     ...(rolls
       ? [text(p.waiting ? "-# Os giros ficam guardados até a sua ficha ser aprovada: use **/ficha** no servidor." : `-# Giros de linhagem: **/giro** · giros de traço: **/perfil**, botão Traços, ou no site.`)]
@@ -120,8 +132,8 @@ function transferCard(t: BoostTransfer) {
 
 async function dm(client: Client, p: BoostPayment) {
   if (!p.reward.shards && !FREE_ROLL_KINDS.some((k) => p.reward.rolls[k])) return;
-  const u = await client.users.fetch(p.discordId).catch(() => null);
-  await u?.send(view(thanksCard(p))).catch(() => console.warn(`boost: DM para ${p.discordId} não enviada (DM fechada?)`));
+  const u = await client.users.fetch(p.para).catch(() => null);
+  await u?.send(view(thanksCard(p))).catch(() => console.warn(`boost: DM para ${p.para} não enviada (DM fechada?)`));
 }
 
 // ---------- detecção ----------
@@ -147,7 +159,7 @@ export function setupBoost(repo: Repo, client: Client) {
   const counted = async (p: BoostPayment | null) => {
     if (!p) return;
     await dm(client, p);
-    await avisar(`${e("premium")} <@${p.discordId}> está com **${p.boosts}** ${p.boosts === 1 ? "boost" : "boosts"}. Pago: ${rewardLines(p.reward).join(" · ") || "nada (já tinha recebido)"}`);
+    await avisar(`${e("premium")} <@${p.discordId}> está com **${p.boosts}** ${p.boosts === 1 ? "boost" : "boosts"}. Pago: ${rewardLines(p.reward).join(" · ") || "nada (já tinha recebido)"}${p.para !== p.discordId ? ` → <@${p.para}>` : ""}`);
   };
 
   async function avisar(msg: string) {
@@ -163,6 +175,10 @@ export function setupBoost(repo: Repo, client: Client) {
     if (!salvo) return;
     repo.setSetting(BOOST_TRANSFER_NOTICE, "");
     const t = JSON.parse(salvo) as BoostTransfer;
+    await contarTransferencia(t);
+  }
+
+  async function contarTransferencia(t: BoostTransfer) {
     const ok = await client.users.fetch(t.to).then((u) => u.send(view(transferCard(t)))).then(() => true, () => false);
     await avisar(`${e("presente")} Recompensas de boost de <@${t.from}> passadas para <@${t.to}>: ${rewardLines(t.reward).join(" · ")}\n-# ${ok ? "Aviso enviado por DM." : "A DM não foi entregue (fechada?)."}`);
   }
@@ -279,6 +295,28 @@ export function setupBoost(repo: Repo, client: Client) {
       await rodar(true);
       setInterval(() => void rodar(true), CONFERE_MS);
     },
+    /** /admin boost-passar */
+    async onAdminLink(i: ChatInputCommandInteraction, audit: (action: string, target: string | null, data: unknown) => void) {
+      const de = i.options.getUser("de", true);
+      const para = i.options.getUser("para", true);
+      if (i.options.getBoolean("desfazer")) {
+        if (repo.boost.linkedTo(de.id) !== para.id) return i.reply(notice(`<@${de.id}> não está passando boosts para <@${para.id}>.`));
+        repo.boost.unlink(de.id);
+        audit("boost-desligar", de.id, { para: para.id });
+        return i.reply(notice(`${e("premium")} Contas desligadas. Os próximos boosts de <@${de.id}> caem na própria conta. O que já passou fica com <@${para.id}>.`, OK));
+      }
+      if (de.bot || para.bot) return i.reply(notice("Bots não recebem recompensa de boost."));
+      const r = repo.boost.link(de.id, para.id);
+      if (!r.ok) return i.reply(notice(r.error));
+      audit("boost-passar", de.id, { para: para.id, passou: r.passou?.reward ?? null, gasto: r.gasto });
+      const agora = r.passou
+        ? `Passou agora: ${rewardLines(r.passou.reward).join(" · ")}`
+        : r.gasto
+          ? `O que já tinha sido pago **não passou**: <@${de.id}> já gastou parte. Se a conta voltar a ter tudo, use o comando de novo.`
+          : "Não havia recompensa antiga para passar.";
+      await i.reply(notice(`${e("premium")} Os boosts de <@${de.id}> agora caem em <@${para.id}>, inclusive o bônus mensal.\n${agora}\n-# Os boosts das duas contas contam juntos.`, OK));
+      if (r.passou) await contarTransferencia(r.passou);
+    },
     /** /admin boost */
     async onAdmin(i: ChatInputCommandInteraction, audit: (action: string, target: string | null, data: unknown) => void) {
       const u = i.options.getUser("usuario");
@@ -286,7 +324,8 @@ export function setupBoost(repo: Repo, client: Client) {
       if (!u) {
         const linhas = repo.boost.active().map((id) => {
           const v = repo.boost.view(id);
-          return `▸ <@${id}>: **${v.boosts}**${v.nextMonth ? ` · próximo bônus <t:${Math.floor(v.nextMonth / 1000)}:R>` : ""}`;
+          const para = repo.boost.linkedTo(id);
+          return `▸ <@${id}>: **${v.boosts}**${para ? ` → <@${para}>` : ""}${v.nextMonth ? ` · próximo bônus <t:${Math.floor(v.nextMonth / 1000)}:R>` : ""}`;
         });
         return i.reply(notice(`${e("premium")} **Quem impulsiona agora**\n${linhas.join("\n") || "Ninguém."}\n-# Total no Discord: ${i.guild?.premiumSubscriptionCount ?? "?"}`, OK));
       }
