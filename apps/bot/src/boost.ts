@@ -270,6 +270,7 @@ export function setupBoost(repo: Repo, client: Client) {
   }
 
   return {
+    avisar,
     onMessage(m: Message) {
       if (guildId && m.guildId === guildId && BOOST_TYPES.has(m.type)) avisou();
     },

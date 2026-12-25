@@ -43,6 +43,41 @@ function visuaisRaros(discordId: string): Lancamento {
   };
 }
 
+/** Semana de 20 a 25/12/2026 (até 12:46): [conta, nome, Ego Shards, moedas]. As regras moram no canal de recompensas da staff. */
+const SALARIOS_25_12: [id: string, nome: string, shards: number, moedas: number][] = [
+  // teto de 300 + 50 de Staff da Semana. Sem ficha, não recebe moedas: 30% das 10.700 dele vão para o murillo (pedido do dono)
+  ['1523384903209713695', 'gus015249', 350, 0],
+  ['1378168774070632488', 'thecreator08047', 300, 3280],
+  ['710275728200958083', 'vibuh_', 228, 2500],
+  ['1389063979799806123', 'porcorrupto.', 82, 1200],
+  ['720793306803732501', 'nicolas_gd', 63, 850],
+  ['1346532516714254421', 'murillo_61560', 45, 650 + 3210],
+  ['1520315448791662644', '735o3aias7_22463', 36, 600],
+  ['1435070343709593720', 'carro0429', 35, 550],
+  ['788798093884653600', 'doggggy', 30, 500],
+  ['1257772741747019809', 'baxin_0', 30, 500],
+];
+
+/** Salário de um staff. Um lançamento por pessoa: a falha de um não paga os outros de novo. */
+function salarioStaff(semana: string, [discordId, nome, shards, moedas]: (typeof SALARIOS_25_12)[number]): Lancamento {
+  return {
+    id: `salario-staff-${semana}-${discordId}`,
+    aplicar(repo) {
+      const motivo = `salário da staff ${semana}`;
+      const r = repo.grantShards(discordId, shards, motivo);
+      if (!r.ok) throw new Error(r.error);
+      // daqui em diante não lança erro: tentar de novo pagaria os Shards duas vezes
+      let pagas = !moedas;
+      try {
+        pagas ||= !!repo.grant(discordId, { coins: moedas }, motivo);
+      } catch (err) {
+        console.error(`salário de ${nome}: moedas`, err);
+      }
+      return `${nome}: ${shards} Ego Shards${pagas ? ` e ${moedas} moedas` : `; ${moedas} moedas NÃO pagas (sem ficha de jogo ou erro)`}`;
+    },
+  };
+}
+
 export const LANCAMENTOS: Lancamento[] = [
   {
     id: 'temporada-1',
@@ -236,6 +271,8 @@ export const LANCAMENTOS: Lancamento[] = [
       return 'boosts já transferidos marcados';
     },
   },
+  // pedido do dono (25/12/2026)
+  ...SALARIOS_25_12.map((s) => salarioStaff('2026-12-25', s)),
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

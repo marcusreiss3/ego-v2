@@ -160,7 +160,7 @@ describe('Boost do servidor', () => {
     expect(aplicarLancamentos(db).join()).toContain('traço transferidos');
     db.grantShards(de, 500, 'outra coisa');
     aplicarLancamentos(db);
-    expect([db.shards(de).balance, db.shards(para).balance]).toEqual([500, 500]);
+    expect([db.shards(de).balance, db.shards(para).balance]).toEqual([500, 500 + 36]); // 36: salário da staff de 25/12
     expect(db.boost.view(para).pending).toEqual({ linhagem: 2, traco: 1 });
   });
 

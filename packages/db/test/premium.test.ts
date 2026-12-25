@@ -306,3 +306,16 @@ it('lançamento dos visuais raros: equipa no dono e no Hiroki uma vez só, sem m
   aplicarLancamentos(db);
   expect(db.premium.equipped(hiroki).trilha).toBeUndefined();
 });
+
+it('salário da staff de 25/12: paga cada um uma vez só, e quem não tem ficha recebe só os Shards', () => {
+  const db = openDb(':memory:');
+  const [gus, murillo, vibuh] = ['1523384903209713695', '1346532516714254421', '710275728200958083'];
+  db.createCharacter({ discordId: murillo, name: 'M', lineage: 'isagi' });
+  const antes = db.getCharacter(murillo)!.coins;
+  const log = aplicarLancamentos(db).filter((l) => l.startsWith('salario-staff-'));
+  expect(log).toHaveLength(10);
+  expect(log.join('\n')).toContain('vibuh_: 228 Ego Shards; 2500 moedas NÃO pagas');
+  aplicarLancamentos(db);
+  expect([gus, murillo, vibuh].map((id) => db.shards(id).balance)).toEqual([350, 45, 228]);
+  expect(db.getCharacter(murillo)!.coins - antes).toBe(3860);
+});

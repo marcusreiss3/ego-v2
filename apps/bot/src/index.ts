@@ -74,7 +74,8 @@ if (!TOKEN) throw new Error("Falta DISCORD_TOKEN no .env");
 const DB_FILE = process.env.ACTIVITY_DB ?? fileURLToPath(new URL("../../../data/ego.db", import.meta.url));
 const repo: Repo = openDb(DB_FILE, { paymentsReady: paymentsConfigured });
 // temporada do passe, vitrine e outras mudanças de dados que entram no ar com a versão nova (uma vez por banco)
-for (const linha of aplicarLancamentos(repo)) console.log(`[lançamento] ${linha}`);
+const lancados = aplicarLancamentos(repo);
+for (const linha of lancados) console.log(`[lançamento] ${linha}`);
 
 // ---------- comandos ----------
 
@@ -320,6 +321,9 @@ client.once(Events.ClientReady, async (c) => {
   await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
   await ensureSiteInfo(repo, c).catch((err) => console.error("mensagem do site:", err));
   await boost.start().catch((err) => console.error("boost:", err));
+  // salário da staff pago neste início: o resultado vai para o log da staff
+  const salarios = lancados.filter((l) => l.startsWith("salario-staff-")).map((l) => `- ${l.slice(l.indexOf(": ") + 2)}`);
+  if (salarios.length) await boost.avisar(`**Salário da staff**\n${salarios.join("\n")}`);
   if (RP_ON) marcarCanaisRp(repo, c);
   await metro.ensurePanels().catch((err) => console.error("painéis do metrô:", err));
   await ficha.checkChannels().catch((err) => console.error("canais de ficha:", err));
