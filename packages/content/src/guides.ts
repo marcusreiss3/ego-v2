@@ -215,6 +215,7 @@ export const GUIDES: Guide[] = [
       { t: 'h', text: 'Mudar nome ou aparência depois' },
       { t: 'p', text: 'Use `/personagem` para trocar o nome, a aparência ou os dois. O pedido passa pela staff e o personagem continua igual até a aprovação. Nível, linhagem, traços e itens não mudam.' },
       { t: 'tip', text: 'Dá para trocar **uma vez a cada 14 dias**. Pedido recusado ou cancelado não conta.' },
+      { t: 'p', text: 'A foto ficou cortada no perfil? No portal (`/site`), aba Jogador, toque em **Ajustar foto** para mover e aproximar a imagem. Vale na hora, não precisa da staff e pode ser refeito quando quiser.' },
     ],
     related: ['primeiros-passos', 'linhagens', 'tracos'],
   },

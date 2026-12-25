@@ -164,7 +164,14 @@ export interface FichaStore {
   /** Rascunho completo → ficha pendente (confere a aparência de novo). O rascunho é apagado. */
   submit(discordId: string): FichaResult<{ ficha: FichaRecord }>;
   get(id: number): FichaRecord | null;
+  /** A imagem enviada, inteira. */
   image(id: number): FichaImage | null;
+  /** A foto que aparece: o recorte do jogador ou, sem ele, a imagem inteira. */
+  photo(id: number): FichaImage | null;
+  /** Recorte atual e a versão da foto. */
+  crop(id: number): { pos: CropPos | null; v: number };
+  /** Guarda o recorte já feito (null = volta à imagem inteira). `de` é a versão em que ele foi feito: false se a foto mudou nesse meio-tempo. */
+  setCrop(id: number, crop: { data: Uint8Array; pos: CropPos } | null, de: number): boolean;
   pendingOf(discordId: string): FichaRecord | null;
   /** Fichas em análise cuja mensagem não chegou ao canal da staff. */
   pendingUnposted(): FichaRecord[];
@@ -195,6 +202,23 @@ export interface FichaStore {
   /** O próprio jogador desiste do pedido em análise. */
   cancelSwap(id: number, discordId: string): FichaResult<{ swap: SwapRecord }>;
 }
+
+/** Recorte da foto: canto e largura em fração da imagem original; a altura sai da proporção. */
+export interface CropPos {
+  x: number;
+  y: number;
+  w: number;
+}
+/** Largura ÷ altura do recorte (a moldura do portal; a do /perfil é quase igual). */
+export const CROP_RATIO = 4 / 5;
+export const CROP_ZOOM_MAX = 5;
+
+/** Recorte escolhido pelo jogador. `recorte_v` muda a cada troca de foto ou recorte (troca o cache das páginas). */
+export const FICHA_COLUMNS: [table: string, column: string, ddl: string][] = [
+  ['ficha', 'recorte', 'ALTER TABLE ficha ADD COLUMN recorte BLOB'],
+  ['ficha', 'recorte_pos', 'ALTER TABLE ficha ADD COLUMN recorte_pos TEXT'],
+  ['ficha', 'recorte_v', 'ALTER TABLE ficha ADD COLUMN recorte_v INTEGER NOT NULL DEFAULT 0'],
+];
 
 export const FICHA_MIGRATIONS = [
   `CREATE TABLE IF NOT EXISTS ficha_draft (
@@ -567,6 +591,23 @@ export function createFichaStore(
       return toImage(db.prepare('SELECT image, image_name FROM ficha WHERE id = ?').get(id) as { image: Uint8Array | null; image_name: string | null } | undefined);
     },
 
+    photo(id) {
+      const r = db.prepare('SELECT recorte FROM ficha WHERE id = ?').get(id) as { recorte: Uint8Array | null } | undefined;
+      return r?.recorte ? { data: r.recorte, name: 'aparencia.webp' } : store.image(id);
+    },
+
+    crop(id) {
+      const r = db.prepare('SELECT recorte_pos AS pos, recorte_v AS v FROM ficha WHERE id = ?').get(id) as { pos: string | null; v: number } | undefined;
+      return { pos: r?.pos ? (JSON.parse(r.pos) as CropPos) : null, v: Number(r?.v ?? 0) };
+    },
+
+    setCrop(id, crop, de) {
+      const r = db
+        .prepare('UPDATE ficha SET recorte = ?, recorte_pos = ?, recorte_v = recorte_v + 1 WHERE id = ? AND recorte_v = ? AND image IS NOT NULL')
+        .run(crop?.data ?? null, crop ? JSON.stringify(crop.pos) : null, id, de);
+      return Number(r.changes) > 0;
+    },
+
     pendingOf(discordId) {
       const r = db.prepare("SELECT * FROM ficha WHERE discord_id = ? AND status = 'pendente' ORDER BY id DESC LIMIT 1").get(discordId) as FichaRow | undefined;
       return r ? toRecord(r) : null;
@@ -715,7 +756,7 @@ export function createFichaStore(
           const data: FichaData = { ...f.data, name: s.name ?? f.data.name, appearance: s.appearance ?? f.data.appearance };
           db.prepare('UPDATE ficha SET data = ?, appearance_key = ? WHERE id = ?').run(JSON.stringify(data), appearanceKey(data.appearance), f.id);
           const img = s.appearance ? store.swapImage(id) : null;
-          if (img) db.prepare('UPDATE ficha SET image = ?, image_name = ? WHERE id = ?').run(img.data, img.name, f.id);
+          if (img) db.prepare('UPDATE ficha SET image = ?, image_name = ?, recorte = NULL, recorte_pos = NULL, recorte_v = recorte_v + 1 WHERE id = ?').run(img.data, img.name, f.id);
         }
         hooks.onSwap(s.discordId, s);
       });

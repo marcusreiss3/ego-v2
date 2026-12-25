@@ -96,7 +96,7 @@ import {
   type CharacterRow,
 } from './character';
 import { abrirBanco } from './banco';
-import { createFichaStore, FICHA_MIGRATIONS, type FichaStore } from './ficha';
+import { createFichaStore, FICHA_COLUMNS, FICHA_MIGRATIONS, type FichaStore } from './ficha';
 import { createProgress, PROGRESS_MIGRATIONS, type ProgressService } from './progress/index';
 import { MASTERY_COLUMNS } from './progress/mastery';
 import type { Ctx } from './progress/ctx';
@@ -237,7 +237,7 @@ const MIGRATIONS = [
 ];
 
 /** Colunas novas em tabelas que já existem nos bancos antigos (ALTER só se faltar). */
-const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS, ...MASTERY_COLUMNS];
+const COLUMNS: [table: string, column: string, ddl: string][] = [...PREMIUM_COLUMNS, ...MASTERY_COLUMNS, ...FICHA_COLUMNS];
 
 export type RankKind = 'nivel' | 'vitorias' | 'gols' | 'assistencias';
 
@@ -413,10 +413,10 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
   }
   db.exec('COMMIT');
 
-  /** Retrato da ficha aprovada na Activity (o número da ficha troca o cache quando a foto muda). */
+  /** Retrato da ficha aprovada na Activity (o número da ficha e a versão da foto trocam o cache). */
   const portraitOf = (discordId: string): string | null => {
-    const r = db.prepare("SELECT id FROM ficha WHERE discord_id = ? AND status = 'aprovada' AND image IS NOT NULL ORDER BY id DESC LIMIT 1").get(discordId) as { id: number } | undefined;
-    return r ? `/api/portrait/${encodeURIComponent(discordId)}?v=${r.id}` : null;
+    const r = db.prepare("SELECT id, recorte_v AS v FROM ficha WHERE discord_id = ? AND status = 'aprovada' AND image IS NOT NULL ORDER BY id DESC LIMIT 1").get(discordId) as { id: number; v: number } | undefined;
+    return r ? `/api/portrait/${encodeURIComponent(discordId)}?v=${r.id}-${r.v}` : null;
   };
 
   /**

@@ -51,6 +51,26 @@ describe('troca de nome e aparência', () => {
     db.close();
   });
 
+  it('recorte da foto: aparece no lugar da imagem, guarda a original e some quando a foto muda', () => {
+    const db = openDb(':memory:');
+    aprovado(db, 'u');
+    const id = db.fichas.approvedOf('u')!.id;
+    const pos = { x: 0.1, y: 0, w: 0.5 };
+    const url = db.rosterOf('u')!.portrait;
+    expect([...db.fichas.photo(id)!.data]).toEqual([...IMG.data]);
+    expect(db.fichas.setCrop(id, { data: new Uint8Array([9]), pos }, 0)).toBe(true);
+    expect(db.fichas.photo(id)).toEqual({ data: new Uint8Array([9]), name: 'aparencia.webp' });
+    expect([...db.fichas.image(id)!.data]).toEqual([...IMG.data]);
+    expect(db.fichas.crop(id)).toEqual({ pos, v: 1 });
+    expect(db.rosterOf('u')!.portrait).not.toBe(url);
+    // feito em cima de uma versão antiga: não vale
+    expect(db.fichas.setCrop(id, null, 0)).toBe(false);
+    db.fichas.approveSwap(pede(db, 'u', { appearance: NAGI, image: NOVA }).id, 'staff');
+    expect([...db.fichas.photo(id)!.data]).toEqual([1, 2, 3]);
+    expect(db.fichas.crop(id)).toEqual({ pos: null, v: 2 });
+    db.close();
+  });
+
   it('a aparência nova fica reservada na análise e a antiga só solta na aprovação', () => {
     const db = openDb(':memory:');
     aprovado(db, 'u');

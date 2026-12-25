@@ -1248,7 +1248,7 @@ httpServer.on("request", async (req, res) => {
   const pm = req.method === "GET" ? /^\/api\/portrait\/([^/?]+)/.exec(req.url ?? "") : null;
   if (pm) {
     const f = repo.fichas.approvedOf(decodeURIComponent(pm[1]));
-    const img = f ? repo.fichas.image(f.id) : null;
+    const img = f ? repo.fichas.photo(f.id) : null;
     if (!img) {
       res.writeHead(404, { "Content-Type": "text/plain" });
       res.end("sem foto");

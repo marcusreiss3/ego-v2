@@ -74,6 +74,7 @@ import {
 import { MATERIAL_ICON, RARITY_LABEL, icon, iconUrl, slotIcon } from "../icons";
 import { ATTR_ICON, flowArte, glyph } from "./glyphs";
 import { bindGuides, guidesTab, isGuideHash, setGuideRoute } from "./guides";
+import { abrirRecorte, type Recorte } from "./recorte";
 import { contar, faiscas, festa } from "./festa";
 import { irNivel, ligarTrilha, passTab, premio, rolarTrilha } from "./passe";
 import { missoesTela, poseDe, type MissionPeriodView } from "./missoes";
@@ -125,7 +126,7 @@ type State = {
   fx?: { folegoRegen: number; sprintCusto: number };
   matches: { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   shards: { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
-  ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean } | null;
+  ficha: { id: number; age: number; sex: string; appearance: { character: string; work: string }; hasImage: boolean; /** Recorte da foto e versão dela (falta = servidor antigo). */ foto?: { pos: Recorte | null; v: number } } | null;
   progression: Progression | null;
   /** Quando as missões renovam (falta = servidor antigo). */
   resets?: { daily: number; weekly: number };
@@ -404,7 +405,7 @@ const PAI: Partial<Record<Tab, Tab>> = { montagem: "arvore", flow: "tracos" };
 const SALA: Record<Tab, string> = { inicio: "corredor", perfil: "perfil", missoes: "missoes", passe: "passe", arvore: "treino", montagem: "treino", linhagens: "linhagens", tracos: "giro", flow: "giro", mochila: "vestiario", shards: "loja", guias: "ranking" };
 
 /** Foto: imagem da ficha; sem ela, o avatar do Discord (o servidor redireciona). Servidor antigo: tenta mesmo assim. */
-const photoUrl = () => (!S || photoFailed ? null : S.ficha?.hasImage || S.avatar || S.api === undefined ? `/api/site/foto?v=${S.ficha?.id ?? 0}` : null);
+const photoUrl = () => (!S || photoFailed ? null : S.ficha?.hasImage || S.avatar || S.api === undefined ? `/api/site/foto?v=${S.ficha?.id ?? 0}-${S.ficha?.foto?.v ?? 0}` : null);
 const arte = (nome: string) => `/arte/${nome}.webp`;
 /** Figura do jogador conforme o sexo da ficha. */
 const mulher = () => S?.ficha?.sex === "feminino";
@@ -655,6 +656,7 @@ function profile(c: Char) {
     <div class="jg-id">
       <h1>${esc(c.name)}</h1>
       <p class="jg-sub">${c.position === "goleiro" ? "Goleiro" : "Jogador de linha"}${f ? `, ${f.age} anos` : ""}${f ? `<br>Aparência: ${esc(f.appearance.character)}, de ${esc(f.appearance.work)}` : ""}</p>
+      ${f?.hasImage && f.foto ? `<button class="btn sm jg-aj" data-foto-ajuste>Ajustar foto</button>` : ""}
       <ul class="jg-sel">
         <li class="nv"><img src="${arte("emblema")}" alt=""><b>${c.level}</b><span>Nível</span></li>
         <li><img class="mi" src="${arte(`mini-${l.id}`)}" alt=""><b>${l.name}</b><span>Linhagem</span></li>
@@ -1263,6 +1265,16 @@ function cartaPeca(c: Char, it: Item) {
 }
 
 // ---------- cliques ----------
+
+document.addEventListener("click", (ev) => {
+  const f = S?.ficha;
+  if (!f?.foto || !(ev.target as HTMLElement).closest("[data-foto-ajuste]")) return;
+  abrirRecorte({
+    src: `/api/site/foto?inteira=1&v=${f.id}-${f.foto.v}`,
+    atual: f.foto.pos,
+    salvar: async (crop) => !!(await act({ type: "photoCrop", crop }, crop ? "Foto ajustada" : "Foto no automático"))?.ok,
+  });
+});
 
 document.addEventListener("click", (ev) => {
   const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-polish],[data-fuse],[data-reforge],[data-dismantle]");

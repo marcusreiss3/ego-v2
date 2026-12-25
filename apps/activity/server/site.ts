@@ -4,6 +4,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { activeSlotsAt, AWAKENING_LEVEL, levelFromXp, techPointsAt, techPointsFree, treeResetCost, type AttrKey, type CosmeticKind, type GearSlot, type MaterialId, type PaymentMethod } from "@ego/content";
 import { capsOf, lineageSlotsAt, nextReset, respecCost, totalPoints, type ForgeResult, type Repo } from "@ego/db";
+import { recortar } from "./recorte";
 import { createCheckout, handleWebhook, mpReady, publicBase, PROVIDER } from "./payments";
 
 const COOKIE = "ego_session";
@@ -56,7 +57,7 @@ function readBody(req: IncomingMessage): Promise<any> {
 function fichaInfo(repo: Repo, uid: string) {
   const f = repo.fichas.approvedOf(uid);
   if (!f) return null;
-  return { id: f.id, age: f.data.age, sex: f.data.sex, appearance: f.data.appearance, hasImage: !!repo.fichas.image(f.id) };
+  return { id: f.id, age: f.data.age, sex: f.data.sex, appearance: f.data.appearance, hasImage: !!repo.fichas.image(f.id), foto: repo.fichas.crop(f.id) };
 }
 
 const IMAGE_TYPE: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
@@ -197,6 +198,29 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
   }
 }
 
+/** Contas com recorte em andamento: um de cada vez. */
+const recortando = new Set<string>();
+
+/** Salva o recorte da foto (sem `crop`: volta ao automático). Devolve o erro, ou null se deu certo. */
+async function ajustarFoto(repo: Repo, uid: string, crop: any): Promise<string | null> {
+  const f = repo.fichas.approvedOf(uid);
+  const img = f ? repo.fichas.image(f.id) : null;
+  if (!f || !img) return "Sua ficha não tem foto para ajustar.";
+  if (recortando.has(uid)) return "Ainda estou salvando o ajuste anterior.";
+  recortando.add(uid);
+  try {
+    const { v } = repo.fichas.crop(f.id);
+    const novo = crop ? await recortar(img.data, { x: crop.x, y: crop.y, w: crop.w }) : null;
+    if (crop && !novo) return "Recorte inválido. Abra o ajuste de novo.";
+    return repo.fichas.setCrop(f.id, novo, v) ? null : "A foto mudou enquanto você ajustava. Abra o ajuste de novo.";
+  } catch (e) {
+    console.error("[foto] recorte:", e);
+    return "Não deu para recortar essa imagem.";
+  } finally {
+    recortando.delete(uid);
+  }
+}
+
 /** Trata as rotas do site. Devolve true se respondeu. */
 export async function handleSite(req: IncomingMessage, res: ServerResponse, repo: Repo, devAllowed: (req: IncomingMessage) => boolean): Promise<boolean> {
   const url = new URL(req.url ?? "/", "http://x");
@@ -276,7 +300,8 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
   // foto do personagem (imagem da ficha aprovada; sem ela, o avatar do Discord guardado pelo bot)
   if (path === "/api/site/foto" && req.method === "GET") {
     const f = repo.fichas.approvedOf(uid);
-    const img = f ? repo.fichas.image(f.id) : null;
+    // ?inteira=1: a imagem sem recorte, para a tela de ajuste
+    const img = f ? (url.searchParams.get("inteira") ? repo.fichas.image(f.id) : repo.fichas.photo(f.id)) : null;
     if (!img) {
       const avatar = repo.getSetting(`avatar:${uid}`);
       if (avatar && /^https:\/\/cdn\.discordapp\.com\//.test(avatar)) redirect(res, avatar);
@@ -325,6 +350,11 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
           }
       }
       json(res, 200, { ok: !error, error, checkout, state: { user: uid, ...state(repo, uid) } });
+      return true;
+    }
+    if (body?.type === "photoCrop") {
+      const error = await ajustarFoto(repo, uid, body.crop) ?? undefined;
+      json(res, 200, { ok: !error, error, state: { user: uid, ...state(repo, uid) } });
       return true;
     }
     const r = act(repo, uid, body);

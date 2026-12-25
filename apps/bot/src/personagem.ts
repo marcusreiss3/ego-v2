@@ -45,7 +45,7 @@ export function personagemCard(repo: Repo, uid: string, now = Date.now()): Conta
   const ready = repo.fichas.swapReadyAt(uid, now);
   const pending = last?.status === "pendente" ? last : null;
   const parts: Part[] = [
-    text(`## ${ou("ficha-nome", "✍️")} Seu personagem\n-# Troque o nome, a aparência ou os dois. Nível, linhagem, traços e itens não mudam.`),
+    text(`## ${ou("ficha-nome", "✍️")} Seu personagem\n-# Troque o nome, a aparência ou os dois. Nível, linhagem, traços e itens não mudam.\n-# A foto ficou cortada? Em **/site**, aba Jogador, toque em **Ajustar foto**: é na hora e não gasta a troca.`),
     text(`${ou("ficha-nome", "✍️")} **Nome** ${c.name}\n${ou("ficha-aparencia", "🖼️")} **Aparência** ${looks(c.profile?.appearance ?? null)}`),
     sep(),
   ];

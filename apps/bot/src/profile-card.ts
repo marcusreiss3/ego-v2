@@ -19,7 +19,7 @@ const baixar = (url: string) =>
 /** `avatar` pode ser uma função: só é chamada se a ficha não tiver foto. */
 export async function photoOf(repo: Repo, c: Pick<CharacterRow, "discordId">, avatar: string | null | (() => Promise<string | null>)): Promise<Buffer> {
   const f = repo.fichas.approvedOf(c.discordId);
-  const img = f ? repo.fichas.image(f.id) : null;
+  const img = f ? repo.fichas.photo(f.id) : null;
   let src: Buffer | null = img ? Buffer.from(img.data) : null;
   if (!src && avatar) {
     try {
