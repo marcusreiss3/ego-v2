@@ -338,6 +338,10 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - O goleiro segura o drible com a **média de Defesa e Reflexo**, ou só com a Defesa se ela for maior, mais 2 (`dribbleGuard`, `DRIBBLE.keeperBase`). Antes era só a Defesa, baixa nos bots, e driblar o goleiro rendia mais gol que chutar. Vale para bots e humanos; jogador de linha continua com a Defesa.
 
+## Teto próprio dos traços (26/12/2026)
+
+- O bônus fixo dos traços virou uma fonte própria (`traco`, até +2) em `MOD_CAPS`. Antes entrava no teto de +3 das habilidades, e com passiva ou técnica parte dele sumia. O total continua em +6. O Ritmo (drible seguido) segue nas habilidades, venha do traço ou da linhagem.
+
 ## Assistências à vista (22/12/2026)
 
 - **Súmula**: o resultado dos Regionais (`resultadoArt`) ganhou o painel de assistências abaixo dos gols; some quando ninguém deu nenhuma. O resumo do Blue Lock e o fim de jogo da Activity também mostram.

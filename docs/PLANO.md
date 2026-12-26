@@ -116,6 +116,7 @@ Login: Activity via Embedded App SDK; site via Discord OAuth; bot pelo próprio 
 |---|---|
 | Situação (apoio, pressão, distância, ângulo, tabela) | ±3 |
 | Habilidades e estados | +3 **ou** 1 vantagem |
+| Traços | +2 |
 | Equipamento (bônus na rolagem) | +2 (+1 na ranqueada) |
 | **Total extra** | **+6** |
 

@@ -891,7 +891,8 @@ export const GUIDES: Guide[] = [
       { t: 'p', text: 'Os efeitos se acumulam, mas cada fonte tem limite por rolagem. O que passa do teto aparece como “teto” no detalhe da rolagem.' },
       { t: 'table', head: ['Fonte', 'O que entra', 'Limite'], rows: [
         ['Situação', 'Apoio, Pressão, Tabela, Pediu a bola', `${MOD_CAPS.situacao.min} a +${MOD_CAPS.situacao.max}`],
-        ['Habilidade', 'Estados, Cansado/Exausto, passivas, traços, técnicas e liderança', `${MOD_CAPS.habilidade.min} a +${MOD_CAPS.habilidade.max}`],
+        ['Habilidade', 'Estados, Cansado/Exausto, passivas, técnicas, ritmo e liderança', `${MOD_CAPS.habilidade.min} a +${MOD_CAPS.habilidade.max}`],
+        ['Traço', 'Bônus fixo dos traços equipados', `até +${MOD_CAPS.traco.max}`],
         ['Equipamento', 'Bônus do item no atributo da rolagem', `até +${MOD_CAPS.equipamento.max} (+${MOD_CAPS.equipamentoRanqueada.max} na ranqueada)`],
         ['Total', 'Tudo somado', `${MOD_CAPS.total.min} a +${MOD_CAPS.total.max}`],
       ] },

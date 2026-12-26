@@ -19,7 +19,7 @@ export interface DiceProfile {
 
 export const DEFAULT_PROFILE: DiceProfile = { critMin: 20, noFumble: false };
 
-export type ModSource = 'situacao' | 'habilidade' | 'equipamento';
+export type ModSource = 'situacao' | 'habilidade' | 'traco' | 'equipamento';
 
 export interface Mod {
   source: ModSource;
@@ -40,11 +40,12 @@ export function capMods(mods: Mod[], ranked = false): CappedMods {
   const caps = {
     situacao: MOD_CAPS.situacao,
     habilidade: MOD_CAPS.habilidade,
+    traco: MOD_CAPS.traco,
     equipamento: ranked ? MOD_CAPS.equipamentoRanqueada : MOD_CAPS.equipamento,
   };
   const parts: Mod[] = [];
   let total = 0;
-  for (const source of ['situacao', 'habilidade', 'equipamento'] as ModSource[]) {
+  for (const source of ['situacao', 'habilidade', 'traco', 'equipamento'] as ModSource[]) {
     const list = mods.filter((m) => m.source === source && m.value !== 0);
     const raw = list.reduce((s, m) => s + m.value, 0);
     const capped = clamp(raw, caps[source].min, caps[source].max);

@@ -95,6 +95,10 @@ describe('teto de modificadores', () => {
   it('habilidade limitada a +3, equipamento a +2 (+1 na ranqueada)', () => {
     expect(capMods([m('habilidade', 5)]).total).toBe(3);
     expect(capMods([m('equipamento', 5)]).total).toBe(2);
+    // traço soma por fora do teto de habilidade, com o seu próprio
+    expect(capMods([m('habilidade', 3), m('traco', 2)]).total).toBe(5);
+    expect(capMods([m('habilidade', 3), m('traco', 4)]).total).toBe(5);
+    expect(capMods([m('situacao', 3), m('habilidade', 3), m('traco', 2), m('equipamento', 2)]).total).toBe(6);
     expect(capMods([m('equipamento', 5)], true).total).toBe(1);
   });
 

@@ -137,7 +137,7 @@ export function rollEffects(s: MatchState, p: PlayerState, ctx: RollCtx): RollEf
   const pv = dedupeBonus(bonuses);
   if (pv) mods.push({ source: 'habilidade', value: pv, label: 'Passiva' });
   const tv = traitBonus(s, p, ctx);
-  if (tv) mods.push({ source: 'habilidade', value: tv, label: 'Traço' });
+  if (tv) mods.push({ source: 'traco', value: tv, label: 'Traço' });
   if (pas.some(({ e }) => e.k === 'vantagem' && tagMatch(e.roll, ctx.tag))) adv = 1;
   if (pas.some(({ e }) => e.k === 'desvantagemAlvo' && tagMatch(e.roll, ctx.tag))) foeAdv = true;
 

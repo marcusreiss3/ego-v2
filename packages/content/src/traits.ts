@@ -6,6 +6,7 @@
 // não brigam com as passivas de linhagem; os outros efeitos (vantagem, alcance, efeitos ao acertar...) usam
 // as mesmas peças das passivas. Fôlego extra fica em `stamina`.
 
+import { MOD_CAPS } from './rules';
 import type { Effect, RollTag } from './techniques';
 import type { AttrKey, Rarity } from './types';
 
@@ -44,8 +45,8 @@ export const traitSlotCost = (n: number): number => TRAIT_SLOT_COSTS[Math.max(0,
 export const MAX_TRAIT_SLOTS = 3;
 /** Quantos Traços Míticos aparecem para escolher. */
 export const MYTHIC_TRAIT_CHOICES = 3;
-/** Teto da soma dos bônus de traço numa rolagem. */
-export const TRAIT_BONUS_CAP = 2;
+/** Teto da soma dos bônus de traço numa rolagem (fonte própria: não disputa espaço com passivas e técnicas). */
+export const TRAIT_BONUS_CAP = MOD_CAPS.traco.max;
 
 /** Rolagens ligadas a cada atributo (velocidade não rola: mexe em movimento e fôlego). */
 export const ATTR_TAGS: Record<AttrKey, RollTag[]> = {

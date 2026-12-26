@@ -13,6 +13,7 @@ export const ROLL = {
 export const MOD_CAPS = {
   situacao: { min: -3, max: 3 },
   habilidade: { min: -4, max: 3 },
+  traco: { min: 0, max: 2 },
   equipamento: { min: 0, max: 2 },
   equipamentoRanqueada: { min: 0, max: 1 },
   total: { min: -6, max: 6 },
