@@ -2,7 +2,7 @@
 // A cada 10 minutos o bot vê, na lista de membros, quem está com a tag. O Discord não diz desde quando a pessoa usa: a
 // contagem começa quando o bot vê (ou na hora, com /tag). As recompensas caem sozinhas e chegam por DM.
 
-import { TAG_LAP_DAYS, TAG_MARKS, TAG_RULES, tagNext, type BoostReward } from "@ego/content";
+import { FREE_ROLL_KINDS, FREE_ROLL_LABEL, TAG_LAP_DAYS, TAG_MARKS, TAG_RULES, tagNext, type BoostReward } from "@ego/content";
 import type { Repo, TagPayment, TagView } from "@ego/db";
 import { MessageFlags, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type User } from "discord.js";
 import { faixaFixa } from "./art/telas";
@@ -21,10 +21,17 @@ export const TAG_COMMAND: RESTPostAPIChatInputApplicationCommandsJSONBody = {
   description: "Seus dias seguidos com a tag do servidor e a próxima recompensa",
 };
 
-const premio = (r: BoostReward) => rewardLines(r).join(" · ");
 const dias = (n: number) => `${n} ${n === 1 ? "dia" : "dias"}`;
-const COMO_POR = "Toque na tag **EGO** ao lado do nome de quem já usa e escolha usar também, ou abra **Configurações → Perfil → Tag do servidor** e escolha o EGO Project.";
-const USAR = "-# Giros de linhagem: **/giro** · giros de Flow: no **/site**, aba Flow (nível 15) · giros de traço: **/perfil**, botão Traços.";
+/** Prêmio em texto corrido, sem ícones: "50 Ego Shards + 1 giro de linhagem". */
+const premio = (r: BoostReward) =>
+  [
+    ...(r.shards ? [`${r.shards} Ego Shards`] : []),
+    ...FREE_ROLL_KINDS.filter((k) => r.rolls[k]).map((k) => `${r.rolls[k]} ${r.rolls[k] === 1 ? FREE_ROLL_LABEL[k].one : FREE_ROLL_LABEL[k].many}`),
+  ].join(" + ");
+/** Um ícone por marca, para bater o olho e achar a sua. */
+const ICONE = ["giro", "moeda-premium", "fluxo", "pacote-bolsa", "trofeu-regional"];
+const marcas = (paid = 0) => TAG_MARKS.map((m, k) => `${e(paid >= m.days ? "concluido" : ICONE[k])} **${dias(m.days)}** · ${premio(m.reward)}`).join("\n");
+const COMO_POR = "Toque na tag **EGO** ao lado do nome de alguém e escolha usar. Também dá em **Configurações → Perfil → Tag do servidor**.";
 
 // ---------- telas ----------
 
@@ -44,19 +51,11 @@ export async function tagInfoMessage() {
     });
   const c = await comArte("tag-info", "Recompensas da Tag", draw, (art) => [
     art ?? text(`## ${e("faixa")} Recompensas da Tag`),
-    text(`**${e("faixa")} Como usar a tag**\n${COMO_POR}`),
+    text(`**${e("calendario-evento")} Dias seguidos com a tag**\n${marcas()}\n-# Completou ${TAG_LAP_DAYS} dias? Tudo começa de novo, com os mesmos prêmios.`),
     sep(),
-    text(
-      `**${e("presente")} Dias seguidos com a tag**\n` +
-        TAG_MARKS.map((m) => `**${dias(m.days)}** · ${premio(m.reward)}`).join("\n") +
-        `\n-# Completou ${TAG_LAP_DAYS} dias? As recompensas se repetem: ${TAG_MARKS.map((m) => TAG_LAP_DAYS + m.days).join(", ")} dias e assim por diante.`,
-    ),
+    text(`**${e("apito")} Como participar**\n${COMO_POR}\nDepois, use **/tag** para ver quanto falta. O prêmio cai sozinho.`),
     sep(),
-    text(
-      `**${e("check-in")} Como recebe**\nÉ automático, com aviso por **DM**. Use **/tag** para começar a contar na hora e ver quanto falta.\n${USAR}\n` +
-        "-# Os giros precisam da ficha aprovada: sem ela, ficam guardados até a aprovação.\n" +
-        "-# Mais de 24 horas sem a tag, e a contagem recomeça do zero. Recomeçar não paga de novo as marcas que você já recebeu nestes 30 dias: complete os 30 seguidos para todas valerem outra vez.",
-    ),
+    text(`-# ${e("relogio")} Mais de 24 horas sem a tag, e a contagem recomeça.`),
   ]);
   return { components: [card(BRAND, c.parts)], files: c.files, attachments: [], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } };
 }
@@ -71,31 +70,30 @@ export function tagCard(v: TagView, pago: TagPayment | null) {
     text(
       `## ${e("faixa")} Tag do servidor\n` +
         (v.on
-          ? `Você está com a tag há **${dias(v.days)}** seguidos.`
+          ? `**${dias(v.days)}** seguidos com a tag.`
           : v.since !== null
-            ? `Você está **sem a tag**. Coloque de volta em até 24 horas para não perder os **${dias(v.days)}** seguidos.`
-            : "Você está **sem a tag** do EGO Project."),
+            ? `Você tirou a tag. Coloque de volta em até 24 horas para não perder **${dias(v.days)}** seguidos.`
+            : COMO_POR + "\n-# Colocou? Use **/tag** de novo para começar a contar na hora."),
     ),
     ...(pago ? [text(`**${e("presente")} Recebeu agora**\n${premio(pago.reward)}`)] : []),
-    ...(v.on ? [] : [sep(), text(`**${e("faixa")} Como usar a tag**\n${COMO_POR}\n-# Depois, use **/tag** de novo para começar a contar na hora.`)]),
     sep(),
-    text(`**${e("relogio")} Próxima recompensa: ${dias(next.days)}**\n${premio(next.reward)}\n${bar(cheio, 10, 10)} ${v.days}/${next.days}${v.on && quando ? ` · <t:${quando}:R>` : ""}`),
-    sep(),
-    text(
-      `**${e("presente")} Marcas${v.laps ? ` · ${v.laps + 1}ª volta` : ""}**\n` +
-        TAG_MARKS.map((m) => `**${dias(m.days)}** · ${premio(m.reward)}${v.paid >= m.days ? ` · ${e("concluido")} recebida` : ""}`).join("\n") +
-        `\n-# As recompensas caem sozinhas. Ao completar ${TAG_LAP_DAYS} dias, todas valem de novo.`,
-    ),
+    ...(v.on ? [text(`**${e("relogio")} Próximo prêmio: ${dias(next.days)}**\n${bar(cheio, 10, 10)} ${v.days}/${next.days}${quando ? ` · <t:${quando}:R>` : ""}`), sep()] : []),
+    text(`**${e("calendario-evento")} Prêmios${v.laps ? ` · ${v.laps + 1}ª volta` : ""}**\n${marcas(v.paid)}\n-# Ao completar ${TAG_LAP_DAYS} dias seguidos, todos valem de novo.`),
   ]);
 }
 
+/** Onde usar só os giros que vieram agora. */
+const ONDE = { linhagem: "linhagem em **/giro**", flow: "Flow no **/site** (nível 15)", traco: "traço em **/perfil**, botão Traços" };
+
 export function tagPaidCard(p: TagPayment, next: { days: number; reward: BoostReward }) {
+  const giros = FREE_ROLL_KINDS.filter((k) => p.reward.rolls[k]).map((k) => ONDE[k]);
+  const usar = p.waiting ? "-# Os giros ficam guardados até a sua ficha ser aprovada (**/ficha**)." : giros.length ? `-# Use os giros: ${giros.join(" · ")}.` : "";
   return card(OK, [
-    text(`## ${e("faixa")} ${dias(p.days)} com a tag!\nVocê usa a tag do **EGO Project** há **${dias(p.days)}** seguidos. Obrigado por levar o nome do servidor!`),
+    text(`## ${e("faixa")} ${dias(p.days)} com a tag!\nObrigado por levar o nome do **EGO Project** no perfil.`),
     sep(),
-    text(`**${e("presente")} Você recebeu**\n${rewardLines(p.reward).join("\n")}\n${p.waiting ? "-# Os giros ficam guardados até a sua ficha ser aprovada: use **/ficha** no servidor." : USAR}`),
+    text([`**${e("presente")} Você recebeu**`, ...rewardLines(p.reward), usar].filter(Boolean).join("\n")),
     sep(),
-    text(`**${e("relogio")} Próxima: ${dias(next.days)}**\n${premio(next.reward)}\n-# Continue com a tag. Mais de 24 horas sem ela, e a contagem recomeça.`),
+    text(`**${e("relogio")} Próximo prêmio: ${dias(next.days)}**\n${premio(next.reward)}`),
   ]);
 }
 

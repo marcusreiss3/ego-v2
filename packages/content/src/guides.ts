@@ -673,7 +673,7 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Recompensa', 'Como recebe'], rows: [
         ['Missões', 'Automático ao concluir (aviso por DM).'],
         ['Check-in diário', 'Botão no `/missoes`.'],
-        ['Tag do servidor', `Automático, com aviso por DM, com ${TAG_MARKS.map((m) => m.days).join(', ')} dias seguidos usando a tag EGO no perfil. Ao completar ${TAG_LAP_DAYS} dias, as recompensas se repetem. Acompanhe no \`/tag\`.`],
+        ['Tag do servidor', `Automático, com aviso por DM, com ${TAG_MARKS.map((m) => m.days).join(', ')} dias seguidos usando a tag EGO no perfil. Ao completar ${TAG_LAP_DAYS} dias, as recompensas se repetem. Mais de 24 horas sem a tag recomeçam a contagem, e o que já foi pago só volta a valer ao completar ${TAG_LAP_DAYS} dias seguidos. Acompanhe no \`/tag\`.`],
         ['Tutorial', 'Cai sozinha ao terminar as lições da Activity, uma vez por conta.'],
         ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
         ['XP de RP', 'Na hora, a cada mensagem válida.'],
