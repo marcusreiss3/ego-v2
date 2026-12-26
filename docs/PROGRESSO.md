@@ -211,7 +211,7 @@ Fases 0 a 6 concluídas na branch `madrugada/motor-v2` (7 commits, sem push). 15
 ## Eventos competitivos — Jogos Regionais (etapa 1 da progressão)
 Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**. Só os Regionais têm mecânica; o fim deles solta o convite do Blue Lock (pré-inscrição) até 24h depois (padrão 10 min).
 
-- **Campo oficial `6v6`** (5 na linha + goleiro, 17×13, ATA/PE/PD/MEI/ZAG): até 10 humanos de linha. Também aparece no saguão como "5+G". Simulador: ~2 gols/jogo no nível 20, zero erros de regra.
+- **Campo oficial `6v6`** (5 na linha + goleiro, 19×13 desde 26/12 (era 17×13), ATA/PE/PD/MEI/ZAG): até 10 humanos de linha. Também aparece no saguão como "5+G". Simulador: ~2 gols/jogo no nível 20, zero erros de regra.
 - **Banco** (`packages/db/src/events.ts`, `repo.events`): evento, inscrições (capitão = primeiro inscrito; trocar de escola perde a capitania; sair passa a vez), teto de 5 por escola, trava de balanceamento opcional (`diferenca_max`, padrão 0 = desligada, bots completam), sorteio de 2 grupos, 3 rodadas de grupos + semis (1ºA×2ºB, 1ºB×2ºA) + final, escalação do capitão (goleiro só no gol), tabela com desempate (pontos › vitórias › saldo › gols pró › confronto direto › menos sofridos › sorteio estável), pênaltis no mata-mata, prêmios (colocação + Artilheiro, Garçom, MVP, Muralha, Destaque da Final), títulos permanentes no /perfil, pré-inscrição da próxima etapa. Partida "reivindicada" por UPDATE condicional (Activity e bot nunca jogam a mesma).
 - **Motor**: `rosterSetup`/`simulateMatch`/`shootout` (`packages/rules/src/roster.ts`) — cada escalado entra com a própria ficha; ausente é jogado pela IA com a ficha dele; vaga vazia vira bot (nível = média dos inscritos, mínimo 5). `forceHalfEnd` + `setup.turnsPerHalf` para o relógio real.
 - **`/marcar [mensagem]`**: o capitão da edição em andamento marca o cargo da própria escola no canal onde está (se puder escrever nele; 2 min entre marcações). Vale para toda edição.
@@ -341,6 +341,12 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 ## Teto próprio dos traços (26/12/2026)
 
 - O bônus fixo dos traços virou uma fonte própria (`traco`, até +2) em `MOD_CAPS`. Antes entrava no teto de +3 das habilidades, e com passiva ou técnica parte dele sumia. O total continua em +6. O Ritmo (drible seguido) segue nas habilidades, venha do traço ou da linhagem.
+
+## Chance na tela e campo oficial maior (26/12/2026)
+
+- **Chance**: `chances.ts` usa as mesmas passivas, traços, equipamento e estados da rolagem. A tela calcula numa cópia da partida já com o movimento, o apoio, o Fluxo e a técnica do plano (`atRoll`). Reação armada do adversário não aparece: é segredo dele. `test/chance-na-tela.test.ts` compara com a rolagem em 40 partidas.
+- **Prévias**: fôlego no fim do turno (`folegoAfter`) e casa onde o drible termina.
+- **Campo 6v6**: 19 de comprimento; formações prontas avançaram 1 casa e as posições salvas pelos capitães continuam valendo. Simulador (gols por jogo): nível 20 de 2,4 para 1,6; nível 40 de 6,2 para 4,5. O 5v5 ficou como estava: no nível baixo os gols, já poucos, cairiam quase à metade.
 
 ## Assistências à vista (22/12/2026)
 

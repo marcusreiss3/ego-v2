@@ -344,7 +344,7 @@ export async function escalacaoArt(repo: Repo, ev: EventRow, time: string): Prom
 export async function posicoesArt(repo: Repo, ev: EventRow, time: string, sel: string): Promise<Buffer[]> {
   const e = getRegionalTeam(time)!, cor = corEscola(time), l = repo.events.lineupOf(ev.id, time), spots = repo.events.spotsOf(ev.id, time);
   const m = getMode(EVENT_RULES.mode), meio = Math.floor(m.width / 2), gy = Math.floor(m.height / 2);
-  const cw = 66, ch = 42, x0 = MARG, y0 = 178, w = cw * (meio + 1), h = ch * m.height;
+  const cw = Math.floor(594 / (meio + 1)), ch = 42, x0 = MARG, y0 = 178, w = cw * (meio + 1), h = ch * m.height;
   const t = new Tela(LARG, y0 + h + 34, cor).cortar(156).cenario(null).cabecalho(`escola-${time}`, "Onde cada um começa", `Posições · ${e.name}`);
   const fio = `stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="3" fill="none"`;
   let campo = `<clipPath id="cp"><rect x="${x0}" y="${y0}" width="${w}" height="${h}"/></clipPath><g clip-path="url(#cp)">`;

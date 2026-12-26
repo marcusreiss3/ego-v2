@@ -41,7 +41,7 @@ export const REGIONAL_TEAMS: RegionalTeam[] = [
 export const getRegionalTeam = (id: string) => REGIONAL_TEAMS.find((t) => t.id === id);
 
 export const EVENT_RULES = {
-  /** Modo das partidas oficiais: 5 na linha + goleiro, campo 17×13. */
+  /** Modo das partidas oficiais: 5 na linha + goleiro, campo 19×13. */
   mode: '6v6' as ModeId,
   /** Jogadores por equipe: os 6 lugares do 6v6. Vaga que sobra, um bot da escola completa. */
   teamMax: 6,

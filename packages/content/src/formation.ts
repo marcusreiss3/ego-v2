@@ -64,8 +64,8 @@ const p = (id: string, name: string, desc: string, ata: [number, number], pe: [n
 /** Formações prontas do campo oficial (6v6). */
 export const SPOT_PRESETS: SpotPreset[] = [
   { id: 'padrao', name: 'Padrão', desc: 'O desenho original do jogo', spots: defaultSpots('6v6') },
-  p('ofensiva', 'Ofensiva', 'Todo mundo adiantado', [7, 6], [7, 2], [7, 10], [5, 6], [4, 6]),
-  p('retranca', 'Retranca', 'Time recuado perto da área', [5, 6], [4, 3], [4, 9], [3, 6], [2, 6]),
-  p('pontas', 'Pelas pontas', 'Pontas bem abertos', [7, 6], [6, 0], [6, 12], [5, 6], [3, 6]),
-  p('meio', 'Pelo meio', 'Time fechado no centro', [7, 6], [6, 4], [6, 8], [5, 6], [3, 6]),
+  p('ofensiva', 'Ofensiva', 'Todo mundo adiantado', [8, 6], [8, 2], [8, 10], [6, 6], [5, 6]),
+  p('retranca', 'Retranca', 'Time recuado perto da área', [6, 6], [5, 3], [5, 9], [4, 6], [2, 6]),
+  p('pontas', 'Pelas pontas', 'Pontas bem abertos', [8, 6], [7, 0], [7, 12], [6, 6], [3, 6]),
+  p('meio', 'Pelo meio', 'Time fechado no centro', [8, 6], [7, 4], [7, 8], [6, 6], [3, 6]),
 ];

@@ -29,7 +29,7 @@ describe('chute de longe', () => {
   it('cada casa depois de 5 tira 3; de perto nada muda', () => {
     const s = match('longe');
     const p = getPlayer(s, 'A1');
-    const base = (d: number) => ((p.pos = { x: 16 - d, y: 6 }), shotBase(modeOf(s), p, 1, false, s) - p.attrs.finalizacao);
+    const base = (d: number) => ((p.pos = { x: 18 - d, y: 6 }), shotBase(modeOf(s), p, 1, false, s) - p.attrs.finalizacao);
     expect([2, 3, 5, 6, 8].map((d) => base(d) + 0)).toEqual([0, -1, -3, -6, -12]);
   });
 });

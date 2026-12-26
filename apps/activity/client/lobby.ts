@@ -454,7 +454,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
   const p = msg.profile;
   const root = $("lobby");
   const busy = msg.phase === "match";
-  const modeBtn = (m: ModeId) => `<button class="seg${pick.mode === m ? " on" : ""}" data-mode="${m}" ${m === "6v6" ? `title="5 na linha + goleiro · campo oficial dos eventos (17×13)"` : ""}>${m === "6v6" ? "5+G" : m}</button>`;
+  const modeBtn = (m: ModeId) => `<button class="seg${pick.mode === m ? " on" : ""}" data-mode="${m}" ${m === "6v6" ? `title="5 na linha + goleiro · campo oficial dos eventos (19×13)"` : ""}>${m === "6v6" ? "5+G" : m}</button>`;
   const kindBtn = (k: "bots" | "jogadores", label: string) => `<button class="seg${pick.kind === k ? " on" : ""}" data-kind="${k}">${label}</button>`;
   const campoBtn = (a: Area) => `<button class="campo c-${a}${pick.campo === a ? " on" : ""}" data-campo="${a}" title="${CAMPO_INFO[a].desc}" style="background-image:linear-gradient(180deg,rgba(6,9,20,.05) 35%,rgba(6,9,20,.92)),url(/arenas/mini-${a}.webp)"><img src="/arenas/emblema-${a}.webp" alt=""><b>${CAMPO_INFO[a].nome}</b><small>${CAMPO_INFO[a].desc}</small></button>`;
   const diffBtn = (d: BotDifficulty) => {

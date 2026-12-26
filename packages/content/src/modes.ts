@@ -107,11 +107,12 @@ export const MODES: Record<ModeId, ModeConfig> = {
       { slot: '4', role: 'zagueiro', pos: { x: 3, y: 5 }, number: 4 },
     ],
   },
-  // campo oficial dos eventos: 5 na linha + goleiro (até 10 jogadores de linha humanos), proporcionalmente maior
+  // campo oficial dos eventos: 5 na linha + goleiro (até 10 jogadores de linha humanos), proporcionalmente maior.
+  // Comprimento 19 (era 17): do meio-campo até a cara do gol dava uma corrida só. Com 21 os gols caíam quase à metade.
   '6v6': {
     id: '6v6',
     outfield: 5,
-    width: 17,
+    width: 19,
     height: 13,
     goalRows: [5, 6, 7],
     areaDepth: 3,
@@ -125,10 +126,10 @@ export const MODES: Record<ModeId, ModeConfig> = {
     keeperBonus: 0,
     adjacentInterceptPenalty: -4,
     formation: [
-      { slot: '1', role: 'atacante', pos: { x: 7, y: 6 }, kickoff: { x: 8, y: 6 }, number: 9 },
-      { slot: '2', role: 'ponta', pos: { x: 6, y: 2 }, number: 11 },
-      { slot: '3', role: 'ponta', pos: { x: 6, y: 10 }, number: 7 },
-      { slot: '4', role: 'meia', pos: { x: 4, y: 6 }, number: 8 },
+      { slot: '1', role: 'atacante', pos: { x: 8, y: 6 }, kickoff: { x: 9, y: 6 }, number: 9 },
+      { slot: '2', role: 'ponta', pos: { x: 7, y: 2 }, number: 11 },
+      { slot: '3', role: 'ponta', pos: { x: 7, y: 10 }, number: 7 },
+      { slot: '4', role: 'meia', pos: { x: 5, y: 6 }, number: 8 },
       { slot: '5', role: 'zagueiro', pos: { x: 3, y: 6 }, number: 4 },
     ],
   },
