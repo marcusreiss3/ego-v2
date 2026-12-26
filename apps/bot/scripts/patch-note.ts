@@ -23,8 +23,8 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.6";
-const SUBTITULO = "Prévia do drible e do fôlego, chances mais fiéis, goleiro mais firme e campo oficial maior.";
+const VERSAO = "Update Especial: Tag do EGO";
+const SUBTITULO = "Use a tag do servidor no perfil e receba prêmios por dias seguidos.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
 const DESDE = "74b281b";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
@@ -40,7 +40,7 @@ const DESDE = "74b281b";
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
 /** Capa (imagem webp/png/jpg) logo abaixo do título da primeira mensagem, ex.: "assets/art/anuncio-temporada-1.webp" (de apps/bot). Vazio = sem capa. */
-const CAPA = "";
+const CAPA = "assets/art/anuncio-tag.webp";
 /** Aviso extra antes do rodapé. Vazio = sem ele. */
 const AVISO = "";
 
@@ -59,32 +59,23 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "acao-chute", titulo: "Antes de confirmar a jogada", linhas: [
-    "[+] {acao-drible} **Drible:** o campo mostra **em que casa cada tipo termina** antes de você escolher.",
-    "[+] {folego} **Fôlego:** a placa mostra com quanto você **termina o turno**. Exemplo: **40 → 32**.",
-    "[~] **Chance mais fiel:** drible, desarme, passe e chute agora contam passivas, traços, equipamento, técnicas, apoio e Fluxo **dos dois lados**.",
-    "[+] As **técnicas** mostram a chance já com o bônus delas.",
-    "[~] No chute, a chance ainda não conta se o goleiro vai **adivinhar o canto**.",
+  { icone: "calendario-evento", titulo: "Prêmios por dias seguidos", linhas: [
+    "[+] {giro} **2 dias:** 1 giro de linhagem",
+    "[+] {moeda-premium} **7 dias:** 50 Ego Shards + 1 giro de linhagem",
+    "[+] {fluxo} **14 dias:** 75 Ego Shards + 1 giro de Flow",
+    "[+] {pacote-bolsa} **21 dias:** 100 Ego Shards + 1 giro de linhagem",
+    "[+] {trofeu-regional} **30 dias:** 150 Ego Shards + 2 giros de linhagem + 1 giro de traço",
+    "[+] Completou **30 dias**? Todos os prêmios **valem de novo**.",
   ] },
-  { icone: "luvas-goleiro", titulo: "Goleiro contra drible", linhas: [
-    "[~] O goleiro agora segura o drible com a **média de Defesa e Reflexo**. Se a Defesa for maior que a média, vale a Defesa.",
-    "[+] Ele também ganha **+2** nessa disputa. Driblar o goleiro ficou **mais difícil**.",
+  { icone: "apito", titulo: "Como participar", linhas: [
+    "[+] Toque na tag **EGO** ao lado do nome de alguém e escolha usar. Também dá em **Configurações → Perfil → Tag do servidor**.",
+    "[+] Use o novo comando `/tag` para começar a contar na hora e ver quanto falta para o próximo prêmio.",
+    "[+] O prêmio **cai sozinho**, com aviso por DM.",
   ] },
-  { icone: "ficha-traco", titulo: "Traços", linhas: [
-    "[~] O bônus dos traços tem **teto próprio de +2**. Antes ele dividia o teto de **+3** com passivas e técnicas, e parte podia se perder.",
-    "[~] O limite total da rolagem continua em **+6**.",
-  ] },
-  { icone: "bola", titulo: "Campo oficial maior", linhas: [
-    "[~] O campo **5+G**, dos Regionais, passou de **17 para 19 casas** de comprimento. Fica mais difícil sair do meio e chegar na cara do gol numa corrida só.",
-    "[~] Nas **formações prontas**, quase todo mundo começa **uma casa à frente**. As posições que o capitão já salvou **continuam valendo**: confira no `/evento`.",
-    "[~] Os campos de **3v3, 4v4 e 5v5** não mudaram.",
-  ] },
-  { icone: "portal", titulo: "Perfil e correções", linhas: [
-    "[+] **Ajustar foto:** no portal, aba Jogador, mova e aproxime a imagem do personagem. Vale no `/perfil`, no portal e nas partidas.",
-    "[+] O `/perfil` mostra a **moldura equipada** em volta da foto.",
-    "[~] **Corrigido:** no celular, tocar no adversário escolhia o tipo de drible sozinho.",
-    "[~] **Corrigido:** a recarga das técnicas travava **1 turno a mais**.",
-    "[~] **Corrigido:** o **Passo a Mais** do Bachira agora soma a casa depois do drible.",
+  { icone: "relogio", titulo: "Bom saber", linhas: [
+    "[+] **Já usava a tag?** A contagem começa hoje para todo mundo.",
+    "[+] Mais de **24 horas** sem a tag, e a contagem recomeça.",
+    "[+] Ainda sem ficha? Os giros ficam **guardados** até ela ser aprovada.",
   ] },
 ];
 
