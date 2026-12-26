@@ -273,6 +273,21 @@ export const LANCAMENTOS: Lancamento[] = [
   },
   // pedido do dono (25/12/2026)
   ...SALARIOS_25_12.map((s) => salarioStaff('2026-12-25', s)),
+  {
+    // pedido do dono (26/12/2026): o Discord limitou a conta da Amity por spam; ela segue em outra, com tudo copiado, e
+    // assume a própria vaga nos Regionais em andamento. A conta limitada fica como está
+    id: 'copia-conta-amity',
+    aplicar(repo) {
+      const [de, para] = ['1526021688838324360', '1569822965921488897'];
+      const r = repo.copyAccount(de, para);
+      if (!r.ok) return `NÃO copiada: ${r.error}`;
+      const feito = `nível ${r.character.level}, ${r.items} item(ns), ${r.character.coins} moedas e ${r.shards} Ego Shards copiados`;
+      const ev = repo.events.active();
+      if (!ev || !repo.events.entryOf(ev.id, de)) return `${feito}; sem vaga nos Regionais para passar`;
+      const v = repo.events.replacePlayer(ev.id, de, para);
+      return v.ok ? `${feito}; vaga na ${v.team} passada` : `${feito}; vaga NÃO passada (${v.error})`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */

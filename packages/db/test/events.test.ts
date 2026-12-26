@@ -583,6 +583,7 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.replacePlayer(id, luck, 'dois').ok).toBe(false); // já inscrito
     expect(repo.events.replacePlayer(id, luck, 'sem-ficha').ok).toBe(false);
     const antes = repo.events.lineupOf(id, 'ichigan');
+    repo.setSetting('lancamento:copia-conta-amity', '1'); // depois a vaga passou para a conta nova dela (copia-conta.test.ts)
 
     expect(aplicarLancamentos(repo).join('\n')).toContain('troca-regionais-luck-amity: Amity na ichigan; capitania: DOIS');
     expect(repo.events.entryOf(id, luck)).toBeNull();

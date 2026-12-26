@@ -324,6 +324,8 @@ export interface Repo {
   dropsSince(id: number): { id: number; discordId: string; source: string; data: string; createdAt: number }[];
   lastDropId(): number;
   deleteCharacter(discordId: string): void;
+  /** Copia tudo do jogador para outra conta sem ficha; a de origem fica como está. Não copia pagamentos, boosts nem o histórico de partidas. */
+  copyAccount(from: string, to: string): { ok: true; character: CharacterRow; shards: number; items: number } | { ok: false; error: string };
   /** [Testes] Libera tudo (nível máximo, linhagens, Flows, itens, materiais, Ego Shards). Guarda antes uma cópia para testReset. */
   testUnlock(discordId: string): ForgeResult;
   /** [Testes] Volta ao estado de antes do testUnlock (ficha, itens, maestria, moedas e Ego Shards). */
@@ -1177,6 +1179,55 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         for (const t of ['lineage_mastery', 'mastery_daily', 'mastery_reward', 'mission_progress', 'progress_event', 'training_session', 'rp_daily', 'active_match'])
           db.prepare(`DELETE FROM ${t} WHERE discord_id = ?`).run(discordId);
         db.prepare("UPDATE training_cycle SET status = 'abandoned', ended_at = ?, end_reason = 'ficha resetada' WHERE discord_id = ? AND status IN ('active', 'pending')").run(now(), discordId);
+      });
+    },
+
+    copyAccount(from, to) {
+      return tx(() => {
+        const origem = getStmt.get(from) as { data: string } | undefined;
+        if (!origem) return { ok: false as const, error: 'A conta de origem não tem ficha de jogo.' };
+        if (from === to || repo.getCharacter(to) || repo.fichas.pendingOf(to)) return { ok: false as const, error: 'A conta de destino já tem ficha.' };
+        const t = now();
+        const linhas = (table: string, extra = '') => db.prepare(`SELECT * FROM ${table} WHERE discord_id = ?${extra}`).all(from) as Record<string, never>[];
+        const inserir = (table: string, row: Record<string, unknown>) => {
+          const cols = Object.keys(row);
+          return db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...(Object.values(row) as never[]));
+        };
+        // cada peça ganha um id novo; a ficha (equipamento e builds) passa a apontar para ele
+        const itens = linhas('item') as unknown as { id: string; data: string; created_at: number }[];
+        let data = origem.data;
+        for (const it of itens) {
+          const id = crypto.randomUUID();
+          data = data.replaceAll(JSON.stringify(it.id), JSON.stringify(id));
+          insItem.run(id, to, JSON.stringify({ ...JSON.parse(it.data), id }), it.created_at);
+        }
+        const c = normalize({ ...(JSON.parse(data) as CharacterRow), discordId: to });
+        upsertAccount.run(to, c.name, t);
+        repo.saveCharacter(c);
+        const motivo = `cópia da conta ${from}`;
+        if (c.coins) ledgerStmt.run(to, 'coins', c.coins, c.coins, motivo, t);
+        const shards = shardBalance(from);
+        const tinha = shardBalance(to);
+        if (shards) ledgerStmt.run(to, 'shards', shards, tinha + shards, motivo, t);
+        // inclui o que já foi resgatado ou pago, para nada render de novo na conta nova
+        for (const table of ['lineage_mastery', 'mastery_daily', 'mastery_reward', 'mission_progress', 'progress_event', 'rp_daily', 'tutorial', 'code_redeem', 'cosmetic_owned', 'cosmetic_equipped', 'pass_progress', 'pass_xp_event', 'pass_claim', 'ficha_trait']) {
+          const rows = linhas(table);
+          db.prepare(`DELETE FROM ${table} WHERE discord_id = ?`).run(to);
+          for (const r of rows) inserir(table, { ...r, discord_id: to });
+        }
+        for (const { id: _id, ...r } of linhas('ficha_roll')) inserir('ficha_roll', { ...r, discord_id: to });
+        for (const { id, ...r } of linhas('training_cycle', " AND status IN ('active', 'pending')")) {
+          const novo = Number(inserir('training_cycle', { ...r, discord_id: to }).lastInsertRowid);
+          for (const s of linhas('training_session').filter((x) => x.cycle_id === id)) inserir('training_session', { ...s, cycle_id: novo, discord_id: to });
+        }
+        // a aparência só pode ter uma dona: a chave da cópia leva a conta junto
+        const f = repo.fichas.approvedOf(from);
+        repo.fichas.deleteDraft(to);
+        if (f) {
+          const { id: _id, ...r } = linhas('ficha').find((x) => Number(x.id) === f.id)!;
+          inserir('ficha', { ...r, discord_id: to, appearance_key: `${f.appearanceKey}#${to}`, review_channel: null, review_message: null });
+        }
+        return { ok: true as const, character: repo.getCharacter(to)!, shards, items: itens.length };
       });
     },
 
