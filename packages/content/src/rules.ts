@@ -49,6 +49,11 @@ export const SHOT = {
   keeperCritReposicao: 2,
 } as const;
 
+export const DRIBBLE = {
+  /** Vantagem do goleiro contra drible: passar por ele é gol quase certo. */
+  keeperBase: 2,
+} as const;
+
 /** Falta no desarme errado dentro da própria área: vira pênalti. Falha crítica no dado é sempre falta. */
 export const FOUL = {
   tackle: 0.35,

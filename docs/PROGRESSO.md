@@ -336,7 +336,7 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 ## Drible no goleiro (26/12/2026)
 
-- O goleiro segura o drible com a **média de Defesa e Reflexo**, ou só com a Defesa se ela for maior (`dribbleGuard`). Antes era só a Defesa, baixa nos bots, e driblar o goleiro rendia mais gol que chutar. Vale para bots e humanos; jogador de linha continua com a Defesa.
+- O goleiro segura o drible com a **média de Defesa e Reflexo**, ou só com a Defesa se ela for maior, mais 2 (`dribbleGuard`, `DRIBBLE.keeperBase`). Antes era só a Defesa, baixa nos bots, e driblar o goleiro rendia mais gol que chutar. Vale para bots e humanos; jogador de linha continua com a Defesa.
 
 ## Assistências à vista (22/12/2026)
 

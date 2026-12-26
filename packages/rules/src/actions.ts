@@ -1,6 +1,6 @@
 // Resolução das ações (docs/PLANO.md 3.3–3.8) com passivas, reações e técnicas (seção 7).
 
-import { FLOW, FOUL, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
+import { DRIBBLE, FLOW, FOUL, PASS, SHOT, getTechnique, type AttrKey, type ModeConfig, type RollTag, type Trigger } from '@ego/content';
 import { capMods, check, opposed, rollDie, type Adv, type Mod, type Side } from './dice';
 import { applyEffects, applyStatus, effectiveTech, hasSpecial, ignores, markedCellBonus, passiveAfterRoll, rangeBonus } from './effects';
 import {
@@ -569,11 +569,11 @@ export const DRIBBLE_INFO: Record<DribbleType, { attr: AttrKey; base: number; la
 };
 
 /**
- * Atributo que segura um drible: Defesa. O goleiro usa a média de Defesa e Reflexo (ou só a Defesa, se ela for maior):
- * com Defesa pura, driblar o goleiro valia mais que chutar.
+ * Atributo que segura um drible: Defesa. O goleiro usa a média de Defesa e Reflexo (ou só a Defesa, se ela for maior)
+ * mais DRIBBLE.keeperBase: com Defesa pura, driblar o goleiro rendia bem mais que chutar.
  */
 export const dribbleGuard = (o: PlayerState): number =>
-  o.keeper ? Math.max(o.attrs.defesa, Math.round((o.attrs.defesa + o.attrs.reflexo) / 2)) : o.attrs.defesa;
+  o.keeper ? Math.max(o.attrs.defesa, Math.round((o.attrs.defesa + o.attrs.reflexo) / 2)) + DRIBBLE.keeperBase : o.attrs.defesa;
 
 /** Casa onde o driblador termina (null = esse drible não cabe aqui). */
 export function dribbleDest(s: MatchState, m: ModeConfig, p: PlayerState, o: PlayerState, type: DribbleType): Cell | null {

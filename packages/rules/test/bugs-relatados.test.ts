@@ -84,11 +84,11 @@ describe('drible no goleiro', () => {
 });
 
 describe('Defesa e Reflexo contra drible', () => {
-  it('goleiro usa a média (nunca menos que a Defesa); jogador de linha, só a Defesa', () => {
+  it('goleiro usa a média (nunca menos que a Defesa) +2; jogador de linha, só a Defesa', () => {
     const s = match();
     const k = s.players.find((p) => p.keeper && p.team === 'B')!, z = getPlayer(s, 'B1');
     const segura = (p: typeof k, defesa: number, reflexo: number) => { Object.assign(p.attrs, { defesa, reflexo }); return dribbleGuard(p); };
-    expect([segura(k, 6, 10), segura(k, 6, 9), segura(k, 14, 8)]).toEqual([8, 8, 14]);
+    expect([segura(k, 6, 10), segura(k, 6, 9), segura(k, 14, 8)]).toEqual([10, 10, 16]);
     expect(segura(z, 6, 20)).toBe(6);
   });
 

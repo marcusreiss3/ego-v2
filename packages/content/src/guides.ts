@@ -260,7 +260,7 @@ export const GUIDES: Guide[] = [
         [ATTR_LABEL.velocidade, 'Casas de movimento por turno.'],
         [ATTR_LABEL.defesa, 'Desarmes, interceptações, bloqueios e segurar dribles (o goleiro soma o Reflexo nessa conta).'],
         [ATTR_LABEL.fisico, 'Disputas de corpo, proteção, fôlego máximo e recuperação.'],
-        [ATTR_LABEL.reflexo, 'Defesas do goleiro contra chutes e cabeçadas. Contra drible, ele usa a média de Defesa e Reflexo.'],
+        [ATTR_LABEL.reflexo, 'Defesas do goleiro contra chutes e cabeçadas. Contra drible, ele usa a média de Defesa e Reflexo, com +2.'],
       ] },
       { t: 'h', text: 'Pontos e tetos' },
       { t: 'list', items: [
@@ -794,7 +794,7 @@ export const GUIDES: Guide[] = [
         'O goleiro só anda dentro da própria área (exceto com passivas ou técnicas que aumentam a saída).',
         '**Ler**: marca a zona do chute que você espera. Acertou a zona: +4 na defesa; zona oposta: −4. Sem ler, a leitura é automática.',
         '**Repor**: passe com +1. **Comandar**: move um defensor 1 casa ou dá +1 na próxima reação dele.',
-        '**Contra drible, o goleiro usa a média de Defesa e Reflexo** (ou só a Defesa, se ela for maior). Se for driblado em distância de chute, o atacante já finaliza para o gol vazio com +5 e o goleiro não reage; só quem estiver na linha pode bloquear. O giro de proteção não passa pelo goleiro.',
+        '**Contra drible, o goleiro usa a média de Defesa e Reflexo** (ou só a Defesa, se ela for maior), com **+2**. Se for driblado em distância de chute, o atacante já finaliza para o gol vazio com +5 e o goleiro não reage; só quem estiver na linha pode bloquear. O giro de proteção não passa pelo goleiro.',
         'Na linha do gol, o goleiro tem +2 de base. Ganhou por pouco? Espalma em vez de segurar.',
         'Goleiro humano entra no rodízio de turnos; goleiro bot só age com a bola nas mãos (e nas reações).',
         'Só goleiro usa **luvas**. Nos eventos, goleiro só pode ser escalado no gol.',
