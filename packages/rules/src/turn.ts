@@ -281,6 +281,12 @@ function payTech(p: PlayerState, def: TechDef, slot: TechSlot, s: MatchState): v
 /** Efeitos que não são bônus de jogada (estado, mover, recurso, marcar casa...). */
 const immediate = (effects: Effect[]) => effects.filter((e) => !['bonus', 'vantagem', 'desvantagemAlvo', 'ignorar', 'aoSucesso', 'aoFalhar'].includes(e.k));
 
+/** Drible que uma técnica de drible usa: o pedido, se couber; senão o primeiro que cabe (undefined = nenhum). */
+export function techDribble(s: MatchState, p: PlayerState, o: PlayerState, wanted?: DribbleType): DribbleType | undefined {
+  const types = (['finta', 'corte', 'arrancada', 'caneta', 'chapeu', 'giro'] as DribbleType[]).filter((t) => dribbleDest(s, modeOf(s), p, o, t));
+  return wanted && types.includes(wanted) ? wanted : types[0];
+}
+
 function runTech(ctx: Ctx, p: PlayerState, id: string, slot: TechSlot, params: { target?: string; cell?: Cell; zone?: Zone; type?: DribbleType }): string {
   const s = ctx.s;
   const def = effectiveTech(p, id)!;
@@ -322,9 +328,7 @@ function runTech(ctx: Ctx, p: PlayerState, id: string, slot: TechSlot, params: {
       break;
     case 'drible': {
       const o = getPlayer(s, params.target!);
-      const types = (['finta', 'corte', 'arrancada', 'caneta', 'chapeu', 'giro'] as DribbleType[]).filter((t) => dribbleDest(s, ctx.m, p, o, t));
-      const type = params.type && types.includes(params.type) ? params.type : types[0];
-      summary = doDribble(ctx, p, type, params.target!, extra);
+      summary = doDribble(ctx, p, techDribble(s, p, o, params.type)!, params.target!, extra);
       break;
     }
     case 'desarme':
@@ -669,6 +673,14 @@ export function sanitizeTurn(s: MatchState, input: TurnInput): TurnInput {
   return { move, sprint: sprint && !!move, action: ok ? input.action : { kind: 'nada' }, flow, support, arm };
 }
 
+/** Fôlego da ação: andar custa por casa; parado e sem fazer nada = descanso; marcar/pedir/ler recuperam um pouco. */
+function settleStamina(s: MatchState, p: PlayerState, input: TurnInput): void {
+  const resting = !input.move && input.action.kind === 'nada' && !input.support && !input.arm && !input.flow;
+  const walked = input.move && p.flags.movedTurn === s.turn ? p.flags.moved ?? 0 : 0;
+  if (resting) p.folego = clampFolego(p, p.folego + STAMINA.restBonus);
+  else p.folego = clampFolego(p, p.folego - actionStamina(input.action) - moveStamina(walked));
+}
+
 export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (s.finished) return { actor: s.actor, events: [], summary: 'Partida encerrada' };
   // simulação: pênalti pendente é batido pela IA (o servidor chama takePenalty com as escolhas)
@@ -691,11 +703,7 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   if (input.flow?.use === 'despertar') runTech(ctx, p, input.flow.tech, 'despertar', input.flow);
   if (input.support) runTech(ctx, p, input.support.tech, 'apoio', input.support);
   const summary = ctx.goal ? `GOL de ${p.name}` : resolveAction(ctx, p, input.action);
-  // fôlego da ação: andar custa por casa; parado e sem fazer nada = descanso; marcar/pedir/ler recuperam um pouco
-  const resting = !input.move && input.action.kind === 'nada' && !input.support && !input.arm && !input.flow;
-  const walked = input.move && p.flags.movedTurn === s.turn ? p.flags.moved ?? 0 : 0;
-  if (resting) p.folego = clampFolego(p, p.folego + STAMINA.restBonus);
-  else p.folego = clampFolego(p, p.folego - actionStamina(input.action) - moveStamina(walked));
+  settleStamina(s, p, input);
   if (input.arm && !ctx.goal) {
     const def = effectiveTech(p, input.arm)!;
     if (p.folego >= def.cost) {
@@ -749,6 +757,35 @@ export function applyTurn(s: MatchState, raw: TurnInput): TurnResult {
   }
   if (!ctx.goal) advanceActor(s);
   return { actor: p.id, events: ctx.ev, summary };
+}
+
+/**
+ * Fôlego com que o jogador da vez termina o turno se confirmar `raw` (a tela mostra antes de enviar). Segue a ordem do
+ * applyTurn numa cópia da partida, com a recuperação do começo do turno. Fica de fora o que depende do dado: o gol
+ * (+10 para todos) e os efeitos de acertar ou errar.
+ */
+export function folegoAfter(match: MatchState, raw: TurnInput): number {
+  const s = structuredClone(match);
+  const ctx: Ctx = { s, m: modeOf(s), rng: () => 0.5, ev: [], goal: null, ok: null };
+  const p = getPlayer(s, s.actor);
+  startOfTurn(s, p);
+  checkFlow(ctx, p);
+  const input = sanitizeTurn(s, raw);
+  if (input.move) doMove(ctx, p, input.move, !!input.sprint);
+  const tech = (id: string, slot: TechSlot) => {
+    const def = effectiveTech(p, id)!;
+    payTech(p, def, slot, s);
+    applyEffects(s, p, def.effects.filter((e) => e.k === 'recurso'), { label: def.name }, () => {}, () => {});
+  };
+  if (input.flow?.use === 'despertar') tech(input.flow.tech, 'despertar');
+  if (input.support) tech(input.support.tech, 'apoio');
+  if (input.action.kind === 'tecnica') tech(input.action.tech, 'acao');
+  settleStamina(s, p, input);
+  if (input.arm) {
+    const { cost } = effectiveTech(p, input.arm)!;
+    if (p.folego >= cost) p.folego -= cost;
+  }
+  return p.folego;
 }
 
 export { holderOf };

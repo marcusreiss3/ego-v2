@@ -85,7 +85,7 @@ export const LENDARIAS = [
       },
     ],
     techniques: [
-      { key: 'carrinho', name: 'Carrinho Implacável', kind: 'acao', base: 'desarme', cost: 25, cooldown: 3, desc: 'Carrinho +2: se acertar, o adversário cai; se errar, quem cai é você.', effects: [{ k: 'bonus', roll: 'desarme', value: 2 }, { k: 'aoSucesso', efeitos: [{ k: 'estado', alvo: 'alvo', estado: 'caido', turnos: 1 }] }] },
+      { key: 'carrinho', name: 'Carrinho Implacável', kind: 'acao', base: 'desarme', cost: 25, cooldown: 3, desc: 'Carrinho +2: se acertar, o adversário cai. Se errar, quem cai é você, a não ser que tenha Corpo Inquebrável.', effects: [{ k: 'bonus', roll: 'desarme', value: 2 }, { k: 'aoSucesso', efeitos: [{ k: 'estado', alvo: 'alvo', estado: 'caido', turnos: 1 }] }] },
       { key: 'sombra', name: 'Sombra Colada', kind: 'apoio', target: 'adversario', range: 1, cost: 15, cooldown: 2, desc: 'Marca um adversário colado e ganha +1 no próximo desarme.', effects: [{ k: 'estado', alvo: 'alvo', estado: 'marcado' }, { k: 'bonus', roll: 'desarme', value: 1 }] },
       { key: 'conducao', name: 'Condução Teimosa', kind: 'acao', base: 'drible', cost: 20, cooldown: 3, desc: 'Drible com vantagem.', effects: [{ k: 'vantagem', roll: 'drible' }] },
     ],

@@ -1192,6 +1192,14 @@ export class Stage {
     this.markers.add(g);
   }
 
+  /** Casa onde o drible termina se der certo, com o nome do drible em cima. */
+  landing(c: Cell, text: string) {
+    this.tile(c, "#f5c542", 0.6);
+    const label = textSprite(text, { bg: "#f5c542", color: "#111", size: 36 });
+    label.position.copy(cellToWorld(c, 1));
+    this.markers.add(label);
+  }
+
   // ---------- picking ----------
 
   private ray = new THREE.Raycaster();

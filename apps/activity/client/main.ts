@@ -4,7 +4,9 @@ import {
   DRIBBLE_INFO,
   actionOptions,
   dribbleChance,
+  dribbleDest,
   eq,
+  folegoAfter,
   foulRisk,
   getPlayer,
   hasStatus,
@@ -16,6 +18,7 @@ import {
   shotChance,
   sprintCost,
   tackleChance,
+  techDribble,
   techProblem,
   withPos,
   upcomingActors,
@@ -133,7 +136,7 @@ function setMove(move: Cell | null) {
   plan.move = move;
   // andar sozinho já pode ser confirmado
   if (!plan.action || plan.action.kind === "nada") plan.action = move ? { kind: "nada" } : null;
-  const ok = sanitizeTurn(s!, { move: plan.move, sprint: plan.sprint, action: plan.action ?? { kind: "nada" }, support: plan.support, arm: plan.arm, flow: plan.flow });
+  const ok = sanitizeTurn(s!, planInput());
   const caiu: string[] = [];
   if (plan.action && plan.action.kind !== "nada" && ok.action.kind === "nada") { caiu.push(actionName(plan.action)); plan.action = move ? { kind: "nada" } : null; }
   if (plan.support && !ok.support) { caiu.push(getTechnique(plan.support.tech)?.name ?? "Apoio"); plan.support = null; }
@@ -155,9 +158,12 @@ function pick(step: Step) {
   render();
 }
 
+/** O plano como o servidor recebe (sem ação escolhida = ficar). */
+const planInput = (): TurnInput => ({ move: plan.move, sprint: plan.sprint, action: plan.action ?? { kind: "nada" }, support: plan.support, arm: plan.arm, flow: plan.flow });
+
 function sendTurn() {
   if (!myTurn() || !ws || !plan.action) return;
-  const input: TurnInput = { move: plan.move, sprint: plan.sprint, action: plan.action, support: plan.support, arm: plan.arm, flow: plan.flow };
+  const input = planInput();
   ws.send(JSON.stringify({ type: "turn", input }));
   plan = freshPlan();
   closeMenus();
@@ -336,7 +342,27 @@ function render() {
   renderPlan();
   if (s) renderPenZones(s, pen, !animating, (zone) => sendMsg({ type: "pen", n: pen?.n, zone }));
   renderJogada();
+  renderFolego();
   drawCoach();
+}
+
+/** Barra de fôlego. Com algo na jogada, mostra também com quanto você termina o turno se confirmar. */
+function renderFolego() {
+  const p = me();
+  if (!p) return;
+  const max = p.folegoMax || 100;
+  const montou = !!(plan.move || plan.action || plan.support || plan.arm || plan.flow);
+  const depois = myTurn() && montou ? folegoAfter(s!, planInput()) : null;
+  const tier = staminaTier(depois ?? p.folego, max);
+  const aviso = tier === "cansado" || tier === "exausto" ? ` · ${STAMINA_TIER_LABEL[tier]}` : "";
+  $("folegoN").textContent = `${Math.round(p.folego)}${depois === null ? "" : ` → ${Math.round(depois)}`}/${max}${aviso}`;
+  $("folegoN").title = depois === null ? "" : "Fôlego no fim do turno se você confirmar, já com a recuperação do começo do turno";
+  const bar = $("folego");
+  bar.dataset.tier = tier;
+  const w = (v: number) => `${Math.min(100, (v / max) * 100)}%`;
+  // cheio = o que sobra; claro = o que a jogada gasta (ou o que recupera)
+  (bar.firstElementChild as HTMLElement).style.width = w(Math.min(p.folego, depois ?? p.folego));
+  (bar.lastElementChild as HTMLElement).style.width = depois === null ? "0" : w(Math.abs(p.folego - depois));
 }
 
 function renderPlan() {
@@ -456,7 +482,11 @@ function renderPlan() {
     if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, def.name, "#7c5cff"); }
     if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, def.name, "#7c5cff"); }
   }
-  if (plan.step === "ready") text = "Jogada pronta: confira e confirme";
+  if (plan.step === "ready") {
+    text = "Jogada pronta: confira e confirme";
+    const d = dribleDoPlano();
+    if (d) stage.landing(d.cell, d.nome);
+  }
   hint.textContent = text;
   hint.classList.add("show");
 }
@@ -482,11 +512,35 @@ function openPassMenu() {
   ]);
 }
 
+/** Drible montado no plano (básico ou de técnica): nome e casa onde termina se der certo. */
+function dribleDoPlano(): { nome: string; cell: Cell } | null {
+  const a = plan.action;
+  const p = me()!;
+  if (a?.kind !== "drible" && !(a?.kind === "tecnica" && a.target && getTechnique(a.tech)?.base === "drible")) return null;
+  return atPlan(() => {
+    const o = getPlayer(s!, a.target!);
+    const type = a.kind === "drible" ? a.type : techDribble(s!, p, o);
+    const cell = type ? dribbleDest(s!, getMode(s!.setup.mode), p, o, type) : null;
+    return cell && { nome: actionName(a), cell };
+  });
+}
+
 function openDribbleTypes(target: string) {
   const p = me()!;
   const o = atPlan(() => actionOptions(s!, p.id));
   const d = o.dribble.find((x) => x.target === target);
   if (!d) return;
+  // cada drible termina numa casa: mostra todas antes da escolha (os que param na mesma casa dividem a etiqueta)
+  const casas = new Map<string, { cell: Cell; nomes: string[] }>();
+  for (const t of d.types) {
+    const cell = atPlan(() => dribbleDest(s!, getMode(s!.setup.mode), p, getPlayer(s!, target), t));
+    if (!cell) continue;
+    const k = `${cell.x},${cell.y}`;
+    casas.set(k, { cell, nomes: [...(casas.get(k)?.nomes ?? []), DRIBBLE_INFO[t].label.split(" ")[0]] });
+  }
+  stage.clearMarkers();
+  if (plan.move) stage.ghost(plan.move, TEAM_COLOR[p.team]);
+  for (const { cell, nomes } of casas.values()) stage.landing(cell, nomes.join(" · "));
   showMenu(d.types.map((t: DribbleType) =>
     btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { icon: t, click: () => setAction({ kind: "drible", type: t, target }) }),
   ));
@@ -771,12 +825,8 @@ function renderHud(msg: StateMsg) {
       foto.dataset.lin = lin?.id ?? "";
       foto.style.backgroundImage = lin ? `url(/cutins/rosto/${lin.id}.webp)` : "";
     }
-    const fmax = p.folegoMax || 100;
-    const tier = staminaTier(p.folego, fmax);
-    $("folegoN").textContent = `${Math.round(p.folego)}/${fmax}${tier === "cansado" || tier === "exausto" ? ` · ${STAMINA_TIER_LABEL[tier]}` : ""}`;
-    $("folego").dataset.tier = tier;
+    renderFolego();
     $("fluxoN").textContent = p.fluxo >= FLOW.max ? "Cheio: pode usar" : `${Math.round(p.fluxo)}/${FLOW.max}`;
-    ($("folego").firstElementChild as HTMLElement).style.width = `${Math.min(100, (p.folego / fmax) * 100)}%`;
     ($("fluxo").firstElementChild as HTMLElement).style.width = `${p.fluxo}%`;
     $("fluxo").classList.toggle("full", p.fluxo >= FLOW.max);
   }
