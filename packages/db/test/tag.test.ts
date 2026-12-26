@@ -14,18 +14,18 @@ function mundo(ficha = true) {
 }
 
 describe('Tag do servidor', () => {
-  it('paga 2, 7, 14 e 30 dias uma vez cada, depois um bônus a cada 30', () => {
+  it('paga 2, 7, 14, 21 e 30 dias uma vez cada e repete tudo a cada 30', () => {
     const { t, db, com, shards } = mundo();
     const rolls = { ...db.getCharacter('a')!.freeRolls };
     const pagos: number[] = [];
-    for (let d = 0; d <= 90; d++) {
+    for (let d = 0; d <= 62; d++) {
       for (const p of db.tag.sync(com)) pagos.push(p.days);
       expect(db.tag.sync(com)).toEqual([]);
       t.now += DAY;
     }
-    expect(pagos).toEqual([2, 7, 14, 30, 60, 90]);
-    expect(shards()).toBe(50 + 75 + 150 + 100 + 100);
-    expect(db.getCharacter('a')!.freeRolls).toEqual({ linhagem: rolls.linhagem + 1 + 1 + 2 + 1 + 1, flow: rolls.flow + 1, traco: rolls.traco + 1 });
+    expect(pagos).toEqual([2, 7, 14, 21, 30, 32, 37, 44, 51, 60, 62]);
+    expect(shards()).toBe(375 * 2);
+    expect(db.getCharacter('a')!.freeRolls).toEqual({ linhagem: rolls.linhagem + 5 * 2 + 1, flow: rolls.flow + 2, traco: rolls.traco + 2 });
   });
 
   it('até 24 horas sem a tag a sequência continua; mais que isso recomeça', () => {
@@ -45,21 +45,29 @@ describe('Tag do servidor', () => {
     expect(db.tag.view('a')).toMatchObject({ on: true, days: 0, paid: 2 });
   });
 
-  it('tirar e voltar não paga a mesma marca de novo; o bônus de 30 dias volta a contar do zero', () => {
-    const { t, db, com, sem, shards } = mundo();
-    db.tag.sync(com);
-    t.now += 30 * DAY;
-    db.tag.sync(com);
-    expect(shards()).toBe(275);
-    db.tag.sync(sem);
-    t.now += 2 * DAY;
-    db.tag.sync(sem);
-    db.tag.sync(com);
-    t.now += 29 * DAY;
-    expect(db.tag.sync(com)).toEqual([]);
-    t.now += DAY;
-    expect(db.tag.sync(com)[0]).toMatchObject({ days: 30, reward: { shards: 100 } });
-    expect(shards()).toBe(375);
+  it('tirar e voltar não repete marca da volta aberta; fechar os 30 dias libera todas', () => {
+    const { t, db, com, sem } = mundo();
+    const dias = (n: number) => {
+      const pagos: number[] = [];
+      for (let d = 0; d < n; d++) {
+        for (const p of db.tag.sync(com)) pagos.push(p.days);
+        t.now += DAY;
+      }
+      return pagos;
+    };
+    const parar = () => {
+      db.tag.sync(sem);
+      t.now += 2 * DAY;
+      db.tag.sync(sem);
+    };
+    expect(dias(8)).toEqual([2, 7]);
+    parar();
+    expect(dias(8)).toEqual([]);
+    parar();
+    // recomeçou: 2 e 7 já foram pagas nesta volta; aos 30 ela fecha e as marcas voltam
+    expect(dias(33)).toEqual([14, 21, 30, 32]);
+    parar();
+    expect(dias(8)).toEqual([7]);
   });
 
   it('sem ficha: Shards na hora, giros esperam a ficha', () => {

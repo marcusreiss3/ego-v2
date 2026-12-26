@@ -2,7 +2,7 @@
 // A cada 10 minutos o bot vê, na lista de membros, quem está com a tag. O Discord não diz desde quando a pessoa usa: a
 // contagem começa quando o bot vê (ou na hora, com /tag). As recompensas caem sozinhas e chegam por DM.
 
-import { TAG_MARKS, TAG_RULES, tagNext, type BoostReward } from "@ego/content";
+import { TAG_LAP_DAYS, TAG_MARKS, TAG_RULES, tagNext, type BoostReward } from "@ego/content";
 import type { Repo, TagPayment, TagView } from "@ego/db";
 import { MessageFlags, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type User } from "discord.js";
 import { faixaFixa } from "./art/telas";
@@ -39,7 +39,7 @@ export async function tagInfoMessage() {
       premios: [
         { icone: "giro", texto: `Giro com ${TAG_MARKS[0].days} dias` },
         { icone: "moeda-premium", texto: `${TAG_MARKS.at(-1)!.reward.shards} Shards com ${TAG_MARKS.at(-1)!.days} dias` },
-        { icone: "relogio", texto: "Bônus todo mês" },
+        { icone: "relogio", texto: "Repete todo mês" },
       ],
     });
   const c = await comArte("tag-info", "Recompensas da Tag", draw, (art) => [
@@ -49,13 +49,13 @@ export async function tagInfoMessage() {
     text(
       `**${e("presente")} Dias seguidos com a tag**\n` +
         TAG_MARKS.map((m) => `**${dias(m.days)}** · ${premio(m.reward)}`).join("\n") +
-        `\n**A cada ${TAG_RULES.cycleDays} dias depois disso** · ${premio(TAG_RULES.cycleReward)}`,
+        `\n-# Completou ${TAG_LAP_DAYS} dias? As recompensas se repetem: ${TAG_MARKS.map((m) => TAG_LAP_DAYS + m.days).join(", ")} dias e assim por diante.`,
     ),
     sep(),
     text(
       `**${e("check-in")} Como recebe**\nÉ automático, com aviso por **DM**. Use **/tag** para começar a contar na hora e ver quanto falta.\n${USAR}\n` +
         "-# Os giros precisam da ficha aprovada: sem ela, ficam guardados até a aprovação.\n" +
-        "-# Mais de 24 horas sem a tag, e a contagem recomeça do zero. Cada marca paga uma vez por conta: recomeçar não paga de novo.",
+        "-# Mais de 24 horas sem a tag, e a contagem recomeça do zero. Recomeçar não paga de novo as marcas que você já recebeu nestes 30 dias: complete os 30 seguidos para todas valerem outra vez.",
     ),
   ]);
   return { components: [card(BRAND, c.parts)], files: c.files, attachments: [], flags: MessageFlags.IsComponentsV2 as const, allowedMentions: { parse: [] } };
@@ -82,10 +82,9 @@ export function tagCard(v: TagView, pago: TagPayment | null) {
     text(`**${e("relogio")} Próxima recompensa: ${dias(next.days)}**\n${premio(next.reward)}\n${bar(cheio, 10, 10)} ${v.days}/${next.days}${v.on && quando ? ` · <t:${quando}:R>` : ""}`),
     sep(),
     text(
-      `**${e("presente")} Marcas**\n` +
+      `**${e("presente")} Marcas${v.laps ? ` · ${v.laps + 1}ª volta` : ""}**\n` +
         TAG_MARKS.map((m) => `**${dias(m.days)}** · ${premio(m.reward)}${v.paid >= m.days ? ` · ${e("concluido")} recebida` : ""}`).join("\n") +
-        `\n**A cada ${TAG_RULES.cycleDays} dias depois disso** · ${premio(TAG_RULES.cycleReward)}\n` +
-        "-# As recompensas caem sozinhas. Cada marca paga uma vez por conta.",
+        `\n-# As recompensas caem sozinhas. Ao completar ${TAG_LAP_DAYS} dias, todas valem de novo.`,
     ),
   ]);
 }

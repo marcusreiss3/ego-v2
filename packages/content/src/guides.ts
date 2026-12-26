@@ -19,7 +19,7 @@ import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
 import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
 import { COSMETICS, COSMETIC_KINDS, DEFAULT_SHARD_PACKS } from './premium';
 import { PASS_DEFAULT_PRICE, PASS_LEVELS, PASS_XP_DEFAULT, PASS_XP_LABEL } from './battlepass';
-import { TAG_MARKS, TAG_RULES } from './tag';
+import { TAG_LAP_DAYS, TAG_MARKS } from './tag';
 import { ATTR_LABEL, type Rarity } from './types';
 
 // ---------- formato ----------
@@ -673,7 +673,7 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Recompensa', 'Como recebe'], rows: [
         ['Missões', 'Automático ao concluir (aviso por DM).'],
         ['Check-in diário', 'Botão no `/missoes`.'],
-        ['Tag do servidor', `Automático, com aviso por DM, com ${TAG_MARKS.map((m) => m.days).join(', ')} dias seguidos usando a tag EGO no perfil; depois, a cada ${TAG_RULES.cycleDays} dias. Acompanhe no \`/tag\`.`],
+        ['Tag do servidor', `Automático, com aviso por DM, com ${TAG_MARKS.map((m) => m.days).join(', ')} dias seguidos usando a tag EGO no perfil. Ao completar ${TAG_LAP_DAYS} dias, as recompensas se repetem. Acompanhe no \`/tag\`.`],
         ['Tutorial', 'Cai sozinha ao terminar as lições da Activity, uma vez por conta.'],
         ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
         ['XP de RP', 'Na hora, a cada mensagem válida.'],

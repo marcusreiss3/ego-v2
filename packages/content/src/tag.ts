@@ -1,5 +1,6 @@
-// Recompensas de quem usa a tag do servidor ao lado do nome. Conta em dias seguidos. Cada marca paga uma vez por conta
-// (tirar e voltar não paga de novo); depois da última, cai um bônus a cada 30 dias seguidos.
+// Recompensas de quem usa a tag do servidor ao lado do nome. Conta em dias seguidos. Ao completar a última marca (30 dias)
+// a volta fecha e todas as marcas valem de novo: 32, 37, 44… Dentro de uma volta cada marca paga uma vez só, mesmo que a
+// pessoa tire a tag e recomece: sem isso, tirar e pôr a cada 2 dias renderia mais do que usar sempre.
 
 import { addBoostRewards, type BoostReward } from './boost';
 
@@ -9,41 +10,44 @@ export const TAG_RULES = {
   dayMs: DAY,
   /** Ficou sem a tag por até este tempo: a sequência continua. */
   graceMs: DAY,
-  /** Bônus a cada tantos dias seguidos, depois da última marca. */
-  cycleDays: 30,
-  cycleReward: { shards: 100, rolls: { linhagem: 1 } } as BoostReward,
 };
 
-/** Marcas em dias seguidos, da menor para a maior. A última cai no fim do primeiro ciclo. */
+/** Marcas em dias seguidos, da menor para a maior. A última fecha a volta. */
 export const TAG_MARKS: { days: number; reward: BoostReward }[] = [
   { days: 2, reward: { shards: 0, rolls: { linhagem: 1 } } },
   { days: 7, reward: { shards: 50, rolls: { linhagem: 1 } } },
   { days: 14, reward: { shards: 75, rolls: { flow: 1 } } },
+  { days: 21, reward: { shards: 100, rolls: { linhagem: 1 } } },
   { days: 30, reward: { shards: 150, rolls: { linhagem: 2, traco: 1 } } },
 ];
 
-export interface TagProgress {
-  /** Maior marca já paga à conta (0 = nenhuma). */
-  paid: number;
-  /** Ciclos de 30 dias já fechados na sequência atual. */
-  cycles: number;
-}
+/** Dias de uma volta completa. */
+export const TAG_LAP_DAYS = TAG_MARKS.at(-1)!.days;
 
-/** O que `days` dias seguidos pagam agora. null = nada novo. Um bônus de ciclo por vez, mesmo com o bot parado por meses. */
-export function tagDue(p: TagProgress, days: number): (TagProgress & { reward: BoostReward }) | null {
-  const marks = TAG_MARKS.filter((m) => m.days > p.paid && m.days <= days);
-  const cycles = Math.max(p.cycles, Math.floor(days / TAG_RULES.cycleDays));
-  const last = TAG_MARKS.at(-1)!.days;
-  // a marca de 30 dias é a recompensa do primeiro ciclo: não soma com o bônus
-  const bonus = cycles > p.cycles && p.paid >= last;
-  if (!marks.length && !bonus) return null;
-  let reward: BoostReward = { shards: 0, rolls: {} };
-  for (const m of marks) reward = addBoostRewards(reward, m.reward);
-  if (bonus) reward = addBoostRewards(reward, TAG_RULES.cycleReward);
-  return { paid: marks.at(-1)?.days ?? p.paid, cycles, reward };
+export interface TagProgress {
+  /** Maior marca já paga na volta atual (0 = nenhuma). */
+  paid: number;
+  /** Voltas fechadas na sequência atual. */
+  laps: number;
 }
 
 /** Próxima recompensa: em quantos dias seguidos cai e o que dá. */
 export function tagNext(p: TagProgress): { days: number; reward: BoostReward } {
-  return TAG_MARKS.find((m) => m.days > p.paid) ?? { days: (p.cycles + 1) * TAG_RULES.cycleDays, reward: TAG_RULES.cycleReward };
+  const m = TAG_MARKS.find((x) => x.days > p.paid)!;
+  return { days: p.laps * TAG_LAP_DAYS + m.days, reward: m.reward };
+}
+
+/** O que `days` dias seguidos pagam agora. null = nada novo. */
+export function tagDue(p: TagProgress, days: number): (TagProgress & { reward: BoostReward }) | null {
+  let { paid, laps } = p;
+  let reward: BoostReward | null = null;
+  for (let next = tagNext(p); next.days <= days; next = tagNext({ paid, laps })) {
+    reward = addBoostRewards(reward ?? { shards: 0, rolls: {} }, next.reward);
+    paid = next.days - laps * TAG_LAP_DAYS;
+    if (paid === TAG_LAP_DAYS) {
+      paid = 0;
+      laps++;
+    }
+  }
+  return reward && { paid, laps, reward };
 }

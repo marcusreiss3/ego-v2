@@ -282,7 +282,7 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 ## Recompensas da tag do servidor
 
-- Marcas e valores em `packages/content/src/tag.ts`: 2, 7, 14 e 30 dias seguidos com a tag EGO no perfil, depois um bônus a cada 30 dias. Cada marca paga uma vez por conta.
+- Marcas e valores em `packages/content/src/tag.ts`: 2, 7, 14, 21 e 30 dias seguidos com a tag EGO no perfil. Aos 30 a volta fecha e todas valem de novo (32, 37, 44…). Quem quebra a sequência recomeça do zero, mas as marcas já pagas na volta aberta não pagam outra vez.
 - `apps/bot/src/tag.ts` confere a lista de membros a cada 10 min (`primary_guild`). O Discord não diz desde quando a pessoa usa a tag: conta a partir da primeira vez que o bot vê, ou na hora com **`/tag`**.
 - Até 24 horas sem a tag não quebram a sequência. Se o servidor perder a tag (nível de boost), a contagem de ninguém é mexida.
 - A tela de como funciona fica no canal de recompensas de boost (`TAG_CHANNEL` troca). Giros de quem não tem ficha ficam guardados.

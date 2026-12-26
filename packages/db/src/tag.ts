@@ -8,13 +8,13 @@ import type { CharacterRow } from './character';
 
 export const TAG_MIGRATIONS = [
   // desde: início da sequência (null = sem sequência). saiu: quando o bot viu a conta sem a tag (null = está usando).
-  // pago: maior marca já paga. ciclos: bônus de 30 dias já fechados na sequência atual
+  // pago: maior marca já paga na volta atual. voltas: voltas de 30 dias fechadas na sequência atual
   `CREATE TABLE IF NOT EXISTS tag_servidor (
      discord_id TEXT PRIMARY KEY,
      desde INTEGER,
      saiu INTEGER,
      pago INTEGER NOT NULL,
-     ciclos INTEGER NOT NULL,
+     voltas INTEGER NOT NULL,
      pending TEXT NOT NULL
    )`,
 ];
@@ -27,7 +27,7 @@ export interface TagView {
   /** Dias completos seguidos. */
   days: number;
   paid: number;
-  cycles: number;
+  laps: number;
 }
 
 export interface TagPayment {
@@ -57,17 +57,17 @@ interface Deps {
   payShards(discordId: string, n: number, reason: string): void;
 }
 
-type Row = { desde: number | null; saiu: number | null; pago: number; ciclos: number; pending: string };
+type Row = { desde: number | null; saiu: number | null; pago: number; voltas: number; pending: string };
 
 export function createTagStore(d: Deps): TagStore {
   const { db } = d;
-  const get = db.prepare('SELECT desde, saiu, pago, ciclos, pending FROM tag_servidor WHERE discord_id = ?');
+  const get = db.prepare('SELECT desde, saiu, pago, voltas, pending FROM tag_servidor WHERE discord_id = ?');
   const put = db.prepare(
-    `INSERT INTO tag_servidor (discord_id, desde, saiu, pago, ciclos, pending) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT (discord_id) DO UPDATE SET desde = excluded.desde, saiu = excluded.saiu, pago = excluded.pago, ciclos = excluded.ciclos, pending = excluded.pending`,
+    `INSERT INTO tag_servidor (discord_id, desde, saiu, pago, voltas, pending) VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT (discord_id) DO UPDATE SET desde = excluded.desde, saiu = excluded.saiu, pago = excluded.pago, voltas = excluded.voltas, pending = excluded.pending`,
   );
-  const row = (uid: string): Row => (get.get(uid) as Row | undefined) ?? { desde: null, saiu: null, pago: 0, ciclos: 0, pending: '{}' };
-  const save = (uid: string, r: Row) => put.run(uid, r.desde, r.saiu, r.pago, r.ciclos, r.pending);
+  const row = (uid: string): Row => (get.get(uid) as Row | undefined) ?? { desde: null, saiu: null, pago: 0, voltas: 0, pending: '{}' };
+  const save = (uid: string, r: Row) => put.run(uid, r.desde, r.saiu, r.pago, r.voltas, r.pending);
   const daysOf = (r: Row) => (r.desde === null ? 0 : Math.max(0, Math.floor((d.now() - r.desde) / TAG_RULES.dayMs)));
   const expired = (r: Row) => r.saiu !== null && d.now() - r.saiu > TAG_RULES.graceMs;
 
@@ -96,7 +96,7 @@ export function createTagStore(d: Deps): TagStore {
       else if (expired(r)) {
         r.desde = null;
         r.saiu = null;
-        r.ciclos = 0;
+        r.voltas = 0;
       } else return null;
       save(uid, r);
       return null;
@@ -104,17 +104,17 @@ export function createTagStore(d: Deps): TagStore {
     const mudou = r.desde === null || r.saiu !== null;
     if (r.desde === null || expired(r)) {
       r.desde = d.now();
-      r.ciclos = 0;
+      r.voltas = 0;
     }
     r.saiu = null;
     const days = daysOf(r);
-    const due = tagDue({ paid: r.pago, cycles: r.ciclos }, days);
+    const due = tagDue({ paid: r.pago, laps: r.voltas }, days);
     if (!due) {
       if (mudou) save(uid, r);
       return null;
     }
     r.pago = due.paid;
-    r.ciclos = due.cycles;
+    r.voltas = due.laps;
     const waiting = pay(uid, r, due.reward, `tag do servidor: ${days} dias seguidos`);
     save(uid, r);
     return { discordId: uid, days, reward: due.reward, waiting };
@@ -124,7 +124,7 @@ export function createTagStore(d: Deps): TagStore {
     view(uid) {
       const r = row(uid);
       const vale = r.desde !== null && !expired(r);
-      return { on: vale && r.saiu === null, since: vale ? r.desde : null, days: vale ? daysOf(r) : 0, paid: r.pago, cycles: vale ? r.ciclos : 0 };
+      return { on: vale && r.saiu === null, since: vale ? r.desde : null, days: vale ? daysOf(r) : 0, paid: r.pago, laps: vale ? r.voltas : 0 };
     },
     sync(using) {
       return d.tx(() => {
