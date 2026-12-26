@@ -23,10 +23,10 @@ import { BRAND, card, e, fakeEmojis, gallery, loadEmojis, sep, setEmojis, text, 
 
 // ---------- o que muda a cada nota ----------
 
-const VERSAO = "Patch Note 1.4";
-const SUBTITULO = "Pênaltis jogáveis, falta dentro da área e turnos mais rápidos.";
+const VERSAO = "Patch Note 1.6";
+const SUBTITULO = "Prévia do drible e do fôlego, chances mais fiéis, goleiro mais firme e campo oficial maior.";
 /** Último commit que a nota cobre (git log <DESDE>..HEAD na próxima). Atualize ao postar. */
-const DESDE = "f3b260c";
+const DESDE = "74b281b";
 // POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584599924698521693,1584599927319961760
 // (teste da staff em #chat-adm 1513669757365260500: MSG_IDS=1584598267742781602,1584598274113798247)
 // 1.1 POSTADO: #update-logs 1511157510118310011, 21/12/2026, cargo Updates chamado: MSG_IDS=1584694920222998669,1584694925428133938,1584694929702129706
@@ -35,6 +35,7 @@ const DESDE = "f3b260c";
 // 1.3 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1584985427192971387
 // (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
 // 1.4 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1585042303314034882
+// 1.6 POSTADO: #update-logs 1511157510118310011, 26/12/2026, cargo Updates chamado: MSG_IDS=1586481052195754108
 // (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
@@ -58,35 +59,32 @@ interface Secao {
 }
 
 const SECOES: Secao[] = [
-  { icone: "acao-chute", titulo: "Pênalti durante a partida", linhas: [
-    "[+] {acao-desarme} **Falta na área vira pênalti:** errar o desarme **dentro da própria área** pode derrubar o atacante.",
-    "[+] Chance de falta ao errar: **35%** no desarme e **50%** no carrinho. **Falha crítica** no dado é **sempre** falta.",
-    "[+] Quem **sofreu a falta** bate, e o goleiro escolhe onde pular.",
-    "[+] Gol conta no **placar** e nas **estatísticas**. Se o goleiro defender ou a bola for para fora, ela fica com ele.",
-    "[+] Se o tempo acabar na hora da falta, o pênalti **ainda é batido**.",
-    "[~] Na sua área, o botão de desarme avisa com **Desarme (área)**. Pense antes de dar o bote.",
+  { icone: "acao-chute", titulo: "Antes de confirmar a jogada", linhas: [
+    "[+] {acao-drible} **Drible:** o campo mostra **em que casa cada tipo termina** antes de você escolher.",
+    "[+] {folego} **Fôlego:** a placa mostra com quanto você **termina o turno**. Exemplo: **40 → 32**.",
+    "[~] **Chance mais fiel:** drible, desarme, passe e chute agora contam passivas, traços, equipamento, técnicas, apoio e Fluxo **dos dois lados**.",
+    "[+] As **técnicas** mostram a chance já com o bônus delas.",
+    "[~] No chute, a chance ainda não conta se o goleiro vai **adivinhar o canto**.",
   ] },
-  { icone: "trofeu-regional", titulo: "Disputa de pênaltis", linhas: [
-    "[+] Empate no **mata-mata** dos Regionais e do Blue Lock agora é decidido **jogando**, não mais por sorteio.",
-    "[+] São **5 cobranças** para cada lado. Continuou empatado? Vai para as **alternadas**.",
-    "[+] Quem bate escolhe **1 de 6 pontos do gol** e o goleiro escolhe o pulo. **Um não vê a escolha do outro.**",
-    "[+] Os **cantos altos** têm mais risco de ir para fora. O **meio baixo** é o mais seguro de acertar.",
-    "[+] Contam só a **Finalização** de quem bate e o **Reflexo** do goleiro. Técnicas e equipamentos **não entram**.",
-    "[+] Botão **Só pênaltis** no saguão da Activity: treine a disputa quando quiser, **sem recompensa**.",
+  { icone: "luvas-goleiro", titulo: "Goleiro contra drible", linhas: [
+    "[~] O goleiro agora segura o drible com a **média de Defesa e Reflexo**. Se a Defesa for maior que a média, vale a Defesa.",
+    "[+] Ele também ganha **+2** nessa disputa. Driblar o goleiro ficou **mais difícil**.",
   ] },
-  { icone: "relogio", titulo: "Tempo", linhas: [
-    "[~] Cada turno agora tem **20 segundos** (eram **30**). Se o tempo acabar, a IA joga por você.",
-    "[+] Cada cobrança de pênalti tem **15 segundos** para escolher.",
+  { icone: "ficha-traco", titulo: "Traços", linhas: [
+    "[~] O bônus dos traços tem **teto próprio de +2**. Antes ele dividia o teto de **+3** com passivas e técnicas, e parte podia se perder.",
+    "[~] O limite total da rolagem continua em **+6**.",
   ] },
-  { icone: "calendario-evento", titulo: "Jogos Regionais", linhas: [
-    "[+] Se o servidor reiniciar no meio de um jogo oficial, **a partida reabre**: entre e aceite de novo. Ela recomeça do **0 × 0**.",
-    "[~] **Corrigido:** quem esperava parado no vestiário podia cair da sala.",
-    "[~] **Corrigido:** a tela de aceite aparecia por cima do jogo quando alguém entrava ou saía.",
-    "[~] **Sem jogos em 25/12.** Fase de grupos até **24/12**, semifinais em **26/12** e final em **27/12**.",
+  { icone: "bola", titulo: "Campo oficial maior", linhas: [
+    "[~] O campo **5+G**, dos Regionais, passou de **17 para 19 casas** de comprimento. Fica mais difícil sair do meio e chegar na cara do gol numa corrida só.",
+    "[~] Nas **formações prontas**, quase todo mundo começa **uma casa à frente**. As posições que o capitão já salvou **continuam valendo**: confira no `/evento`.",
+    "[~] Os campos de **3v3, 4v4 e 5v5** não mudaram.",
   ] },
-  { icone: "portal", titulo: "Bots", linhas: [
-    "[~] Os bots agora **chutam** contra goleiros fortes, em vez de só tocar a bola.",
-    "[~] Eles também evitam o desarme arriscado dentro da própria área.",
+  { icone: "portal", titulo: "Perfil e correções", linhas: [
+    "[+] **Ajustar foto:** no portal, aba Jogador, mova e aproxime a imagem do personagem. Vale no `/perfil`, no portal e nas partidas.",
+    "[+] O `/perfil` mostra a **moldura equipada** em volta da foto.",
+    "[~] **Corrigido:** no celular, tocar no adversário escolhia o tipo de drible sozinho.",
+    "[~] **Corrigido:** a recarga das técnicas travava **1 turno a mais**.",
+    "[~] **Corrigido:** o **Passo a Mais** do Bachira agora soma a casa depois do drible.",
   ] },
 ];
 
