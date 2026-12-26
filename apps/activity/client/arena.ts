@@ -503,15 +503,17 @@ export class Arena {
 
   private chao() {
     const t = this.tema;
-    this.gramado = new THREE.Mesh(new THREE.PlaneGeometry(this.fw, this.fh), gramado(this.m, t, this.campo));
+    // chão em peças de uma casa: em dois triângulos gigantes, o que passa por trás da câmera saía torto ou apagado no celular
+    const plano = (w: number, h: number) => new THREE.PlaneGeometry(w, h, Math.ceil(w / S), Math.ceil(h / S));
+    this.gramado = new THREE.Mesh(plano(this.fw, this.fh), gramado(this.m, t, this.campo));
     this.gramado.rotation.x = -Math.PI / 2;
     this.gramado.receiveShadow = true;
-    const fora = new THREE.Mesh(new THREE.PlaneGeometry(this.fw + 60, this.fh + 60), new THREE.MeshStandardMaterial({ color: t.grama.fora, roughness: 1 }));
+    const fora = new THREE.Mesh(plano(this.fw + 60, this.fh + 60), new THREE.MeshStandardMaterial({ color: t.grama.fora, roughness: 1 }));
     fora.rotation.x = -Math.PI / 2;
     fora.position.y = -0.03;
     fora.receiveShadow = true;
     // sobra de gramado entre a linha e as placas
-    const beira = new THREE.Mesh(new THREE.PlaneGeometry(this.fw + 5.6, this.fh + 5.6), new THREE.MeshStandardMaterial({ color: t.grama.beira, roughness: 1 }));
+    const beira = new THREE.Mesh(plano(this.fw + 5.6, this.fh + 5.6), new THREE.MeshStandardMaterial({ color: t.grama.beira, roughness: 1 }));
     beira.rotation.x = -Math.PI / 2;
     beira.position.y = -0.015;
     beira.receiveShadow = true;
