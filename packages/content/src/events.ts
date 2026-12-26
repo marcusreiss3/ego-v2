@@ -148,7 +148,7 @@ export const AWARDS: Record<AwardId, { name: string; icon: string; desc: string;
   campeao: { name: 'Campeão Regional', icon: 'trofeu-regional', desc: 'Levantou a taça dos Regionais', reward: { coins: 0, xp: 0 } },
   artilheiro: { name: 'Artilheiro', icon: 'acao-chute', desc: 'Mais gols no campeonato', reward: { coins: 800, xp: 300, item: 'epica' } },
   garcom: { name: 'Garçom', icon: 'acao-passe', desc: 'Mais assistências', reward: { coins: 600, xp: 250 } },
-  mvp: { name: 'MVP', icon: 'despertar', desc: 'Melhor nota do campeonato, comparada com quem joga na mesma posição', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
+  mvp: { name: 'MVP', icon: 'despertar', desc: 'Melhor média do campeonato: nota por posição, gols, assistências e gols sofridos', reward: { coins: 1000, xp: 400, shards: 20, item: 'lendaria' } },
   muralha: { name: 'Muralha', icon: 'acao-defesa', desc: 'Melhor desempenho defensivo', reward: { coins: 600, xp: 250 } },
   destaque_final: { name: 'Destaque da Final', icon: 'trofeu-copa', desc: 'Melhor em campo na final', reward: { coins: 500, xp: 200 } },
 };
@@ -207,6 +207,21 @@ export function noteAgainst(base: readonly number[], stats: EventStatLine, resul
   const below = peers.filter((v) => v < score).length + peers.filter((v) => v === score).length / 2;
   const rank = (baseRank(base, score) * 10 + below) / (10 + peers.length);
   return rank * 92 + (result === 'win' ? 8 : result === 'draw' ? 3 : 0);
+}
+
+/** O que decide o jogo soma por fora da nota por posição, sem limite (medido em packages/rules/scripts/sim-mvp.ts). */
+export const MVP_POINTS = { goal: 6, assist: 5, cleanSheet: 8, conceded: { G: 4, '5': 2 } as Record<string, number> } as const;
+
+/** Campeonatos criados antes disto terminam com o MVP e o Destaque da Final pela regra antiga (só a `matchNote`). */
+export const MVP_POINTS_FROM = Date.parse('2026-12-27T00:00:00-03:00');
+
+/**
+ * Pontos de melhor em campo: a nota por posição mais gols e assistências; goleiro e zagueiro perdem por gol sofrido e
+ * ganham se o time não sofrer nenhum. Pode passar de 100.
+ */
+export function mvpScore(note: number, slot: string, stats: EventStatLine, conceded: number): number {
+  const lose = MVP_POINTS.conceded[slot] ?? 0;
+  return note + stats.goals * MVP_POINTS.goal + stats.assists * MVP_POINTS.assist - conceded * lose + (lose && !conceded ? MVP_POINTS.cleanSheet : 0);
 }
 
 /** Nota do campeonato: média das partidas, puxada para 50 em quem jogou pouco (um jogo bom não vence cinco bons). */

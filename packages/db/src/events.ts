@@ -18,6 +18,8 @@ import {
   defenseScore,
   eventNote,
   matchNote,
+  MVP_POINTS_FROM,
+  mvpScore,
   getRegionalTeam,
   getSchoolBot,
   isBotRef,
@@ -620,9 +622,13 @@ export function createEventStore(d: EventDeps) {
     );
   }
 
+  /** As mesmas notas com o que decide o jogo somado: gols, assistências e gols sofridos. */
+  const mvpNotes = (eventId: number) =>
+    matchNotes(eventId).map((x) => ({ ...x, note: mvpScore(x.note, x.line.slot, x.line.stats, (x.line.team === x.match.home ? x.match.scoreAway : x.match.scoreHome) ?? 0) }));
+
   /** Melhor em campo de uma partida encerrada (jogador ou bot); null se ninguém fez nada. */
   function bestOf(m: EventMatch): PlayerLine | null {
-    const top = matchNotes(m.eventId)
+    const top = mvpNotes(m.eventId)
       .filter((x) => x.match.id === m.id && performanceScore(x.line.stats) > 0)
       .sort((a, b) => b.note - a.note || performanceScore(b.line.stats) - performanceScore(a.line.stats))[0];
     return top?.line ?? null;
@@ -636,8 +642,8 @@ export function createEventStore(d: EventDeps) {
       const top = [...list].sort((a, b) => score(b.stats) - score(a.stats) || performanceScore(b.stats) - performanceScore(a.stats) || a.discordId.localeCompare(b.discordId))[0];
       if (top && score(top.stats) > 0) out.push({ award, discordId: top.discordId, team: top.team, value: Math.round(score(top.stats) * 10) / 10 });
     };
-    // MVP e Destaque da Final: nota comparada por posição, senão só atacante ganharia
-    const notes = matchNotes(eventId).filter((x) => x.line.discordId);
+    // MVP e Destaque da Final: nota por posição mais o que decide o jogo; quem começou na regra antiga termina nela
+    const notes = ((get(eventId)?.createdAt ?? 0) >= MVP_POINTS_FROM ? mvpNotes : matchNotes)(eventId).filter((x) => x.line.discordId);
     const byNote = (award: AwardId, list: typeof tot, noteOf: (id: string) => number) => {
       const top = list
         .filter((p) => performanceScore(p.stats) > 0)

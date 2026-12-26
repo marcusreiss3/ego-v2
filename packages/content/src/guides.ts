@@ -938,7 +938,7 @@ export const GUIDES: Guide[] = [
         'Semifinal ou final empatada vai para os **pênaltis**: quem bate escolhe o canto e o goleiro escolhe onde pular, com 15 segundos para cada cobrança. São 5 de cada lado e depois alternadas.',
         'Não apareceu? A IA joga com a sua ficha.',
         `Moedas por partida oficial: vitória ${OFFICIAL_MATCH_COINS.win} · empate ${OFFICIAL_MATCH_COINS.draw} · derrota ${OFFICIAL_MATCH_COINS.loss}, mais prêmios de colocação e individuais.`,
-        'O **MVP**, o Destaque da Final e o melhor em campo saem da nota da partida: cada um é comparado com quem joga na **mesma posição**, e a vitória soma um pouco. Zagueiro, meia e goleiro disputam de igual para igual com o atacante.',
+        'O **MVP**, o Destaque da Final e o melhor em campo saem da nota da partida: cada um é comparado com quem joga na **mesma posição**, e a vitória soma um pouco. Por fora, cada gol e cada assistência somam pontos. Goleiro e zagueiro perdem pontos por gol sofrido e ganham se o time não sofrer nenhum.',
         'No fim do campeonato, todo inscrito chega à **área Blue Lock**: abre o Difícil, o treino nível 2 e os drops épicos.',
       ] },
       { t: 'tip', text: 'Quem termina os Regionais ganha vaga no **Blue Lock** da semana seguinte. Cada pessoa disputa uma competição por vez.' },

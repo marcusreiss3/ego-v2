@@ -514,6 +514,34 @@ describe('eventos: Jogos Regionais', () => {
     expect(repo.events.bestOf(repo.events.matches(id).find((m) => m.id === first.id)!)?.discordId).toBe('zag');
   });
 
+  it('melhor em campo: 6 gols vencem o goleiro que sofreu 5; sem gols, a defesa ganha; campeonato antigo mantém o prêmio', () => {
+    for (const novo of [true, false]) {
+      const { repo, char, clock } = setup();
+      clock.advance(Date.parse(novo ? '2027-01-04T10:00:00-03:00' : '2026-12-21T10:00:00-03:00') - clock.now());
+      ['ata', 'gol'].forEach((x) => char(x, x === 'gol' ? 'goleiro' : 'linha'));
+      const ev = repo.events.create({ channelId: null, registrationMin: 5 });
+      const id = ev.ok ? ev.event.id : 0;
+      repo.events.close(id);
+      const st = (o: object) => ({ ...emptyLine(), ...o });
+      const [m, n] = repo.events.matches(id);
+      repo.events.claim(m.id);
+      repo.events.finish(m.id, { scoreHome: 6, scoreAway: 5, simulated: true, lines: [
+        { discordId: 'ata', name: 'ATA', team: m.away, slot: '1', stats: st({ goals: 5, shots: 6 }) },
+        { discordId: null, name: 'CRAQUE', team: m.away, slot: '1', stats: st({ goals: 6, shots: 9 }) },
+        { discordId: 'gol', name: 'GOL', team: m.home, slot: 'G', stats: st({ saves: 9 }) },
+      ] });
+      const best = (x: number) => repo.events.bestOf(repo.events.matches(id).find((y) => y.id === x)!)?.name;
+      expect(best(m.id)).toBe('CRAQUE');
+      expect(repo.events.computeAwards(id).find((a) => a.award === 'mvp')?.discordId).toBe(novo ? 'ata' : 'gol');
+      repo.events.claim(n.id);
+      repo.events.finish(n.id, { scoreHome: 1, scoreAway: 0, simulated: true, lines: [
+        { discordId: null, name: 'UM GOL', team: n.home, slot: '1', stats: st({ goals: 1, shots: 2 }) },
+        { discordId: null, name: 'PAREDE', team: n.home, slot: 'G', stats: st({ saves: 7 }) },
+      ] });
+      expect(best(n.id)).toBe('PAREDE');
+    }
+  });
+
   it('lançamento Ajin × Donk: trocam de escola, de vaga e de lugar na escalação, uma vez só', () => {
     const { repo, char, clock } = setup();
     const [ajin, donk] = ['1213597280993677335', '435097463561519115'];
