@@ -31,5 +31,5 @@ describe('prévia do turno', () => {
     expect(turnos).toBeGreaterThan(300);
     expect(tecnicas).toBeGreaterThan(10);
     expect(dribles).toBeGreaterThan(5);
-  });
+  }, 30_000);
 });

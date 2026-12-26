@@ -568,6 +568,13 @@ export const DRIBBLE_INFO: Record<DribbleType, { attr: AttrKey; base: number; la
   giro: { attr: 'fisico', base: 0, label: 'Giro de proteção' },
 };
 
+/**
+ * Atributo que segura um drible: Defesa. O goleiro usa a média de Defesa e Reflexo (ou só a Defesa, se ela for maior):
+ * com Defesa pura, driblar o goleiro valia mais que chutar.
+ */
+export const dribbleGuard = (o: PlayerState): number =>
+  o.keeper ? Math.max(o.attrs.defesa, Math.round((o.attrs.defesa + o.attrs.reflexo) / 2)) : o.attrs.defesa;
+
 /** Casa onde o driblador termina (null = esse drible não cabe aqui). */
 export function dribbleDest(s: MatchState, m: ModeConfig, p: PlayerState, o: PlayerState, type: DribbleType): Cell | null {
   if (cheb(p.pos, o.pos) !== 1) return null;
@@ -618,7 +625,7 @@ export function doDribble(ctx: Ctx, p: PlayerState, type: DribbleType, targetId:
   const o = getPlayer(ctx.s, targetId);
   const info = DRIBBLE_INFO[type];
   const dest = dribbleDest(ctx.s, ctx.m, p, o, type)!;
-  const r = duel(ctx, { label: info.label, atk: p, atkAttr: p.attrs[info.attr] + info.base, atkTag: 'drible', def: o, defAttr: 'defesa', defTag: 'desarme', trigger: 'drible_contra', atkExtra: extra,
+  const r = duel(ctx, { label: info.label, atk: p, atkAttr: p.attrs[info.attr] + info.base, atkTag: 'drible', def: o, defAttr: dribbleGuard(o), defTag: 'desarme', trigger: 'drible_contra', atkExtra: extra,
     onWin: () => { if (!eq(dest, p.pos) && isFree(ctx.s, dest, ctx.m)) moveTo(ctx, p, dest); } });
   p.stats.dribbles++;
   ctx.ok = r.success;

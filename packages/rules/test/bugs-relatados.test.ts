@@ -1,7 +1,7 @@
 // Bugs relatados no Discord: rebote do goleiro preso, assistência que não contava e drible no goleiro sem gol
 // e bots que só tocavam a bola na frente de um goleiro forte.
 import { describe, expect, it } from 'vitest';
-import { applyTurn, botTurn, createMatch, doDribble, doPass, doShot, getPlayer, giveBall, modeOf, quickSetup, type Ctx, type MatchState } from '../src/index';
+import { applyTurn, botTurn, createMatch, doDribble, doPass, doShot, dribbleChance, dribbleGuard, getPlayer, giveBall, modeOf, quickSetup, type Ctx, type MatchState } from '../src/index';
 
 const match = (seed = 'bugs') => createMatch(quickSetup('5v5', { seed, plain: true }));
 
@@ -80,6 +80,30 @@ describe('drible no goleiro', () => {
     doDribble(ctx, getPlayer(s, 'A1'), 'finta', k.id);
     expect(ctx.goal).toBe('A');
     expect(s.score.A).toBe(1);
+  });
+});
+
+describe('Defesa e Reflexo contra drible', () => {
+  it('goleiro usa a média (nunca menos que a Defesa); jogador de linha, só a Defesa', () => {
+    const s = match();
+    const k = s.players.find((p) => p.keeper && p.team === 'B')!, z = getPlayer(s, 'B1');
+    const segura = (p: typeof k, defesa: number, reflexo: number) => { Object.assign(p.attrs, { defesa, reflexo }); return dribbleGuard(p); };
+    expect([segura(k, 6, 10), segura(k, 6, 9), segura(k, 14, 8)]).toEqual([8, 8, 14]);
+    expect(segura(z, 6, 20)).toBe(6);
+  });
+
+  it('a chance da tela conta a média (6 e 10 = 8) e o equipamento de Defesa (+2)', () => {
+    const s = match();
+    const m = modeOf(s);
+    const k = s.players.find((p) => p.keeper && p.team === 'B')!, y = m.goalRows[1];
+    place(s, { [k.id]: [m.width - 2, y], A1: [m.width - 3, y] });
+    s.ball = { holder: 'A1', pos: { x: m.width - 3, y } };
+    Object.assign(k.attrs, { defesa: 6, reflexo: 10 });
+    k.gear = { defesa: 2 };
+    const antes = dribbleChance(s, getPlayer(s, 'A1'), k.id, 'corte');
+    k.gear = {};
+    Object.assign(k.attrs, { defesa: 10, reflexo: 10 });
+    expect(dribbleChance(s, getPlayer(s, 'A1'), k.id, 'corte')).toBeCloseTo(antes, 5);
   });
 });
 

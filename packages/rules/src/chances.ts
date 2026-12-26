@@ -1,7 +1,7 @@
 // Estimativas de chance para a tela e para a IA. Não mexem no estado (exceto posição temporária, restaurada).
 
 import { SHOT, type ModeConfig } from '@ego/content';
-import { DRIBBLE_INFO, keeperOf, passDc, passInterceptors, passMods, shotBase, shotBlockers } from './actions';
+import { DRIBBLE_INFO, dribbleGuard, keeperOf, passDc, passInterceptors, passMods, shotBase, shotBlockers } from './actions';
 import { capMods, checkChance, faceProbs, opposedChance, type Side } from './dice';
 import { attackGoalX, getPlayer, zoneCol, zoneGoalRow } from './grid';
 import { buildSide } from './modifiers';
@@ -89,7 +89,7 @@ export function dribbleChance(s: MatchState, p: PlayerState, targetId: string, t
   const o = getPlayer(s, targetId);
   const info = DRIBBLE_INFO[type];
   const a = buildSide(s, p, p.attrs[info.attr] + info.base, { situational: true });
-  const d = buildSide(s, o, 'defesa', {});
+  const d = buildSide(s, o, dribbleGuard(o), { extra: [{ source: 'equipamento', value: o.gear.defesa ?? 0, label: 'Equipamento' }] });
   return opposedChance(a.side, d.side, s.setup.ranked);
 }
 
