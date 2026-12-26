@@ -156,6 +156,28 @@ describe('árvore e montagem', () => {
     db.close();
   });
 
+  it('trocar uma linhagem mantém na montagem as técnicas das que continuam nos espaços', () => {
+    const db = setup('barou');
+    db.grantXp('u', xpForLevel(30));
+    const c = db.getCharacter('u')!;
+    c.owned = { barou: 1, bachira: 1, isagi: 1, aiku: 1 };
+    c.coins = 100_000;
+    db.saveCharacter(c);
+    expect(db.setLineage('u', 1, 'bachira').ok).toBe(true);
+    expect(db.setLineage('u', 2, 'isagi').ok).toBe(true);
+    expect(db.resetTree('u').ok).toBe(true);
+    for (const l of ['barou', 'bachira', 'isagi']) for (const n of getLineage(l)!.tree.filter((x) => x.type === 'tecnica')) db.buyNode('u', n.id);
+    const sub = getLineage('bachira')!.techniques[0].id;
+    const doIsagi = getLineage('isagi')!.techniques[0].id;
+    expect(db.setLoadout('u', [sub, doIsagi, 'barou.avanco']).ok).toBe(true);
+    // o Isagi sai: a técnica dele sai junto; a do Bachira e a ordem escolhida ficam
+    expect(db.setLineage('u', 2, 'aiku').ok).toBe(true);
+    const depois = db.getCharacter('u')!.loadout;
+    expect(depois.slice(0, 2)).toEqual([sub, 'barou.avanco']);
+    expect(depois).not.toContain(doIsagi);
+    db.close();
+  });
+
   it('login do site: token de uso único vira sessão', () => {
     const db = setup();
     const t = db.createLoginToken('u');

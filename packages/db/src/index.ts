@@ -1003,7 +1003,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         // Pontos treinados e a maestria (guardada pelo id da linhagem) não mudam.
         refundSpent(c);
         if (c.autoAttrs) autoSpend(c);
-        c.loadout = [];
+        // a montagem escolhida fica: só sai técnica de linhagem que deixou os espaços, e as vagas são completadas
         autoLoadout(c);
         repo.saveCharacter(c);
         return { ok: true, item: null, character: c };
