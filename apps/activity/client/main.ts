@@ -3,6 +3,7 @@ import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LA
 import {
   DRIBBLE_INFO,
   actionOptions,
+  atRoll,
   dribbleChance,
   dribbleDest,
   eq,
@@ -130,6 +131,21 @@ function atPlan<T>(fn: () => T): T {
     p.statuses = antes;
   }
 }
+
+/**
+ * Chance da jogada montada: roda `fn` numa cópia da partida já com o movimento, o apoio e o Fluxo do plano (e a técnica em
+ * escolha), do jeito que o servidor vai rolar. A cópia vale até o plano ou a partida mudar.
+ */
+type Alvo = { target?: string; cell?: Cell };
+let copia: { chave: string; de: MatchState; r: ReturnType<typeof atRoll> } | null = null;
+function chance(fn: (s: MatchState, p: PlayerState) => number, tech?: string | null, alvo?: Alvo): number {
+  const input = { ...planInput(), action: { kind: "nada" } as const, arm: null };
+  const chave = JSON.stringify([input, tech, alvo]);
+  if (copia?.chave !== chave || copia.de !== s) copia = { chave, de: s!, r: atRoll(s!, input, tech ? { id: tech, ...alvo } : undefined) };
+  return fn(copia.r.s, copia.r.p);
+}
+const chancePasse = (id: string, style: "rasteiro" | "alto", tech?: string | null, repor = false) =>
+  chance((m, p) => { const t = getPlayer(m, id); return passChance(m, p, t.pos, style, t, repor ? [{ source: "habilidade", value: 1, label: "Reposição" }] : []); }, tech, { target: id });
 
 /** Troca o destino e tira da jogada só o que deixou de ser possível de lá. */
 function setMove(move: Cell | null) {
@@ -393,7 +409,7 @@ function renderPlan() {
   if (p.keeper && o.carrier) {
     list.push(btn("Repor", "passe +1", { chance: "", icon: "repor", on: kindOn("repor"), click: () => pick("repor") }));
   } else if (o.carrier) {
-    const bestPass = Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, "rasteiro", getPlayer(s!, id)))));
+    const bestPass = Math.max(0, ...o.pass.map((id) => chancePasse(id, "rasteiro")));
     list.push(btn("Passe", o.pass.length ? `até ${pct(bestPass)}` : "—", { icon: "passe", chance: o.pass.length ? pct(bestPass) : "", on: kindOn("passe"), disabled: !o.pass.length, click: () => openPassMenu() }));
     list.push(btn("Chute", o.shot ? "escolha o canto" : "longe", { chance: "", icon: "chute", on: kindOn("chute"), disabled: !o.shot, click: () => { closeMenus(); openZones(); } }));
     list.push(btn("Drible", o.dribble.length ? `${o.dribble.length} alvo(s)` : "ninguém colado", { chance: "", icon: "drible", on: kindOn("drible"), disabled: !o.dribble.length, click: () => pick("dribble") }));
@@ -406,7 +422,7 @@ function renderPlan() {
     const tk = o.tackle[0];
     const batido = hasStatus(p, "batido");
     const risco = tk ? atPlan(() => foulRisk(s!, p)) : 0;
-    list.push(btn(risco ? "Desarme (área)" : "Desarme", tk ? `${pct(atPlan(() => tackleChance(s!, p, tk)))}${risco ? ` · na sua área: errar tem ${pct(risco)} de chance de pênalti` : ""}` : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(atPlan(() => tackleChance(s!, p, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
+    list.push(btn(risco ? "Desarme (área)" : "Desarme", tk ? `${pct(chance((m, eu) => tackleChance(m, eu, tk)))}${risco ? ` · na sua área: errar tem ${pct(risco)} de chance de pênalti` : ""}` : batido ? "Batido: parado até o adversário jogar" : "encoste no portador", { icon: "desarme", chance: tk ? pct(chance((m, eu) => tackleChance(m, eu, tk))) : "", on: kindOn("desarme"), disabled: !tk, click: () => setAction({ kind: "desarme", target: tk }) }));
     list.push(btn("Marcar", o.mark.length ? "adversário colado" : "ninguém perto", { chance: "", icon: "marcar", on: kindOn("marcar"), disabled: !o.mark.length, click: () => pick("mark") }));
     list.push(btn("Pedir bola", "+1 no passe", { chance: "", icon: "pedir", on: kindOn("pedir"), click: () => setAction({ kind: "pedir" }) }));
   }
@@ -442,8 +458,7 @@ function renderPlan() {
     text = "Clique no companheiro";
     const style = plan.step === "repor" ? "rasteiro" : plan.passStyle ?? "rasteiro";
     for (const id of o.pass) {
-      const t = getPlayer(s, id);
-      const c = atPlan(() => passChance(s!, p, t.pos, style, t));
+      const c = chancePasse(id, style === "alto" ? "alto" : "rasteiro", null, plan.step === "repor");
       stage.targetMarker(id, pct(c), c >= 0.6 ? "#4ade80" : c >= 0.35 ? "#f5c542" : "#ff7a85");
     }
   }
@@ -464,7 +479,9 @@ function renderPlan() {
   }
   if (plan.step === "dribble" || (plan.step === "techTarget" && getTechnique(plan.tech!)?.base === "drible")) {
     text = "Clique no adversário que vai driblar";
-    for (const d of o.dribble) stage.targetMarker(d.target, "driblar", "#f5c542");
+    const tech = plan.step === "techTarget" ? plan.tech : null;
+    for (const d of o.dribble)
+      stage.targetMarker(d.target, tech ? pct(chance((m, eu) => dribbleChance(m, eu, d.target, techDribble(m, eu, getPlayer(m, d.target))!), tech, { target: d.target })) : "driblar", "#f5c542");
   }
   if (plan.step === "mark") {
     text = "Clique no adversário para marcar";
@@ -479,8 +496,8 @@ function renderPlan() {
     if (def.target === "casa") text = "Clique numa casa vazia";
     if (def.target === "aliado") { text = "Clique no aliado"; for (const t of s.players.filter((x) => x.team === p.team && x.id !== p.id)) stage.targetMarker(t.id, def.name, "#7c5cff"); }
     if (def.target === "adversario") { text = "Clique no adversário"; for (const t of s.players.filter((x) => x.team !== p.team)) stage.targetMarker(t.id, def.name, "#7c5cff"); }
-    if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, def.name, "#7c5cff"); }
-    if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, def.name, "#7c5cff"); }
+    if (def.base === "passe") { text = "Clique no companheiro"; for (const id of o.pass) stage.targetMarker(id, pct(chancePasse(id, "rasteiro", def.id)), "#7c5cff"); }
+    if (def.base === "desarme") { text = "Clique no portador"; for (const id of o.tackle) stage.targetMarker(id, pct(chance((m, eu) => tackleChance(m, eu, id), def.id, { target: id })), "#7c5cff"); }
   }
   if (plan.step === "ready") {
     text = "Jogada pronta: confira e confirme";
@@ -504,7 +521,7 @@ function showMenu(items: HTMLButtonElement[]) {
 function openPassMenu() {
   const p = me()!;
   const o = atPlan(() => actionOptions(s!, p.id));
-  const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => atPlan(() => passChance(s!, p, getPlayer(s!, id).pos, style, getPlayer(s!, id)))));
+  const best = (style: "rasteiro" | "alto") => Math.max(0, ...o.pass.map((id) => chancePasse(id, style)));
   showMenu([
     btn("Rasteiro", `até ${pct(best("rasteiro"))}`, { icon: "passe", click: () => { plan.passStyle = "rasteiro"; pick("pass"); } }),
     btn("Alto", `até ${pct(best("alto"))} · disputa no alto`, { icon: "alto", click: () => { plan.passStyle = "alto"; pick("pass"); } }),
@@ -542,7 +559,7 @@ function openDribbleTypes(target: string) {
   if (plan.move) stage.ghost(plan.move, TEAM_COLOR[p.team]);
   for (const { cell, nomes } of casas.values()) stage.landing(cell, nomes.join(" · "));
   showMenu(d.types.map((t: DribbleType) =>
-    btn(DRIBBLE_INFO[t].label, pct(atPlan(() => dribbleChance(s!, p, target, t))), { icon: t, click: () => setAction({ kind: "drible", type: t, target }) }),
+    btn(DRIBBLE_INFO[t].label, pct(chance((m, eu) => dribbleChance(m, eu, target, t))), { icon: t, click: () => setAction({ kind: "drible", type: t, target }) }),
   ));
 }
 
@@ -585,12 +602,13 @@ function openReactMenu(ids: string[]) {
 function openZones(keeperRead = false) {
   const p = me()!;
   const goal = $("goal");
+  const tecnica = plan.tech && getTechnique(plan.tech)?.base === "chute" ? plan.tech : null;
   goal.replaceChildren();
   $("zonesCap").textContent = keeperRead ? "Escolha onde vai esperar o chute" : "Escolha o canto (chance sem contar a leitura do goleiro)";
   // zonas do ponto de vista de quem chuta: alto (0,1,2) em cima, baixo (3,4,5) embaixo
   for (const z of [0, 1, 2, 3, 4, 5] as Zone[]) {
     const b = document.createElement("button");
-    b.textContent = keeperRead ? ["↖", "↑", "↗", "↙", "↓", "↘"][z] : pct(atPlan(() => shotChance(s!, p, z)));
+    b.textContent = keeperRead ? ["↖", "↑", "↗", "↙", "↓", "↘"][z] : pct(chance((m, eu) => shotChance(m, eu, z), tecnica));
     b.onclick = () => {
       if (keeperRead) return setAction({ kind: "ler", zone: z });
       if (plan.tech && getTechnique(plan.tech)?.base === "chute") return setAction({ kind: "tecnica", tech: plan.tech, zone: z });
