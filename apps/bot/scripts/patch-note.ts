@@ -36,6 +36,8 @@ const DESDE = "74b281b";
 // (fora da 1.3 a pedido do dono: mudanças do Blue Lock e a Moldura Prisma nova; o texto delas está no teste do #chat-adm: 1584984583575830729,1584984586193215754)
 // 1.4 POSTADO: #update-logs 1511157510118310011, 22/12/2026, cargo Updates chamado: MSG_IDS=1585042303314034882
 // 1.6 POSTADO: #update-logs 1511157510118310011, 26/12/2026, cargo Updates chamado: MSG_IDS=1586481052195754108
+// ESPECIAL DA TAG POSTADO: #update-logs 1511157510118310011, 26/12/2026, cargo Updates chamado: MSG_IDS=1586487946541006869
+// (próxima nota: DESDE segue em 74b281b porque a rerrolagem do goleiro, d30b073, ainda não foi anunciada)
 // (1ª versão do teste, só com as posições: 1584984009295790194)
 /** Trailer da versão, na primeira mensagem. Vazio = sem vídeo. */
 const VIDEO = "";
