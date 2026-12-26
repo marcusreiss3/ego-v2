@@ -1195,9 +1195,11 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         };
         // cada peça ganha um id novo; a ficha (equipamento e builds) passa a apontar para ele
         const itens = linhas('item') as unknown as { id: string; data: string; created_at: number }[];
+        const idsNovos: Record<string, string> = {};
         let data = origem.data;
         for (const it of itens) {
           const id = crypto.randomUUID();
+          idsNovos[it.id] = id;
           data = data.replaceAll(JSON.stringify(it.id), JSON.stringify(id));
           insItem.run(id, to, JSON.stringify({ ...JSON.parse(it.data), id }), it.created_at);
         }
@@ -1227,6 +1229,8 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
           const { id: _id, ...r } = linhas('ficha').find((x) => Number(x.id) === f.id)!;
           inserir('ficha', { ...r, discord_id: to, appearance_key: `${f.appearanceKey}#${to}`, review_channel: null, review_message: null });
         }
+        // ponto de partida para o acerto na volta: o que mudou na cópia desde aqui vai para a conta de origem
+        repo.setSetting(`copia:${to}`, JSON.stringify({ from, at: t, char: origem.data, shards, items: itens, idsNovos, mastery: linhas('lineage_mastery'), cosmetics: linhas('cosmetic_owned'), pass: linhas('pass_progress') }));
         return { ok: true as const, character: repo.getCharacter(to)!, shards, items: itens.length };
       });
     },

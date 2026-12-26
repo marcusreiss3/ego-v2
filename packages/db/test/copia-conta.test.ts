@@ -48,6 +48,11 @@ describe('cópia de conta', () => {
     expect([...db.fichas.photo(db.fichas.approvedOf(PARA)!.id)!.data]).toEqual([1, 2, 3]);
     expect(db.fichas.approvedOf(DE)!.data).toEqual(db.fichas.approvedOf(PARA)!.data);
 
+    // foto do momento da cópia, para o acerto na volta
+    const foto = JSON.parse(db.getSetting(`copia:${PARA}`)!);
+    expect(foto).toMatchObject({ from: DE, shards: db.shards(DE).balance, idsNovos: { [ia[0].id]: ib[0].id } });
+    expect(JSON.parse(foto.char).coins).toBe(a.coins);
+
     expect(db.events.entryOf(id, DE)).toBeNull();
     expect(db.events.entryOf(id, PARA)?.team).toBe('ichigan');
     expect(Object.values(db.events.lineupOf(id, 'ichigan'))).toContain(PARA);
