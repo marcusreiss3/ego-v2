@@ -249,6 +249,8 @@ async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> 
     if (fx && !(body.type === "upgrade" && !j.success)) festa(...fx);
   }
   if (j.state) S = normalize(j.state);
+  // linhagem ou árvore mudou: a escolha ainda não salva fica só com o que continua liberado
+  if (draft && S?.char) { const pode = usableTechs(S.char); draft = draft.filter((id) => pode.includes(id)); }
   if (!j.ok) toast(j.error ?? "Não deu", "bad");
   else if ((body.type === "upgrade" && j.success) || body.type === "polish") {
     const depois = S?.items.find((i) => i.id === body.item);
@@ -1052,11 +1054,22 @@ function loadout(c: Char) {
   const changed = draft && JSON.stringify(draft) !== JSON.stringify(c.loadout);
   return `${topo("Habilidades", "As técnicas que você leva para a partida.")}<div class="hab-cab">${subabas(HAB)}</div>
     <div class="slots">${vagas.join("")}</div>
-    <div class="mont-pe"><h2>Técnicas liberadas</h2>${changed ? `<button class="btn" data-act="cancelLoadout">Cancelar</button><button class="btn primary" data-act="saveLoadout">Salvar montagem</button>` : `<span class="muted">Toque para pôr ou tirar.</span>`}</div>
+    <div class="mont-pe"><h2>Técnicas liberadas</h2>${changed ? `<button class="btn" data-act="cancelLoadout" ${busy ? "disabled" : ""}>Cancelar</button><button class="btn primary" data-act="saveLoadout" ${busy ? "disabled" : ""}>${busy ? "Salvando" : "Salvar montagem"}</button>` : `<span class="muted">Toque para pôr ou tirar e depois salve.</span>`}</div>
     ${usable.length ? `<div class="techs">${usable.map((id) => { const t = getTechnique(id)!, evo = c.techs[id] ?? 0; return `<button class="tech" data-tech="${id}" aria-pressed="${cur.includes(id)}"><span class="qd">${techArte(t)}${marcaEvo(evo)}</span><span><b>${esc(t.name)}</b><small>${getLineage(t.lineage)!.name}, ${KIND[t.kind].toLowerCase()}${evo ? `, evolução ${evo}` : ""}</small>${esc(t.desc)}</span><em>${cur.includes(id) ? "Na montagem" : ""}</em></button>`; }).join("")}</div>` : `<div class="empty">${icon("despertar", "ico lg")}<b>Nenhuma técnica liberada</b><p>Libere a primeira na árvore.</p><button class="btn primary" data-tab="arvore">Abrir a árvore</button></div>`}`;
 }
 
+/** Salva a escolha da tela. O rascunho só some depois do "ok" do servidor: erro ou queda de conexão não perde a escolha. */
+async function salvarMontagem() {
+  if (!draft || busy) return;
+  try {
+    await guarded({ type: "loadout", ids: [...draft] }, "Montagem salva", () => (draft = null));
+  } catch {
+    toast("Sem conexão: a montagem não foi salva. Tente de novo.", "bad");
+  }
+}
+
 function toggleTech(id: string) {
+  if (busy) return;
   const c = S!.char!;
   const cur = [...(draft ?? c.loadout)];
   const i = cur.indexOf(id);
@@ -1385,7 +1398,6 @@ document.addEventListener("click", (ev) => {
     if (tab === "guias") setGuideRoute("guias");
     if (d.abrir) { selSlot = d.abrir as GearSlot; selItem = null; }
     location.hash = tab;
-    draft = null;
     render();
     return;
   }
@@ -1396,7 +1408,7 @@ document.addEventListener("click", (ev) => {
   if (d.act === "resetAttrs") return void act({ type: "resetAttrs" }, "Pontos devolvidos");
   if (d.act === "autoTree") return void act({ type: "autoTree", on: !c.autoTree });
   if (d.act === "resetTree") return void act({ type: "resetTree" }, "Árvore refeita");
-  if (d.act === "saveLoadout") { const ids = draft; draft = null; return void act({ type: "loadout", ids }, "Montagem salva"); }
+  if (d.act === "saveLoadout") return void salvarMontagem();
   if (d.act === "cancelLoadout") { draft = null; render(); return; }
   if (d.step) { attrStep = Number(d.step); render(); return; }
   if (d.spend) {
