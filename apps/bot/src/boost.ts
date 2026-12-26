@@ -51,7 +51,7 @@ export const BOOST_LINK_SUBCOMMAND = {
 } as const;
 
 const shards = (n: number) => `${e("moeda-premium")} **${n.toLocaleString("pt-BR")}** Ego Shards`;
-const rewardLines = (r: BoostReward) => [
+export const rewardLines = (r: BoostReward) => [
   ...(r.shards ? [shards(r.shards)] : []),
   ...FREE_ROLL_KINDS.filter((k) => r.rolls[k]).map((k) => `${e(ROLL_ICON[k])} **${r.rolls[k]}** ${r.rolls[k] === 1 ? FREE_ROLL_LABEL[k].one : FREE_ROLL_LABEL[k].many}`),
 ];
@@ -139,7 +139,7 @@ async function dm(client: Client, p: BoostPayment) {
 // ---------- detecção ----------
 
 /** Todos os membros pela API REST: a lista completa pelo gateway só pode ser pedida uma vez a cada 30 s, e os cargos já pedem no início. */
-async function listar(g: Guild): Promise<Map<string, GuildMember>> {
+export async function listar(g: Guild): Promise<Map<string, GuildMember>> {
   const todos = new Map<string, GuildMember>();
   for (let after: string | undefined; ; ) {
     const pagina = await g.members.list({ limit: 1000, after, cache: false });

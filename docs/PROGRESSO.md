@@ -280,6 +280,13 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 - Vários boosts dados de uma vez chegam numa mensagem só, com a quantidade no texto ("2").
 - **`/admin boost-passar de para`** liga a conta que impulsiona à principal (tabela `boost_ligacao`): passa o que já foi pago e, daí em diante, os boosts novos e o bônus mensal caem na principal. Os boosts das contas ligadas contam juntos (giros do 2º boost uma vez só). `desfazer` desliga. Se a origem já gastou parte, o antigo fica nela e repetir o comando tenta de novo.
 
+## Recompensas da tag do servidor
+
+- Marcas e valores em `packages/content/src/tag.ts`: 2, 7, 14 e 30 dias seguidos com a tag EGO no perfil, depois um bônus a cada 30 dias. Cada marca paga uma vez por conta.
+- `apps/bot/src/tag.ts` confere a lista de membros a cada 10 min (`primary_guild`). O Discord não diz desde quando a pessoa usa a tag: conta a partir da primeira vez que o bot vê, ou na hora com **`/tag`**.
+- Até 24 horas sem a tag não quebram a sequência. Se o servidor perder a tag (nível de boost), a contagem de ninguém é mexida.
+- A tela de como funciona fica no canal de recompensas de boost (`TAG_CHANNEL` troca). Giros de quem não tem ficha ficam guardados.
+
 ## Temporada 1 do passe, Vitrine Secreta e regiro de traço
 
 - **Regiro de traço pago**: portal → Traços → escolher um traço → Regirar (`TRAIT_REROLL_COST` = 150 Ego Shards, com confirmação). O novo entra no lugar; giros grátis (código, boost, passe) continuam valendo.

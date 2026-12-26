@@ -61,6 +61,7 @@ import { ensureRules } from "./regras";
 import { CODE_COMMAND, ensureCodeAnnouncement, onCodeCommand } from "./codigo";
 import { ensureSiteInfo } from "./site-info";
 import { BOOST_ADMIN_SUBCOMMAND, BOOST_LINK_SUBCOMMAND, setupBoost } from "./boost";
+import { TAG_COMMAND, setupTag } from "./tag";
 import { setupWelcome } from "./welcome";
 import { PREMIUM_ADMIN_SUBCOMMANDS, PREMIUM_COMMAND, onPremiumAdmin, setupPremium } from "./premium";
 import { startSalesNotices } from "./pagamentos";
@@ -293,9 +294,10 @@ const metro = setupMetro(repo, client, cargos);
 const academias = setupAcademias(repo, client);
 const welcome = setupWelcome(repo, client);
 const boost = setupBoost(repo, client);
+const tag = setupTag(repo, client);
 const honeypot = setupHoneypot(client);
 const vagas = setupVagas(client);
-COMMANDS.push(...EVENT_COMMANDS, ...BLUELOCK_COMMANDS);
+COMMANDS.push(TAG_COMMAND, ...EVENT_COMMANDS, ...BLUELOCK_COMMANDS);
 (COMMANDS.find((c) => c.name === "admin")!.options as unknown[]).push(...PREMIUM_ADMIN_SUBCOMMANDS, BOOST_ADMIN_SUBCOMMAND, BOOST_LINK_SUBCOMMAND);
 const premium = setupPremium(repo);
 const pass = setupPass(repo);
@@ -321,6 +323,7 @@ client.once(Events.ClientReady, async (c) => {
   await ensureCodeAnnouncement(repo, c).catch((err) => console.error("anúncio do código:", err));
   await ensureSiteInfo(repo, c).catch((err) => console.error("mensagem do site:", err));
   await boost.start().catch((err) => console.error("boost:", err));
+  await tag.start().catch((err) => console.error("tag:", err));
   // salário da staff pago neste início: o resultado vai para o log da staff
   const salarios = lancados.filter((l) => l.startsWith("salario-staff-")).map((l) => `- ${l.slice(l.indexOf(": ") + 2)}`);
   if (salarios.length) await boost.avisar(`**Salário da staff**\n${salarios.join("\n")}`);
@@ -403,6 +406,9 @@ async function onCommand(i: ChatInputCommandInteraction) {
       return tutorial.onCommand(i);
     case "codigo":
       return onCodeCommand(repo, i);
+    case "tag":
+      // recompensa da conta (não precisa de ficha)
+      return tag.onCommand(i);
     case "metro":
       return metro.onCommand(i);
     case "loja-premium":

@@ -29,6 +29,7 @@ import { notificationScene } from "../src/progress-screens";
 import { tutorialScene } from "../src/tutorial";
 import { passScene, premiumScene } from "../src/passe";
 import { ACADEMIAS, academiaParts } from "../src/academias";
+import { tagCard, tagInfoMessage, tagPaidCard } from "../src/tag";
 import type { Cena } from "../src/ui";
 
 const repo = openDb(":memory:");
@@ -280,6 +281,11 @@ const containers: Record<string, { toJSON(): unknown }> = {};
   containers["staff:ajudante"] = (await staffDm("ajudante", "Ajudante", "1")).components[0];
   for (const a of ACADEMIAS) screens[`academia:${a.id}`] = academiaParts(a, Array.from({ length: 25 }, (_, k) => ({ id: `1000000000000000${100 + k}`, personagem: "Nome De Personagem Comprido" })));
   containers["staff:divulgador"] = (await staffDm("divulgador", "Divulgador", "1")).components[0];
+  const tagV = { on: true, since: Date.now() - 5 * 86_400_000, days: 5, paid: 2, cycles: 0 };
+  containers["tag:info"] = (await tagInfoMessage()).components[0];
+  containers["tag:usando"] = tagCard(tagV, null);
+  containers["tag:sem"] = tagCard({ on: false, since: null, days: 0, paid: 0, cycles: 0 }, null);
+  containers["tag:dm"] = tagPaidCard({ discordId: "1", days: 14, reward: { shards: 75, rolls: { flow: 1 } }, waiting: false }, { days: 30, reward: { shards: 150, rolls: { linhagem: 2, traco: 1 } } });
 }
 
 const all: [string, { components: unknown[] }][] = [

@@ -19,6 +19,7 @@ import { EVENT_RULES, OFFICIAL_MATCH_COINS } from './events';
 import { LESSONS, LESSON_PLAN, TUTORIAL_REWARD_DEFAULT, TUTORIAL_TARGET_LEVEL } from './tutorial';
 import { COSMETICS, COSMETIC_KINDS, DEFAULT_SHARD_PACKS } from './premium';
 import { PASS_DEFAULT_PRICE, PASS_LEVELS, PASS_XP_DEFAULT, PASS_XP_LABEL } from './battlepass';
+import { TAG_MARKS, TAG_RULES } from './tag';
 import { ATTR_LABEL, type Rarity } from './types';
 
 // ---------- formato ----------
@@ -90,6 +91,7 @@ export const COMMAND_REFERENCE: CommandRef[] = [
   { name: '/ficha', what: 'Cria sua ficha num chat privado, passo a passo, e envia para a análise. Com ficha aprovada, mostra o perfil.', reqs: 'Só no canal de fichas.', guide: 'criar-ficha' },
   { name: '/tutorial', what: 'Tutorial guiado na Activity, com a recompensa inicial.', reqs: 'Ficha aprovada.', guide: 'tutorial' },
   { name: '/codigo', what: 'Resgata um código de recompensa (os giros grátis ficam guardados até você usar).', reqs: 'Ficha aprovada. Uma vez por conta; só o código mais recente vale.', guide: 'giros' },
+  { name: '/tag', what: 'Dias seguidos com a tag do servidor no perfil e a próxima recompensa.', reqs: 'Nenhum (os giros pedem ficha aprovada).', guide: 'recompensas' },
   { name: '/guias', what: 'Link para um artigo desta central.', reqs: 'Nenhum.', guide: 'primeiros-passos' },
   { name: '/perfil [usuario]', what: 'Cartão do jogador: nível, XP, atributos, linhagens, traço, Flow, equipamento e partidas.', reqs: 'Ficha aprovada (a sua ou a de quem você escolher).', guide: 'atributos' },
   { name: '/personagem', what: 'Pede a troca do nome ou da aparência do personagem.', reqs: 'Ficha aprovada. Uma troca a cada 14 dias.', guide: 'criar-ficha' },
@@ -666,11 +668,12 @@ export const GUIDES: Guide[] = [
     status: 'ativo',
     where: '`/missoes` · `/tutorial` · Activity (tela final) · portal → Shards (movimentações)',
     reqs: ['Ficha aprovada.'],
-    tags: ['resgatar', 'resgate', 'recompensa', 'prêmio'],
+    tags: ['resgatar', 'resgate', 'recompensa', 'prêmio', '/tag', 'tag do servidor'],
     body: [
       { t: 'table', head: ['Recompensa', 'Como recebe'], rows: [
         ['Missões', 'Automático ao concluir (aviso por DM).'],
         ['Check-in diário', 'Botão no `/missoes`.'],
+        ['Tag do servidor', `Automático, com aviso por DM, com ${TAG_MARKS.map((m) => m.days).join(', ')} dias seguidos usando a tag EGO no perfil; depois, a cada ${TAG_RULES.cycleDays} dias. Acompanhe no \`/tag\`.`],
         ['Tutorial', 'Cai sozinha ao terminar as lições da Activity, uma vez por conta.'],
         ['Partidas e treinos', 'Na hora, na tela final da Activity. Contra bots, escolha 1 de 3 cartas.'],
         ['XP de RP', 'Na hora, a cada mensagem válida.'],
@@ -1154,6 +1157,7 @@ export const GUIDES: Guide[] = [
         'Premiações oficiais: campeão, vice e MVP dos Jogos Regionais.',
         'Recompensa do /tutorial, quando a staff configura Shards nela.',
         'Níveis do Passe de Batalha que dão Shards.',
+        'Dias seguidos com a tag do servidor no perfil (`/tag`).',
         'Pacotes de Ego Shards no portal (quando a venda estiver aberta).',
       ] },
       { t: 'table', head: ['Pacote', 'Preço'], rows: DEFAULT_SHARD_PACKS.map((p) => [`${n(p.base)} Ego Shards`, `R$ ${(p.priceCents / 100).toFixed(2).replace('.', ',')}`]) },

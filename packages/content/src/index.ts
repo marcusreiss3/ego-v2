@@ -24,6 +24,7 @@ export * from './battlepass';
 export * from './weekly';
 export * from './codes';
 export * from './boost';
+export * from './tag';
 
 // temporadas do passe de batalha (as que entram no ar sozinhas: db/src/lancamentos.ts)
 export { default as TEMPORADA_1 } from './temporadas/temporada-1.json';
