@@ -346,6 +346,7 @@ Progressão linear: **Regionais → Blue Lock (final contra o Sub-20) → NEL**.
 
 - **Chance**: `chances.ts` usa as mesmas passivas, traços, equipamento e estados da rolagem. A tela calcula numa cópia da partida já com o movimento, o apoio, o Fluxo e a técnica do plano (`atRoll`). Reação armada do adversário não aparece: é segredo dele. `test/chance-na-tela.test.ts` compara com a rolagem em 40 partidas.
 - **Prévias**: fôlego no fim do turno (`folegoAfter`) e casa onde o drible termina.
+- **Jogador ausente**: `/eventoadm jogador sai: entra:` tira ou troca um inscrito dos Regionais em andamento, com confirmação. Recusa se a escola está em campo.
 - **Campo 6v6**: 19 de comprimento; formações prontas avançaram 1 casa e as posições salvas pelos capitães continuam valendo. Simulador (gols por jogo): nível 20 de 2,4 para 1,6; nível 40 de 6,2 para 4,5. O 5v5 ficou como estava: no nível baixo os gols, já poucos, cairiam quase à metade.
 
 ## Assistências à vista (22/12/2026)

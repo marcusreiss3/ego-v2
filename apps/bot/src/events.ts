@@ -92,6 +92,15 @@ export const EVENT_COMMANDS: RESTPostAPIChatInputApplicationCommandsJSONBody[] =
           { name: "hora", description: `Hora da 1ª rodada (padrão: a hora de abertura atual, ${EVENT_RULES.defaults.startHour}h)`, type: ApplicationCommandOptionType.Integer, min_value: 0, max_value: 23 },
         ],
       },
+      {
+        name: "jogador",
+        description: "Tira um inscrito ausente do evento em andamento ou põe outra pessoa no lugar, com confirmação",
+        type: ApplicationCommandOptionType.Subcommand,
+        options: [
+          { name: "sai", description: "Quem sai da escola", type: ApplicationCommandOptionType.User, required: true },
+          { name: "entra", description: "Quem fica com a vaga (vazio: um bot da escola)", type: ApplicationCommandOptionType.User },
+        ],
+      },
       { name: "status", description: "Situação do evento, partidas e próximo passo", type: ApplicationCommandOptionType.Subcommand },
       { name: "cancelar", description: "Cancela o evento em andamento (sem prêmios), com confirmação", type: ApplicationCommandOptionType.Subcommand },
     ],
@@ -447,6 +456,16 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
     return i.editReply(mostrarAviso(`${e("check-in")} **${t.team.name}** marcada.`));
   }
 
+  /** Por que não dá para mexer agora no elenco de quem sai (null = dá). */
+  function travaElenco(ev: EventRow | null, sai: string): string | null {
+    if (!ev || (ev.status !== "grupos" && ev.status !== "mata")) return "A troca vale com o evento em andamento. Nas inscrições, a própria pessoa sai pelo **/evento**.";
+    const entry = repo.events.entryOf(ev.id, sai);
+    if (!entry) return `<@${sai}> não está em nenhuma escola deste evento.`;
+    // com a bola rolando a partida já tem as fichas dela: trocar agora bagunçaria estatística e prêmio
+    if (repo.events.matches(ev.id).some((m) => m.status === "jogando" && (m.home === entry.team || m.away === entry.team))) return `A **${teamName(entry.team)}** está em campo. Espere o apito final.`;
+    return null;
+  }
+
   const mostrarAviso = (md: string) => edit(card(OK, [text(md)]));
 
   async function onAdmin(i: ChatInputCommandInteraction) {
@@ -509,6 +528,23 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
       void tick();
       return i.editReply(
         mostrarAviso(`${e("calendario-evento")} 1ª rodada agora é ${ts(r.times[0], "F")}.${r.event.status === "inscricoes" ? ` Inscrições fecham ${ts(r.event.closesAt, "f")}.` : ""}\n-# ${sent ? "Jogadores avisados no canal do evento e anúncio atualizado." : "Não consegui avisar no canal do evento (permissão?)."}`),
+      );
+    }
+
+    if (sub === "jogador") {
+      const sai = i.options.getUser("sai", true).id, entra = i.options.getUser("entra")?.id ?? null;
+      const trava = travaElenco(ev, sai);
+      if (trava) return i.reply(notice(`${e("area-trancada")} ${trava}`));
+      const escola = teamName(repo.events.entryOf(ev.id, sai)!.team);
+      const efeito = entra ? `<@${entra}> fica com a vaga e a posição na escalação.` : "Um **bot da escola** fica com a vaga até o capitão mexer na escalação.";
+      return i.reply(
+        view(
+          card(BAD, [
+            text(`## ${e("area-trancada")} Tirar <@${sai}> da ${escola}?\n${efeito}\nSe quem sai é o capitão, a capitania passa para o próximo inscrito.\n-# Ninguém é avisado no canal.`),
+            row(btn(`eva|${staff}|jogador1|${ev.id}|${sai}|${entra ?? "-"}`, entra ? "Trocar jogador" : "Tirar jogador", { style: ButtonStyle.Danger }), btn(`eva|${staff}|x`, "Voltar")),
+          ]),
+          { ephemeral: true },
+        ),
       );
     }
 
@@ -717,6 +753,17 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
           ]),
         ),
       );
+    }
+    if (action === "jogador1") {
+      const id = Number(args[0]), sai = args[1], entra = args[2] === "-" ? null : args[2];
+      const trava = travaElenco(repo.events.get(id), sai);
+      const r = trava ? { ok: false as const, error: trava } : entra ? repo.events.replacePlayer(id, sai, entra) : repo.events.removePlayer(id, sai);
+      repo.progress.audit(i.user.id, "evento-jogador", sai, { event: id, entra, ok: r.ok });
+      if (!r.ok) return i.update(edit(card(BAD, noticeCard("Não deu", r.error, "area-trancada"))));
+      refreshAnnouncement(id);
+      void cargos.escola(sai, null);
+      if (entra) void cargos.escola(entra, r.team);
+      return i.update(edit(card(OK, noticeCard(entra ? "Jogador trocado" : "Jogador retirado", `<@${sai}> saiu da **${teamName(r.team)}**.${entra ? ` <@${entra}> entrou na vaga.` : ""}\nCapitania: ${r.captain ? `<@${r.captain.discordId}>` : "vaga"}.`, "check-in"))));
     }
     if (action === "cancelar1") {
       const id = Number(args[0]);

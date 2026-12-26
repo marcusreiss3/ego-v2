@@ -689,6 +689,6 @@ export function adminStatusScreen(repo: Repo, ev: EventRow | null): Part[] {
     text(
       `**Inscritos:** ${repo.events.entries(ev.id).length} · **Partidas:** ${by("encerrada")}/${ms.length} encerradas · ${by("jogando")} ao vivo · ${by("agendada")} agendadas\n**Próximo passo:** ${next}\n**Config:** ${repo.events.windowMs(ev) ? `uma rodada por dia, das ${ev.cfg.startHour}h às ${ev.cfg.startHour! + ev.cfg.windowMin! / 60}h` : `1ª rodada +${ev.cfg.firstMatchMin} min · intervalo ${ev.cfg.roundGapMin} min`} · trava ${ev.cfg.maxDiff || "desligada"}`,
     ),
-    text(`-# **/eventoadm avancar** força o próximo passo agora · **simular** joga as partidas pendentes com as fichas · **cancelar** encerra sem prêmios.`),
+    text(`-# **/eventoadm avancar** força o próximo passo agora · **simular** joga as partidas pendentes com as fichas · **jogador** tira ou troca um inscrito ausente · **cancelar** encerra sem prêmios.`),
   ];
 }
