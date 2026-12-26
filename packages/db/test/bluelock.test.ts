@@ -191,7 +191,8 @@ describe('Blue Lock', () => {
 
     const now3 = B.get(id)!;
     expect(now3.status).toBe('s3');
-    const solto = now3.data.s3!.line[8].ref;
+    // o primeiro a escolher sempre acha vaga; os seguintes dependem de quantos seguiram vivos (as duplas enchem pela ordem do ranking)
+    const solto = now3.data.s3!.line[6].ref;
     expect(B.canPickPair(now3, now3.data.s3!.line[0].ref)).toBe(false);
     expect(B.setPair(id, solto, 'D3').ok).toBe(true);
     B.forceNext(id);
