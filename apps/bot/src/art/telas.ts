@@ -39,6 +39,7 @@ import {
   statLabel,
   upgradeChance,
   type AttrKey,
+  type CosmeticDef,
   type GearSlot,
   type Item,
   type MaterialId,
@@ -70,6 +71,29 @@ const secao = (t: Tela, nome: string, y: number, direita = "") => {
 
 // ---------- perfil ----------
 
+/** Arte de moldura (assets/art/perfil/<id>.webp, geometria de apps/activity/client/site/moldura.ts) encolhida para caber na cabeça. */
+const MOLD = { k: 0.65, x: 17, y: 23, w: 520, h: 640, fx: 60, fy: 70, fw: 400, fh: 500 };
+
+/** Foto do jogador com a raridade embaixo, dentro da moldura equipada (sem moldura: fio na cor da linhagem). */
+function retrato(t: Tela, src: Buffer, rar: keyof typeof RAR, mold?: CosmeticDef): void {
+  const cor = RAR[rar];
+  const { k } = MOLD;
+  // abertura da foto
+  const f = mold?.arte ? { x: MOLD.x + MOLD.fx * k, y: MOLD.y + MOLD.fy * k, w: MOLD.fw * k, h: MOLD.fh * k, c: 0 } : mold ? { x: 48, y: 48, w: 276, h: 366, c: 24 } : { x: 38, y: 38, w: 296, h: 386, c: 28 };
+  if (mold) {
+    const [c1, c2] = mold.preview.colors;
+    const cores = mold.fx === "prisma" ? ["#ff2d55", "#ff9f0a", "#ffe600", "#2bff88", "#19e3ff", "#3d6bff", "#b14dff", "#ff3dd4"] : [c1, c2, c1];
+    t.svg(`<defs><linearGradient id="mg" x1="0" y1="0" x2="1" y2="1">${cores.map((q, i) => `<stop offset="${(i / (cores.length - 1)).toFixed(3)}" stop-color="${q}"/>`).join("")}</linearGradient><filter id="mb" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter></defs>`);
+    if (!mold.arte) t.svg(`<path d="${chanfro(34, 34, 304, 394, 30)}" fill="url(#mg)" filter="url(#mb)" opacity="0.8"/><path d="${chanfro(34, 34, 304, 394, 30)}" fill="url(#mg)"/><path d="${chanfro(37, 37, 298, 388, 28)}" fill="none" stroke="#fff" stroke-width="1.5" opacity="0.45"/><path d="${chanfro(f.x - 2, f.y - 2, f.w + 4, f.h + 4, f.c)}" fill="${COR.noite}"/>`);
+  } else t.svg(`<path d="${chanfro(34, 34, 304, 394, 30)}" fill="${COR.painel}" stroke="${cor}" stroke-width="5"/>`);
+  t.buf(fotoChanfrada(src, f.w, f.h, f.c), f.x, f.y);
+  const base = f.y + f.h;
+  t.svg(`<defs><linearGradient id="pf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="1" stop-color="${COR.noite}"/></linearGradient></defs><rect x="${f.x}" y="${base - 94}" width="${f.w - f.c - 2}" height="94" fill="url(#pf)"/>`);
+  if (mold?.arte) t.arte(`perfil/${mold.id}`, MOLD.x, MOLD.y, MOLD.w * k, MOLD.h * k);
+  const ry = base - (mold?.arte ? 44 : 34);
+  t.icone(`raridade-${rar}`, f.x + 36, ry, 52).txt(RAR_NOME[rar].toUpperCase(), f.x + 68, ry, 27, { fonte: "rotulo", cor, esp: 2 });
+}
+
 export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | null): Promise<Buffer[]> {
   const l = getLineage(c.lineages[0]);
   const cor = corDe(c);
@@ -78,13 +102,10 @@ export async function perfilArt(repo: Repo, c: CharacterRow, avatar: string | nu
   const keys = attrsDe(c);
   const gear = repo.equippedItems(c.discordId);
   const ultimas = repo.matchesOf(c.discordId, 8);
-  const foto = fotoChanfrada(await photoOf(repo, c, avatar), 296, 386, 28);
   const t = new Tela(W, 1192, cor).cenario("bg-perfil", { escuro: 0.55 }).cortar(462, 994);
 
   // cabeça: foto, nome, nível
-  t.svg(`<path d="${chanfro(34, 34, 304, 394, 30)}" fill="${COR.painel}" stroke="${cor}" stroke-width="5"/>`).buf(foto, 38, 38);
-  t.svg(`<defs><linearGradient id="pf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${COR.noite}" stop-opacity="0"/><stop offset="1" stop-color="${COR.noite}"/></linearGradient></defs><rect x="38" y="330" width="266" height="94" fill="url(#pf)"/>`);
-  t.icone(`raridade-${l?.rarity ?? "comum"}`, 74, 390, 52).txt(RAR_NOME[l?.rarity ?? "comum"].toUpperCase(), 106, 390, 27, { fonte: "rotulo", cor, esp: 2 });
+  retrato(t, await photoOf(repo, c, avatar), l?.rarity ?? "comum", getCosmetic(repo.premium.equipped(c.discordId).moldura));
   const x = 372;
   t.txt("EGO · REGISTRO DE JOGADOR", x, 58, 24, { fonte: "rotulo", cor: COR.neon, esp: 3.5 });
   t.txt(c.name.toUpperCase(), x - 2, 114, 66, { fonte: "titulo", tilt: 0.14, esp: 1, max: W - x - 50, min: 34 });

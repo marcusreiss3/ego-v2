@@ -4,7 +4,7 @@
 // Lê output/molduras/<id>.png (raiz do projeto; pedido em docs/codex/pedido-molduras.md): moldura com fundo e miolo em
 // magenta #FF00FF ou transparentes. Acha a abertura da foto e leva para a geometria única de site/moldura.ts
 // (520 x 640, com a foto 4:5 em x 60, y 70, 400 x 500). Depois, ligue `arte: true` no item em content/premium.ts.
-import { existsSync, mkdirSync, readdirSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { MOLDURA_GEO as G } from "../client/site/moldura";
@@ -57,9 +57,16 @@ async function posicionar(img: Buffer, ax: number, ay: number) {
   return sharp(folga).extract({ left, top, width: G.w * ESC, height: G.h * ESC }).png().toBuffer();
 }
 
+// o cartão do /perfil no Discord usa a mesma arte
+const saidaBot = fileURLToPath(new URL("../../bot/assets/art/perfil/", import.meta.url));
 mkdirSync(saida, { recursive: true });
+mkdirSync(saidaBot, { recursive: true });
 const novas = existsSync(entrada) ? readdirSync(entrada).filter((f) => /^moldura-[\w-]+\.png$/.test(f)).map((f) => f.slice(0, -4)) : [];
-const grava = async (id: string, arte: Buffer) => console.log(`${id}: ${Math.round((await sharp(arte).webp({ quality: 88, alphaQuality: 95 }).toFile(`${saida}${id}.webp`)).size / 1024)} KB`);
+const grava = async (id: string, arte: Buffer) => {
+  const { size } = await sharp(arte).webp({ quality: 88, alphaQuality: 95 }).toFile(`${saida}${id}.webp`);
+  copyFileSync(`${saida}${id}.webp`, `${saidaBot}${id}.webp`);
+  console.log(`${id}: ${Math.round(size / 1024)} KB`);
+};
 for (const id of novas) {
   try {
     await grava(id, await encaixar(`${entrada}${id}.png`));

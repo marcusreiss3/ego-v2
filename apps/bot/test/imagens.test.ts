@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import sharp from 'sharp';
 import { expect, it } from 'vitest';
-import { REGIONAL_TEAMS, TRAITS, allLineages } from '@ego/content';
+import { COSMETICS, REGIONAL_TEAMS, TRAITS, allLineages } from '@ego/content';
 import { openDb } from '@ego/db';
 import { ACADEMIAS, campanhaArt, capaArt } from '../src/academias';
 import { atributosArt, giroArt, linhagensArt, linhagemArt, missoesArt, perfilArt, tracosArt } from '../src/art/telas';
@@ -30,6 +31,23 @@ it('todo bloco de imagem ocupa a largura do container', async () => {
     missoesArt(c, [...p.missions, ...p.missions], p.bonus, false),
   ]))
     await enche(blocos);
+}, 60_000);
+
+it('perfil: toda moldura equipada muda o cartão, e tirar volta ao normal', async () => {
+  const repo = openDb(':memory:');
+  const c = repo.createCharacter({ discordId: '100000000000000002', name: 'Teste', lineage: 'isagi' });
+  const topo = async () => (await perfilArt(repo, c, null))[0];
+  const vistos = [await topo()];
+  for (const m of COSMETICS.filter((x) => x.kind === 'moldura')) {
+    if (m.arte) expect(existsSync(new URL(`../assets/art/perfil/${m.id}.webp`, import.meta.url)), m.id).toBe(true);
+    repo.premium.grant(c.discordId, m.id, 'teste');
+    expect(repo.premium.equip(c.discordId, m.id).ok, m.id).toBe(true);
+    const art = await topo();
+    expect(vistos.some((v) => v.equals(art)), m.id).toBe(false);
+    vistos.push(art);
+  }
+  repo.premium.unequip(c.discordId, 'moldura');
+  expect((await topo()).equals(vistos[0])).toBe(true);
 }, 60_000);
 
 it('ficha das academias: as oito escolas, imagens na largura certa e resultados que batem entre rivais', async () => {
