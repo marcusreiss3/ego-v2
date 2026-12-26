@@ -491,7 +491,7 @@ export function doShot(ctx: Ctx, p: PlayerState, zone: Zone, header = false, ext
     if (boost) kExtra.push(...boost.mods);
     const k = buildSide(s, keeper, keeper.attrs.reflexo + SHOT.keeperBase + m.keeperBonus + zMod, { extra: kExtra, adv: boost?.adv, tag: 'defesa_gk', rctx: { zone } });
     if (a.foeAdv) k.side.adv = k.side.adv === 1 ? 0 : -1;
-    keeperCheck = check(ctx.rng, bonusOf(ctx, k.side), total, k.side.profile, k.side.adv);
+    keeperCheck = check(ctx.rng, bonusOf(ctx, k.side), total, k.side.profile, k.side.adv, k.side.reroll ? () => { k.side.onReroll?.(); return true; } : undefined);
     k.consume();
   }
   const scored = !keeperCheck?.success;
