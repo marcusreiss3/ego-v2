@@ -165,16 +165,11 @@ export function rollEffects(s: MatchState, p: PlayerState, ctx: RollCtx): RollEf
     used.push(b);
   }
 
-  // rerrolagem de falha crítica (1×/partida por linhagem)
-  const rr = pas.find(({ e }) => e.k === 'rerrolar' && tagMatch(e.roll, ctx.tag));
-  const rrKey = rr ? `rerrolar:${rr.lineage}` : '';
-  const rrLeft = rr && rr.e.k === 'rerrolar' ? (p.oncePerMatch[rrKey] ?? rr.e.usos) : 0;
-
   return {
     mods,
     adv,
     foeAdv,
-    reroll: rrLeft > 0,
+    reroll: !!rerollSource(p, ctx.tag),
     consume: () => {
       for (const b of used) {
         b.uses -= 1;
@@ -184,11 +179,20 @@ export function rollEffects(s: MatchState, p: PlayerState, ctx: RollCtx): RollEf
   };
 }
 
+/** Primeira fonte de rerrolagem de falha crítica (linhagem ou traço) que ainda tem uso nesta partida. */
+function rerollSource(p: PlayerState, tag: RollTag): { key: string; left: number } | null {
+  for (const { e, lineage } of passiveEffects(p)) {
+    if (e.k !== 'rerrolar' || !tagMatch(e.roll, tag)) continue;
+    const key = `rerrolar:${lineage}`;
+    const left = p.oncePerMatch[key] ?? e.usos;
+    if (left > 0) return { key, left };
+  }
+  return null;
+}
+
 export function consumeReroll(p: PlayerState, tag: RollTag): void {
-  const rr = passiveEffects(p).find(({ e }) => e.k === 'rerrolar' && tagMatch(e.roll, tag));
-  if (!rr || rr.e.k !== 'rerrolar') return;
-  const key = `rerrolar:${rr.lineage}`;
-  p.oncePerMatch[key] = (p.oncePerMatch[key] ?? rr.e.usos) - 1;
+  const src = rerollSource(p, tag);
+  if (src) p.oncePerMatch[src.key] = src.left - 1;
 }
 
 /** O jogador ignora essa regra agora? (passiva com condição ou buff ativo) */
