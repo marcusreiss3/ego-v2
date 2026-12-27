@@ -1103,7 +1103,12 @@ const blRooms = blueLockRooms(repo, send);
 
 // o saguão mostra as salas que abrem e as partidas ao vivo: atualiza quem está nele de vez em quando
 setInterval(() => {
-  for (const room of rooms.values()) if (!room.event && room.phase === "lobby") lobbyAll(room);
+  // banco fora do ar por um instante não pode derrubar o servidor (e as partidas em andamento) por causa de um redesenho
+  try {
+    for (const room of rooms.values()) if (!room.event && room.phase === "lobby") lobbyAll(room);
+  } catch (e) {
+    console.error("saguão:", e);
+  }
 }, 20_000);
 
 // ---------- treino focado ----------

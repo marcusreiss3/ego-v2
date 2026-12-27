@@ -1,3 +1,4 @@
+import { pedirToken } from "./entrar";
 import { DiscordSDK } from "@discord/embedded-app-sdk";
 import { getMode, getTechnique, getLineage, rollItem, staminaTier, DIFFICULTY_LABEL, FLOW, HUMAN_TURN_MS, PENALTY_TURN_MS, STAMINA_TIER_LABEL, type ModeId, CAMPO_INFO, type Area } from "@ego/content";
 import {
@@ -1177,10 +1178,10 @@ async function main() {
   const sdk = new DiscordSDK(__DISCORD_CLIENT_ID__);
   await sdk.ready();
   statusEl.textContent = "Autorizando…";
-  const { code } = await sdk.commands.authorize({ client_id: __DISCORD_CLIENT_ID__, response_type: "code", state: "", prompt: "none", scope: ["identify"] });
-  const res = await fetch("/api/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
-  const { access_token, error } = await res.json();
-  if (!access_token) throw new Error(error ?? "sem access_token");
+  const access_token = await pedirToken({
+    autorizar: async () => (await sdk.commands.authorize({ client_id: __DISCORD_CLIENT_ID__, response_type: "code", state: "", prompt: "none", scope: ["identify"] })).code,
+    aoEsperar: () => (statusEl.textContent = "O servidor está voltando. Tentando entrar de novo…"),
+  });
   await sdk.commands.authenticate({ access_token });
   statusEl.textContent = "Entrando em campo…";
   connect({ instanceId: sdk.instanceId, accessToken: access_token });
