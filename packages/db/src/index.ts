@@ -329,6 +329,12 @@ export interface Repo {
   deleteCharacter(discordId: string): void;
   /** Copia tudo do jogador para outra conta sem ficha; a de origem fica como está. Não copia pagamentos, boosts nem o histórico de partidas. */
   copyAccount(from: string, to: string): { ok: true; character: CharacterRow; shards: number; items: number } | { ok: false; error: string };
+  /**
+   * A volta de copyAccount: a conta de origem fica com tudo que a cópia tem agora, por cima do que tinha. O que ela mesma ganhou
+   * depois da cópia (peças, visuais, moedas, Ego Shards, materiais e giros grátis) soma. A vaga e os números nos Regionais e no
+   * Blue Lock passam (uma pessoa só tem uma vaga); o resto continua também na cópia. O estado anterior fica em `volta:<conta>`.
+   */
+  returnAccount(from: string, to: string): { ok: true; character: CharacterRow; shards: number; items: number; matches: number; teams: string[] } | { ok: false; error: string };
   /** [Testes] Libera tudo (nível máximo, linhagens, Flows, itens, materiais, Ego Shards). Guarda antes uma cópia para testReset. */
   testUnlock(discordId: string): ForgeResult;
   /** [Testes] Volta ao estado de antes do testUnlock (ficha, itens, maestria, moedas e Ego Shards). */
@@ -1237,6 +1243,117 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         // ponto de partida para o acerto na volta: o que mudou na cópia desde aqui vai para a conta de origem
         repo.setSetting(`copia:${to}`, JSON.stringify({ from, at: t, char: origem.data, shards, items: itens, idsNovos, mastery: linhas('lineage_mastery'), cosmetics: linhas('cosmetic_owned'), pass: linhas('pass_progress') }));
         return { ok: true as const, character: repo.getCharacter(to)!, shards, items: itens.length };
+      });
+    },
+
+    returnAccount(from, to) {
+      return tx(() => {
+        const [copia, antes] = [repo.getCharacter(from), repo.getCharacter(to)];
+        if (!copia || !antes) return { ok: false as const, error: 'As duas contas precisam ter ficha de jogo.' };
+        const raw = repo.getSetting(`copia:${from}`);
+        const foto = raw ? (JSON.parse(raw) as { from: string; at: number; char: string; shards: number; items: { id: string }[]; idsNovos: Record<string, string> }) : null;
+        if (foto?.from !== to) return { ok: false as const, error: 'A conta não é cópia da outra.' };
+        const t = now();
+        const linhas = (table: string, uid: string) => db.prepare(`SELECT * FROM ${table} WHERE discord_id = ?`).all(uid) as Record<string, unknown>[];
+        const limpar = (table: string) => db.prepare(`DELETE FROM ${table} WHERE discord_id = ?`).run(to);
+        const inserir = (table: string, row: Record<string, unknown>, ignora = false) => {
+          const cols = Object.keys(row);
+          return db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})${ignora ? ' ON CONFLICT DO NOTHING' : ''}`).run(...(Object.values(row) as never[]));
+        };
+        // estado: vale o da cópia. Já resgatado ou possuído: junta os dois lados, para nada render de novo nem sumir
+        const ESTADO = ['lineage_mastery', 'mastery_daily', 'mastery_reward', 'mission_progress', 'rp_daily', 'tutorial', 'cosmetic_equipped', 'pass_progress', 'ficha_trait'];
+        const JUNTA = ['progress_event', 'code_redeem', 'cosmetic_owned', 'pass_xp_event', 'pass_claim'];
+        const saldo = shardBalance(to);
+        repo.setSetting(`volta:${to}`, JSON.stringify({ from, at: t, char: antes, shards: saldo, items: linhas('item', to), tabelas: Object.fromEntries([...ESTADO, 'cosmetic_owned'].map((x) => [x, linhas(x, to)])) }));
+
+        // peças: as da foto voltam ao id antigo; as ganhas na cópia recebem um novo; as que a origem ganhou depois ficam
+        for (const it of foto.items) delItem.run(it.id, to);
+        const idAntigo = new Map(Object.entries(foto.idsNovos).map(([velho, novo]) => [novo, velho]));
+        let data = JSON.stringify(copia);
+        const itens = linhas('item', from) as { id: string; data: string; created_at: number }[];
+        for (const it of itens) {
+          const id = idAntigo.get(it.id) ?? crypto.randomUUID();
+          data = data.replaceAll(JSON.stringify(it.id), JSON.stringify(id));
+          insItem.run(id, to, JSON.stringify({ ...JSON.parse(it.data), id }), it.created_at);
+        }
+        const c = normalize({ ...(JSON.parse(data) as CharacterRow), discordId: to });
+        const base = normalize(JSON.parse(foto.char) as CharacterRow);
+        const ganhou = (depois = 0, na = 0) => Math.max(0, depois - na);
+        c.coins += ganhou(antes.coins, base.coins);
+        for (const [k, n] of Object.entries(antes.materials) as [MaterialId, number][]) if (n > (base.materials[k] ?? 0)) c.materials[k] = (c.materials[k] ?? 0) + n - (base.materials[k] ?? 0);
+        for (const k of Object.keys(antes.freeRolls) as (keyof typeof antes.freeRolls)[]) c.freeRolls[k] += ganhou(antes.freeRolls[k], base.freeRolls[k]);
+        upsertAccount.run(to, c.name, t);
+        repo.saveCharacter(c);
+        const motivo = `volta da conta ${from}`;
+        if (c.coins !== antes.coins) ledgerStmt.run(to, 'coins', c.coins - antes.coins, c.coins, motivo, t);
+        const shards = shardBalance(from) + ganhou(saldo, foto.shards);
+        if (shards !== saldo) ledgerStmt.run(to, 'shards', shards - saldo, shards, motivo, t);
+
+        // Passe Premium comprado na própria conta depois da cópia continua valendo
+        const premium = linhas('pass_progress', to).filter((x) => x.premium_at != null);
+        for (const table of ESTADO) {
+          limpar(table);
+          for (const r of linhas(table, from)) inserir(table, { ...r, discord_id: to });
+        }
+        for (const p of premium)
+          db.prepare('UPDATE pass_progress SET premium_at = ?, premium_price = ?, premium_source = ? WHERE season_id = ? AND discord_id = ? AND premium_at IS NULL').run(...([p.premium_at, p.premium_price, p.premium_source, p.season_id, to] as never[]));
+        for (const table of JUNTA) for (const r of linhas(table, from)) inserir(table, { ...r, discord_id: to }, true);
+        for (const { id: _id, ...r } of linhas('ficha_roll', from)) if (Number(r.created_at) > foto.at) inserir('ficha_roll', { ...r, discord_id: to });
+
+        // treinos: o ciclo aberto da origem é o mesmo que a cópia levou; volta o da cópia, com o histórico dela
+        const aberto = "SELECT id FROM training_cycle WHERE discord_id = ? AND status IN ('active', 'pending')";
+        db.prepare(`DELETE FROM training_session WHERE cycle_id IN (${aberto})`).run(to);
+        db.prepare("DELETE FROM training_cycle WHERE discord_id = ? AND status IN ('active', 'pending')").run(to);
+        const sessoes = linhas('training_session', from);
+        for (const { id, ...r } of linhas('training_cycle', from)) {
+          const novo = Number(inserir('training_cycle', { ...r, discord_id: to }).lastInsertRowid);
+          for (const s of sessoes) if (s.cycle_id === id) inserir('training_session', { ...s, cycle_id: novo, discord_id: to });
+        }
+
+        // ficha e foto. A aparência só pode ter uma dona: a chave só muda se a cópia trocou de aparência
+        const [fc, fo] = [repo.fichas.approvedOf(from), repo.fichas.approvedOf(to)];
+        if (fc) {
+          const { id: _id, discord_id: _d, review_channel: _c, review_message: _m, ...r } = linhas('ficha', from).find((x) => Number(x.id) === fc.id)!;
+          r.appearance_key = fo && fc.appearanceKey === `${fo.appearanceKey}#${from}` ? fo.appearanceKey : `${fc.appearanceKey}#${to}`;
+          if (fo) db.prepare(`UPDATE ficha SET ${Object.keys(r).map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).run(...([...Object.values(r), fo.id] as never[]));
+          else inserir('ficha', { ...r, discord_id: to });
+        }
+        for (const { id: _id, ...r } of linhas('ficha_swap', from)) if (r.status === 'aprovada') inserir('ficha_swap', { ...r, discord_id: to, review_channel: null, review_message: null });
+
+        // partidas jogadas na cópia (perfil e ranking)
+        const partidas = linhas('match_player', from);
+        for (const r of partidas) inserir('match_player', { ...r, discord_id: to });
+
+        // competições: vaga, escalação, números e prêmios trocam de conta (o id também aparece dentro dos JSON)
+        const [de, para] = [JSON.stringify(from), JSON.stringify(to)];
+        const trocar = (table: string, col: string, onde: string, id: unknown) =>
+          db.prepare(`UPDATE ${table} SET ${col} = REPLACE(${col}, ?, ?) WHERE ${onde} = ?`).run(de, para, id as never);
+        const times: string[] = [];
+        for (const e of linhas('event_entry', from)) {
+          const ev = Number(e.event_id);
+          if (repo.events.entryOf(ev, to)) continue;
+          db.prepare('UPDATE event_entry SET discord_id = ? WHERE event_id = ? AND discord_id = ?').run(to, ev, from);
+          trocar('event_lineup', 'data', 'event_id', ev);
+          trocar('event_match', 'lines', 'event_id', ev);
+          trocar('event', 'data', 'id', ev);
+          times.push(String(e.team));
+        }
+        for (const p of linhas('bl_player', from)) {
+          const ed = Number(p.edition_id);
+          if (db.prepare('SELECT 1 FROM bl_player WHERE edition_id = ? AND discord_id = ?').get(ed, to)) continue;
+          db.prepare('UPDATE bl_player SET discord_id = ? WHERE edition_id = ? AND discord_id = ?').run(to, ed, from);
+          trocar('bl_player', 'data', 'edition_id', ed);
+          trocar('bl_edition', 'data', 'id', ed);
+          for (const col of ['rosters', 'lines']) trocar('bl_match', col, 'edition_id', ed);
+          times.push('Blue Lock');
+        }
+        for (const table of ['event_award', 'event_interest', 'bl_award']) {
+          for (const r of linhas(table, from)) inserir(table, { ...r, discord_id: to }, true);
+          db.prepare(`DELETE FROM ${table} WHERE discord_id = ?`).run(from);
+        }
+        // boost da conta antiga que ia para a cópia volta a ficar nela
+        db.prepare("UPDATE boost_ligacao SET para = '' WHERE discord_id = ? AND para = ?").run(to, from);
+        return { ok: true as const, character: repo.getCharacter(to)!, shards, items: itens.length, matches: partidas.length, teams: times };
       });
     },
 

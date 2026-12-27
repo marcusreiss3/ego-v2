@@ -288,6 +288,15 @@ export const LANCAMENTOS: Lancamento[] = [
       return v.ok ? `${feito}; vaga na ${v.team} passada` : `${feito}; vaga NÃO passada (${v.error})`;
     },
   },
+  {
+    // pedido do dono (27/12/2026): a Amity volta para a conta principal, com tudo que tem na outra e a vaga nos Regionais
+    id: 'volta-conta-amity',
+    aplicar(repo) {
+      const r = repo.returnAccount('1569822965921488897', '1526021688838324360');
+      if (!r.ok) return `NÃO copiada: ${r.error}`;
+      return `nível ${r.character.level}, ${r.items} item(ns), ${r.character.coins} moedas, ${r.shards} Ego Shards e ${r.matches} partida(s) de volta; ${r.teams.length ? `vaga: ${r.teams.join(', ')}` : 'sem vaga em competição para passar'}`;
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
