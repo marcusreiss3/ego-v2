@@ -1099,6 +1099,29 @@ export function createEventStore(d: EventDeps) {
       return db.prepare("UPDATE event_match SET status = 'agendada', started_at = NULL WHERE status = 'jogando'").run().changes as number;
     },
 
+    /** Anula o resultado: a partida volta a ficar por jogar. Só enquanto a fase seguinte não foi criada. */
+    annul(matchId: number): EvResult<{ match: EventMatch }> {
+      return tx(() => {
+        const m = match(matchId);
+        const ev = m && get(m.eventId);
+        if (!m || !ev || (ev.status !== 'grupos' && ev.status !== 'mata')) return { ok: false as const, error: 'Partida fora de um evento em andamento.' };
+        const depois = m.stage === 'semi' ? ['final'] : m.stage === 'final' ? [] : ['semi', 'final'];
+        if (matches(ev.id).some((x) => depois.includes(x.stage))) return { ok: false as const, error: 'A fase seguinte já foi criada.' };
+        db.prepare(
+          "UPDATE event_match SET status = 'agendada', score_home = NULL, score_away = NULL, pens_home = NULL, pens_away = NULL, winner = NULL, simulated = 0, lines = '[]', started_at = NULL, ended_at = NULL, announced = 0 WHERE id = ?",
+        ).run(matchId);
+        return { ok: true as const, match: match(matchId)! };
+      });
+    },
+
+    /** Estica o prazo de uma partida ainda não encerrada até `until`, sem mudar a janela das outras fases. */
+    extendUntil(matchId: number, until: number): boolean {
+      const m = match(matchId);
+      const at = m && until - windowMs(get(m.eventId));
+      if (!m || !at || at <= m.scheduledAt) return false;
+      return db.prepare("UPDATE event_match SET scheduled_at = ? WHERE id = ? AND status != 'encerrada'").run(at, matchId).changes === 1;
+    },
+
     unannounced(eventId: number): EventMatch[] {
       return matches(eventId).filter((m) => m.status === 'encerrada' && !m.announced);
     },

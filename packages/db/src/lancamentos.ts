@@ -297,6 +297,23 @@ export const LANCAMENTOS: Lancamento[] = [
       return `nível ${r.character.level}, ${r.items} item(ns), ${r.character.coins} moedas, ${r.shards} Ego Shards e ${r.matches} partida(s) de volta; ${r.teams.length ? `vaga: ${r.teams.join(', ')}` : 'sem vaga em competição para passar'}`;
     },
   },
+  {
+    // pedido do dono (27/12/2026): o servidor travou nas semifinais; Ikarigaoka × Ichigan é anulada e o prazo do dia vai até as 22h
+    id: 'semis-27-12-ate-22h',
+    aplicar(repo) {
+      const ev = repo.events.active();
+      const semis = ev ? repo.events.matches(ev.id).filter((m) => m.stage === 'semi') : [];
+      const ichigan = semis.find((m) => [m.home, m.away].includes('ikarigaoka') && [m.home, m.away].includes('ichigan'));
+      if (!ichigan) return 'NADA mudou: não achei a semifinal Ikarigaoka × Ichigan';
+      const feito: string[] = [];
+      if (ichigan.status === 'encerrada') {
+        const r = repo.events.annul(ichigan.id);
+        feito.push(r.ok ? `anulado o ${ichigan.scoreHome} × ${ichigan.scoreAway} de Ikarigaoka × Ichigan` : `NÃO anulada (${r.error})`);
+      }
+      const n = semis.filter((m) => repo.events.extendUntil(m.id, Date.parse('2026-12-27T22:00:00-03:00'))).length;
+      return [...feito, `${n} partida(s) com prazo até as 22h`].join('; ');
+    },
+  },
 ];
 
 /** Aplica os lançamentos que ainda não rodaram neste banco. Devolve uma linha de log por lançamento tentado. */
