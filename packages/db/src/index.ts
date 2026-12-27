@@ -5,6 +5,7 @@
 // Progressão (XP de personagem, RP, missões, treinamento especializado, maestria e builds) fica em
 // `repo.progress` (src/progress/). Toda recompensa de XP passa por lá e fica no xp_ledger.
 
+import { comLeitura } from './leitura';
 import { randomBytes } from 'node:crypto';
 import {
   getLineage,
@@ -258,6 +259,8 @@ export type ForgeResult =
 
 export interface Repo {
   getCharacter(discordId: string): CharacterRow | null;
+  /** Monta uma tela sem repetir consulta igual (só para `fn` síncrona). */
+  leitura<T>(fn: () => T): T;
   createCharacter(input: { discordId: string; name: string; position?: 'linha' | 'goleiro'; lineage?: string; rng?: () => number; pity?: PityState; profile?: CharacterProfile; traits?: string[] }): CharacterRow;
   saveCharacter(c: CharacterRow): void;
   /**
@@ -415,7 +418,7 @@ export function paymentsConfigured(): boolean {
 }
 
 export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
-  const db = abrirBanco(file);
+  const { db, leitura } = comLeitura(abrirBanco(file));
   const now = opts.now ?? Date.now;
   // numa transação só: o bot e a Activity sobem juntos, e um espera o outro criar as tabelas
   db.exec('BEGIN IMMEDIATE');
@@ -517,7 +520,16 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     });
   }
 
+  /** Várias fichas numa consulta só. */
+  const getChars = (ids: string[]): Map<string, CharacterRow> => {
+    if (!ids.length) return new Map();
+    const rows = db.prepare(`SELECT discord_id AS id, data FROM character WHERE discord_id IN (${ids.map(() => '?').join(',')})`).all(...ids) as { id: string; data: string }[];
+    return new Map(rows.map((r) => [r.id, normalize(JSON.parse(r.data) as CharacterRow)]));
+  };
+
   const repo: Repo = {
+    leitura,
+
     getCharacter(discordId) {
       const row = getStmt.get(discordId) as { data: string } | undefined;
       return row ? normalize(JSON.parse(row.data) as CharacterRow) : null;
@@ -1507,6 +1519,7 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     tx,
     now,
     getChar: (id) => repo.getCharacter(id),
+    getChars,
     grantGoods: (id, g, reason) => void repo.grant(id, { coins: g.coins, items: g.items }, reason),
     grantXp: (id, xp, ref, reason) => void repo.grantXp(id, xp, { ref, reason, source: 'evento' }),
     grantShards: (id, n, reason) => void repo.grantShards(id, n, reason),

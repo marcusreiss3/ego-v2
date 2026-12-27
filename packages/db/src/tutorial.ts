@@ -93,23 +93,25 @@ export function createTutorialStore(d: Deps): TutorialStore {
   };
   const checksOf = (r: Row) => JSON.parse(r.checks) as Partial<Record<TutorialCheck, number>>;
 
+  /** Quem ainda não tem linha: a gravação cria. */
+  const NOVO: Row = { step: 0, checks: '{}', claimed_at: null, reward: null };
+
   const store: TutorialStore = {
     view(uid) {
-      return d.tx(() => {
-        const r = row(uid);
-        const checks = checksOf(r);
-        const done = TUTORIAL_CHECKS.filter((c) => checks[c]).length;
-        return {
-          step: Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, r.step)),
-          checks,
-          done,
-          total: TUTORIAL_CHECKS.length,
-          ready: !!checks.aula,
-          claimedAt: r.claimed_at,
-          paid: r.reward ? (JSON.parse(r.reward) as TutorialReward) : null,
-          reward: store.reward(),
-        };
-      });
+      // só leitura: o saguão chama isto para cada pessoa, e uma transação aqui esperaria o bot soltar a trava de escrita
+      const r = (get.get(uid) as Row | undefined) ?? NOVO;
+      const checks = checksOf(r);
+      const done = TUTORIAL_CHECKS.filter((c) => checks[c]).length;
+      return {
+        step: Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, r.step)),
+        checks,
+        done,
+        total: TUTORIAL_CHECKS.length,
+        ready: !!checks.aula,
+        claimedAt: r.claimed_at,
+        paid: r.reward ? (JSON.parse(r.reward) as TutorialReward) : null,
+        reward: store.reward(),
+      };
     },
 
     played: (uid) => !!(playedEvent.get(uid) || playedMatch.get(uid)),

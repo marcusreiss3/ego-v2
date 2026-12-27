@@ -294,6 +294,7 @@ export interface EventDeps {
   tx<T>(fn: () => T): T;
   now(): number;
   getChar(discordId: string): CharacterRow | null;
+  getChars(ids: string[]): Map<string, CharacterRow>;
   grantGoods(discordId: string, g: { coins: number; items: Item[] }, reason: string): void;
   grantXp(discordId: string, xp: number, ref: string, reason: string): void;
   grantShards(discordId: string, n: number, reason: string): void;
@@ -411,8 +412,9 @@ export function createEventStore(d: EventDeps) {
 
   function entries(eventId: number): EntryRow[] {
     const rows = db.prepare('SELECT discord_id, team, joined_at FROM event_entry WHERE event_id = ? ORDER BY joined_at, rowid').all(eventId) as Raw[];
+    const chars = d.getChars(rows.map((r) => String(r.discord_id)));
     return rows.map((r) => {
-      const c = d.getChar(String(r.discord_id));
+      const c = chars.get(String(r.discord_id));
       return { discordId: String(r.discord_id), team: String(r.team), joinedAt: Number(r.joined_at), name: c?.name ?? 'Jogador', position: c?.position ?? 'linha', level: c?.level ?? 1 };
     });
   }

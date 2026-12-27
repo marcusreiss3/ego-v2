@@ -353,7 +353,10 @@ function eventInfo(uid: string) {
   return { id: ev.id, status: ev.status, closesAt: ev.closesAt, champion: ev.data.champion ? teamInfo(ev.data.champion) : null, team, watch };
 }
 
-function sendLobby(room: Room, ws: WebSocket, c: Conn) {
+/** Uma leitura só: cada consulta ao banco para o servidor inteiro. */
+const sendLobby = (room: Room, ws: WebSocket, c: Conn) => repo.leitura(() => lobbyTo(room, ws, c));
+
+function lobbyTo(room: Room, ws: WebSocket, c: Conn) {
   // com a bola rolando, o vestiário cobriria a partida de todos a cada entrada ou saída: ali só vale o "state"
   if (room.event) return room.phase === "match" ? undefined : sendEvRoom(room, ws, c);
   send(ws, {
@@ -391,7 +394,9 @@ function seatProblem(seat: string, c: Conn, mode: ModeId, kind: MatchKind): stri
 
 function lobbyAll(room: Room) {
   // quem está na aula só recebe o saguão ao sair dela
-  for (const [ws, c] of room.sockets) if (!c.aula && !c.pega && !c.prova) sendLobby(room, ws, c);
+  repo.leitura(() => {
+    for (const [ws, c] of room.sockets) if (!c.aula && !c.pega && !c.prova) sendLobby(room, ws, c);
+  });
 }
 
 /** Aceites de um lado: só vale quem está escalado, na sala e aceitou. */
@@ -1105,7 +1110,9 @@ const blRooms = blueLockRooms(repo, send);
 setInterval(() => {
   // banco fora do ar por um instante não pode derrubar o servidor (e as partidas em andamento) por causa de um redesenho
   try {
-    for (const room of rooms.values()) if (!room.event && room.phase === "lobby") lobbyAll(room);
+    repo.leitura(() => {
+      for (const room of rooms.values()) if (!room.event && room.phase === "lobby") lobbyAll(room);
+    });
   } catch (e) {
     console.error("saguão:", e);
   }
