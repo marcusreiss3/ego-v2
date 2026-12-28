@@ -6,6 +6,10 @@ Cada pedido abaixo pode ser colado direto no Codex. Siga sempre o guia da seçã
 
 Capas dos dias, emblemas dos times e retratos: [`codex/pedido-blue-lock.md`](codex/pedido-blue-lock.md).
 
+## Jornal das semifinais (pedido em 27/12/2026, pendente)
+
+Artes do jornal da TV Japão: [`codex/pedido-jornal-semifinal.md`](codex/pedido-jornal-semifinal.md).
+
 ## `estado-batido` (pedido em 20/12/2026, pendente)
 
 **Para que serve:** estado "Batido" do motor. O jogador fica assim quando perde a bola (num desarme sofrido ou num drible que falhou) ou quando um adversário passa por ele num drible. Ele fica parado (não anda, não desarma, não corta passe) até quem passou por ele jogar de novo. O ícone aparece sobre o jogador no campo 3D, no lugar do texto laranja "Batido". O código já está ligado e passa a usar o ícone quando o arquivo existir.
