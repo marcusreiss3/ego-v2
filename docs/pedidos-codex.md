@@ -6,7 +6,7 @@ Cada pedido abaixo pode ser colado direto no Codex. Siga sempre o guia da seçã
 
 Capas dos dias, emblemas dos times e retratos: [`codex/pedido-blue-lock.md`](codex/pedido-blue-lock.md).
 
-## Jornal das semifinais (pedido em 27/12/2026, pendente)
+## Jornal das semifinais (pedido em 27/12/2026, entregue)
 
 Artes do jornal da TV Japão: [`codex/pedido-jornal-semifinal.md`](codex/pedido-jornal-semifinal.md).
 
