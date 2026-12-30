@@ -2,6 +2,10 @@
 
 Cada pedido abaixo pode ser colado direto no Codex. Siga sempre o guia da seção 16 do `docs/PLANO.md`.
 
+## Jornal da final dos Regionais (pedido em 30/12/2026)
+
+Artes da edição da TV Japão sobre a final: [`codex/pedido-jornal-final.md`](codex/pedido-jornal-final.md).
+
 ## Blue Lock (entregue em 22/12/2026)
 
 Capas dos dias, emblemas dos times e retratos: [`codex/pedido-blue-lock.md`](codex/pedido-blue-lock.md).
