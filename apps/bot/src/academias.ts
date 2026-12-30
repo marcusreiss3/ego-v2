@@ -1,7 +1,7 @@
 // Fichas das oito academias no fórum 🏫・academias: capa, dados, história, campanha no Regional de junho e destaques.
 // scripts/academias.ts publica os tópicos e troca as imagens; aqui o bot mantém os textos e a lista de membros em dia
 // (setupAcademias): quem está na escola é quem tem o cargo dela. Resultados e nomes saem das matérias da TV Japão no 🗞️・jornal
-// (03 a 07/06/2026). As artes do Codex (docs/codex/pedido-academias.md) entram sozinhas quando o arquivo existir.
+// (03 a 07/06/2026). As artes do Codex entram sozinhas quando o arquivo existir.
 
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";

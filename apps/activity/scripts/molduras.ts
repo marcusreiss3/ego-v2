@@ -1,7 +1,7 @@
 // Encaixa as artes de moldura de perfil feitas pelo Codex: client/public/molduras/<id>.webp. Este script não desenha
 // nada, só recorta e posiciona. Uso (de apps/activity): npm run molduras
 //
-// Lê output/molduras/<id>.png (raiz do projeto; pedido em docs/codex/pedido-molduras.md): moldura com fundo e miolo em
+// Lê output/molduras/<id>.png (raiz do projeto): moldura com fundo e miolo em
 // magenta #FF00FF ou transparentes. Acha a abertura da foto e leva para a geometria única de site/moldura.ts
 // (520 x 640, com a foto 4:5 em x 60, y 70, 400 x 500). Depois, ligue `arte: true` no item em content/premium.ts.
 import { copyFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
