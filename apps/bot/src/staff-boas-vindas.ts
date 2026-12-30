@@ -42,7 +42,7 @@ const EQUIPE: Item[] = [
 ];
 export type CargoStaff = keyof typeof TRABALHO;
 
-/** A arte própria (docs/codex/pedido-staff-aprovado.md) entra sozinha quando o arquivo existir. */
+/** A arte própria entra sozinha quando o arquivo existir. */
 const arte = (nome: string, reserva: string) => (existsSync(fileURLToPath(new URL(`../assets/art/${nome}.webp`, import.meta.url))) ? nome : reserva);
 
 export async function staffDm(cargo: CargoStaff, nome: string, guild: string) {

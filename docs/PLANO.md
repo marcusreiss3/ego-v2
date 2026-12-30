@@ -567,7 +567,7 @@ O Codex só gera imagens. Não edita código, não faz commit.
 - `folego` — pulmão estilizado / gota de suor
 - `fluxo` — chama azul em espiral
 - `despertar` — olho brilhante com raios
-- `estado-caido`, `estado-desequilibrado`, `estado-fora-posicao`, `estado-marcado`, `estado-cansado`, `estado-humilhado`, `estado-embalado`, `estado-em-fluxo`, `estado-batido` (pedido em 20/12/2026, ver `docs/pedidos-codex.md`)
+- `estado-caido`, `estado-desequilibrado`, `estado-fora-posicao`, `estado-marcado`, `estado-cansado`, `estado-humilhado`, `estado-embalado`, `estado-em-fluxo`, `estado-batido`
 
 **Ações**
 - `acao-passe`, `acao-passe-alto`, `acao-chute`, `acao-drible`, `acao-cruzamento`, `acao-cabecada`, `acao-desarme`, `acao-proteger`, `acao-marcar`, `acao-corrida`, `acao-defesa`
