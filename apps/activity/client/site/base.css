@@ -358,3 +358,8 @@ button.pend:hover { transform: translateX(-8px); background: #12235af0; }
   .mo-pal { padding: 14px 8px 0; } .mo-pal header { left: 16px; top: 10px; } .mo-pal header p { max-width: 96px; line-height: 1.2; } .mo-cor { height: 540px; padding-top: 70px; } .mo-cor > div { width: 74px; } .mo-cor > .dir { padding-top: 92px; } .sl em { font-size: 14px; } .pc { grid-template-columns: minmax(0, 1fr); background: linear-gradient(176deg, var(--c1), var(--c2) 170px, #fff 170px 175px, #12235a 175px, #0b1738); } .pc-ic { min-height: 170px; padding: 0; } .pc-tx { padding: 22px 16px 16px; } .pc-up, .pc-ac { padding: 14px 16px; } .pc-ac { padding-bottom: 28px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* ação esperando o servidor: barra correndo no topo */
+body.enviando { cursor: progress; }
+body.enviando::before { content: ""; position: fixed; top: 0; left: 0; z-index: 9999; width: 40%; height: 4px; background: #fff; pointer-events: none; animation: enviando 1s linear infinite; }
+@keyframes enviando { from { transform: translateX(-100%); } to { transform: translateX(250%); } }

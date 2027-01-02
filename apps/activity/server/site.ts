@@ -291,7 +291,14 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     return true;
   }
   if (path === "/api/site/state" && req.method === "GET") {
-    json(res, 200, { user: uid, ...state(repo, uid) });
+    // o carimbo sai antes do estado: uma mudança no meio do caminho aparece na próxima conferida
+    const v = repo.siteStamp(uid);
+    json(res, 200, { user: uid, v, ...state(repo, uid) });
+    return true;
+  }
+  // a página aberta pergunta de tempos em tempos se algo mudou; o estado inteiro só vem quando mudou
+  if (path === "/api/site/versao" && req.method === "GET") {
+    json(res, 200, { v: repo.siteStamp(uid) });
     return true;
   }
   // progressão (só leitura): nível, XP, prestígio, maestria, treino, missões, builds e histórico do xp_ledger
@@ -352,12 +359,12 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
             error = "Não deu para abrir o pagamento agora. Nada foi cobrado; tente de novo.";
           }
       }
-      json(res, 200, { ok: !error, error, checkout, state: { user: uid, ...state(repo, uid) } });
+      json(res, 200, { ok: !error, error, checkout, state: { user: uid, v: repo.siteStamp(uid), ...state(repo, uid) } });
       return true;
     }
     if (body?.type === "photoCrop") {
       const error = await ajustarFoto(repo, uid, body.crop) ?? undefined;
-      json(res, 200, { ok: !error, error, state: { user: uid, ...state(repo, uid) } });
+      json(res, 200, { ok: !error, error, state: { user: uid, v: repo.siteStamp(uid), ...state(repo, uid) } });
       return true;
     }
     const r = act(repo, uid, body);
@@ -366,7 +373,7 @@ export async function handleSite(req: IncomingMessage, res: ServerResponse, repo
     for (const k of ["claimed", "unlocked", "bought", "kindLabel", "preview", "reset"]) if (r.ok && k in r) extra[k] = (r as Record<string, unknown>)[k];
     if (r.ok && "roll" in r) extra.roll = r.roll;
     if (r.ok && "results" in r) extra.results = (r.results as { flow: { id: string }; duplicate: boolean }[]).map((x) => ({ id: x.flow.id, duplicate: x.duplicate }));
-    json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, ...state(repo, uid) } });
+    json(res, 200, { ok: r.ok, error: r.ok ? undefined : r.error, ...extra, state: { user: uid, v: repo.siteStamp(uid), ...state(repo, uid) } });
     return true;
   }
   json(res, 404, { error: "rota não existe" });

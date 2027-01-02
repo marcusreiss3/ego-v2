@@ -6,7 +6,7 @@
 // `repo.progress` (src/progress/). Toda recompensa de XP passa por lá e fica no xp_ledger.
 
 import { comLeitura } from './leitura';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   getLineage,
   rollLineage,
@@ -363,6 +363,8 @@ export interface Repo {
   createSession(discordId: string): string;
   sessionUser(session: string): string | null;
   deleteSession(session: string): void;
+  /** Carimbo do que o portal mostra, numa consulta só: muda quando a ficha, o saldo, o XP, as missões ou a mochila mudam. */
+  siteStamp(discordId: string): string;
   matchesOf(discordId: string, limit?: number): { id: number; mode: string; team: string; xp: number; winner: string; createdAt: number }[];
   /** Criação de ficha guiada (rascunho, giros iniciais, análise). */
   fichas: FichaStore;
@@ -1476,6 +1478,24 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     sessionUser(session) {
       const r = db.prepare('SELECT discord_id AS id, expires FROM site_session WHERE id = ?').get(session) as { id: string; expires: number } | undefined;
       return r && r.expires > Date.now() ? r.id : null;
+    },
+
+    siteStamp(discordId) {
+      const partes = [
+        'SELECT data FROM character WHERE discord_id = ?',
+        'SELECT MAX(id) FROM currency_ledger WHERE discord_id = ?',
+        'SELECT MAX(id) FROM xp_ledger WHERE discord_id = ?',
+        'SELECT SUM(progress) + COUNT(completed_at) + COUNT(rewarded_at) FROM mission_progress WHERE discord_id = ?',
+        'SELECT SUM(blocks) + SUM(xp) FROM rp_daily WHERE discord_id = ?',
+        'SELECT COUNT(*) FROM training_session WHERE discord_id = ?',
+        'SELECT SUM(xp) FROM lineage_mastery WHERE discord_id = ?',
+        'SELECT COUNT(*) FROM item WHERE discord_id = ?',
+        'SELECT SUM(xp) + COUNT(premium_at) FROM pass_progress WHERE discord_id = ?',
+        'SELECT COUNT(*) FROM pass_claim WHERE discord_id = ?',
+        'SELECT COUNT(*) FROM cosmetic_owned WHERE discord_id = ?',
+      ];
+      const linha = db.prepare(`SELECT ${partes.map((p, k) => `(${p}) AS p${k}`).join(', ')}`).get(...partes.map(() => discordId)) as Record<string, unknown>;
+      return createHash('sha1').update(partes.map((_, k) => String(linha[`p${k}`] ?? '')).join('|')).digest('base64url');
     },
 
     deleteSession(session) {

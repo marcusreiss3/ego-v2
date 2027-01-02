@@ -111,3 +111,17 @@ describe('inventário e forja', () => {
     db.close();
   });
 });
+
+describe('carimbo do portal', () => {
+  it('muda quando a ficha, o saldo ou a mochila mudam, e fica igual sem mudança', () => {
+    const db = setup();
+    const a = db.siteStamp('u');
+    expect(db.siteStamp('u')).toBe(a);
+    db.grant('u', { coins: 10 }, 'teste');
+    const b = db.siteStamp('u');
+    expect(b).not.toBe(a);
+    db.grant('u', { items: [rollItem(Math.random, 'chuteira', 'comum')] }, 'teste');
+    expect(db.siteStamp('u')).not.toBe(b);
+    db.close();
+  });
+});

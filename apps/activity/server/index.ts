@@ -48,7 +48,7 @@ import {
   type MaterialId,
   type ModeId,
 } from "@ego/content";
-import { dayKey, nomeDoBanco, openDb, paymentsConfigured, type BlMatch, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
+import { lerMedidaDoBanco, dayKey, nomeDoBanco, openDb, paymentsConfigured, type BlMatch, type CharacterRow, type EventMatch, type Grant, type Lineup } from "@ego/db";
 import {
   DIFFICULTY_LEVEL_OFFSET,
   applyFormat,
@@ -1271,7 +1271,17 @@ httpServer.on("request", async (req, res) => {
     res.end(Buffer.from(img.data));
     return;
   }
-  if (await handleSite(req, res, repo, devLoginAllowed)) return;
+  const inicio = performance.now();
+  lerMedidaDoBanco();
+  if (await handleSite(req, res, repo, devLoginAllowed)) {
+    // o que demora vai para o log com o tempo de banco: é como se acha o que está lento
+    const ms = performance.now() - inicio;
+    if (ms > LENTO_MS) {
+      const b = lerMedidaDoBanco();
+      console.warn(`[lento] ${req.method} ${req.url?.split("?")[0]}: ${Math.round(ms)} ms (banco: ${b.consultas} consultas, ${Math.round(b.ms)} ms, pior ${Math.round(b.pior)} ms em ${b.piorSql})`);
+    }
+    return;
+  }
   if (req.method === "POST" && req.url === "/api/token") {
     try {
       const { code } = await readJson(req);
@@ -1713,6 +1723,16 @@ function leaveRoom(room: Room, ws: WebSocket, conn: Conn) {
 // reinício no meio de uma partida oficial: a sala se perdeu, a partida volta a abrir
 const orphans = repo.events.releaseOrphans() + repo.bluelock.releaseOrphans();
 if (orphans) console.log(`${orphans} partida(s) oficial(is) sem sala depois do reinício: abertas de novo`);
+
+/** Pedido do portal ou atraso do processo que passar disso vai para o log. */
+const LENTO_MS = 1500;
+// o processo é um só: quando algo o segura, todo botão espera junto
+let batida = performance.now();
+setInterval(() => {
+  const atraso = performance.now() - batida - 500;
+  if (atraso > LENTO_MS) console.warn(`[lento] a Activity ficou ${Math.round(atraso)} ms sem responder`);
+  batida = performance.now();
+}, 500).unref();
 
 httpServer.listen(PORT, () => {
   startReconcile(repo);

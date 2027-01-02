@@ -113,6 +113,8 @@ type Char = {
 };
 type State = {
   user: string;
+  /** Carimbo do servidor: quando muda, a página busca o estado de novo. */
+  v?: string;
   char: Char | null;
   caps: Record<AttrKey, number>;
   attrPoints: number;
@@ -242,10 +244,27 @@ async function load() {
   }
 }
 
+/** Ações esperando resposta: a barra no topo mostra que o clique chegou, e o mesmo pedido não vai duas vezes. */
+const enviando = new Set<string>();
+
 async function act(body: Record<string, unknown>, okMsg?: string): Promise<any> {
-  const r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: JSON.stringify(body) });
-  if (r.status === 401) return loginScreen();
-  const j = await r.json();
+  const pedido = JSON.stringify(body);
+  // distribuir pontos é clicar várias vezes seguidas: cada toque vale
+  if (enviando.has(pedido) && body.type !== "spend") return;
+  enviando.add(pedido);
+  document.body.classList.add("enviando");
+  let r: Response, j: any;
+  try {
+    r = await fetch("/api/site/action", { method: "POST", headers: { "Content-Type": "application/json", "X-EGO": "1" }, body: pedido });
+    if (r.status === 401) return loginScreen();
+    j = await r.json();
+  } catch (e) {
+    console.error(e);
+    return toast("Erro de conexão. Confira se a ação entrou antes de tentar de novo.", "bad");
+  } finally {
+    enviando.delete(pedido);
+    if (!enviando.size) document.body.classList.remove("enviando");
+  }
   const antes = body.item ? S?.items.find((i) => i.id === body.item) : undefined;
   if (j.ok) {
     showReveal(body.type as string, j);
@@ -1604,6 +1623,32 @@ setInterval(() => {
     })
     .catch(() => {});
 }, 8_000);
+
+// o que muda no Discord ou numa partida aparece sozinho: confere a cada 10 s com a aba à vista, e na hora em que ela volta
+let conferindo = false;
+async function conferir() {
+  const parado = () => !busy && !enviando.size && !draft && !passAsk && !wkAsk && !wkReset && !packAsk && !reveal && !confirmDismantle && !massaConfirma && !(document.activeElement instanceof HTMLInputElement);
+  if (conferindo || !S?.char || document.hidden || !parado()) return;
+  conferindo = true;
+  try {
+    const r = await fetch("/api/site/versao", { cache: "no-store" });
+    if (!r.ok || (await r.json()).v === S.v) return;
+    const j = await fetch("/api/site/state", { cache: "no-store" });
+    if (!j.ok) return;
+    const novo = await j.json();
+    // o jogador pode ter clicado enquanto isso: fica para a próxima
+    if (!parado()) return;
+    S = normalize(novo);
+    render();
+  } catch {
+    /* sem rede: tenta de novo na próxima */
+  } finally {
+    conferindo = false;
+  }
+}
+setInterval(() => void conferir(), 10_000);
+document.addEventListener("visibilitychange", () => void conferir());
+addEventListener("focus", () => void conferir());
 
 tab = abaDoHash(initialHash) ?? "inicio";
 if (tab === "guias") setGuideRoute(initialHash);
