@@ -117,7 +117,7 @@ function treeNodes(c: CharacterRow): { now: string[]; later: string[] } {
       const prob = buyProblem(c, n.id);
       const line = `${nodeName(n)} · ${n.cost} pt${c.lineages.length > 1 ? ` · ${l.name}` : ""}`;
       if (!prob) now.push(`${e("xp")} ${line}`);
-      else if (prob !== "Compre o nó anterior primeiro" || n.type === "despertar") later.push(`${e("area-trancada")} ${line} — ${prob}`);
+      else if ((prob !== "Compre o nó anterior primeiro" && prob !== "Compre uma técnica desta linhagem primeiro") || n.type === "despertar") later.push(`${e("area-trancada")} ${line} — ${prob}`);
     }
   }
   return { now, later };

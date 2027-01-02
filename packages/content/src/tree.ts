@@ -42,6 +42,7 @@ export function buyProblem(o: TreeOwner, nodeId: string): string | null {
   if (o.tree.includes(nodeId)) return 'Já comprado';
   if (!o.lineages.includes(f.lineage)) return 'A linhagem precisa estar num espaço';
   if (f.node.requires && !o.tree.includes(f.node.requires)) return 'Compre o nó anterior primeiro';
+  if (f.node.requiresAny && !f.node.requiresAny.some((id) => o.tree.includes(id))) return 'Compre uma técnica desta linhagem primeiro';
   if (f.node.type === 'despertar' && o.level < AWAKENING_LEVEL) return `Despertar libera no nível ${AWAKENING_LEVEL}`;
   if (techPointsFree(o) < f.node.cost) return 'Pontos de técnica insuficientes';
   return null;

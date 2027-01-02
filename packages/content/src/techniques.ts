@@ -141,6 +141,8 @@ export interface TreeNode {
   type: 'tecnica' | 'evolucao' | 'talento' | 'despertar';
   cost: number;
   requires?: string;
+  /** Basta um destes nós (talento: qualquer técnica da linhagem). */
+  requiresAny?: string[];
   /** Técnica liberada ou evoluída. */
   tech?: string;
   /** Talento: efeito pequeno. */

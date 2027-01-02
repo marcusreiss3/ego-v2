@@ -388,7 +388,7 @@ export const GUIDES: Guide[] = [
       { t: 'table', head: ['Nó', 'Custo', 'Requisito'], rows: [
         ['Técnica', '3', 'Linhagem equipada (principal ou secundária).'],
         ['Evolução', '2', 'A técnica (ou a evolução anterior) comprada.'],
-        ['Talento', '1', 'Linhagem equipada. Dá teto +1, fôlego por turno ou recarga −1.'],
+        ['Talento', '1', 'Linhagem equipada e qualquer técnica dela comprada. Dá teto +1, fôlego por turno ou recarga −1.'],
         ['Despertar', '5', `Nível ${AWAKENING_LEVEL} e linhagem lendária ou mítica.`],
       ] },
       { t: 'list', items: [

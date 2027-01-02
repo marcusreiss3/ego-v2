@@ -112,9 +112,9 @@ export function lineage(spec: LineageSpec): LineageDef {
       tree.push({ id: `${t.id}#e${i + 1}`, type: 'evolucao', cost: 2, tech: t.id, requires: i === 0 ? `${t.id}#n` : `${t.id}#e${i}` });
     });
   }
-  const first = techniques[0];
+  const anyTech = tree.filter((n) => n.type === 'tecnica').map((n) => n.id);
   (spec.talents ?? []).forEach((talent, i) => {
-    tree.push({ id: `${spec.id}.talento${i + 1}`, type: 'talento', cost: 1, talent, requires: first ? `${first.id}#n` : undefined });
+    tree.push({ id: `${spec.id}.talento${i + 1}`, type: 'talento', cost: 1, talent, requiresAny: anyTech.length ? anyTech : undefined });
   });
 
   return {
