@@ -188,6 +188,10 @@ let reforjaAberta = false;
 let foco: AttrKey | "todos" = "todos";
 let draft: string[] | null = null;
 let confirmDismantle = false;
+/** Desmonte em massa: painel aberto, peças marcadas e o segundo toque de confirmação. */
+let massaAberta = false;
+const massa = new Set<string>();
+let massaConfirma = false;
 /** Pedido em andamento (trava o botão: clique duplo não manda duas compras). */
 let busy = false;
 /** Confirmações abertas: compra do premium, oferta da loja semanal, reset da rotação, pacote. */
@@ -1209,8 +1213,29 @@ function bag(c: Char) {
       ${peca ? cartaPeca(c, peca) : `<section class="pc vazia"><div class="pc-ic">${icon(slotIcon(alvo))}</div><div class="pc-tx"><h2>${SLOTS[alvo].name}</h2><p>Nenhuma peça deste tipo. Elas caem nas partidas contra bots e nas cartas do fim de partida.</p></div></section>`}
       ${somaPecas(c, emUso.map((sl) => byId.get(c.equipped[sl]!)!))}
       ${itens.length ? `<section class="prat"><h2>${SLOTS[alvo].name} <small>${plural(itens.length, "peça", "peças")}</small></h2><div>${itens.map((it, i) => `<button class="pz" data-item="${it.id}" aria-pressed="${it.id === selItem}" style="${RVAR(it.rarity)};--i:${i}">${icon(slotIcon(it.slot))}<span><b>${RARITY_LABEL[it.rarity]}${it.plus ? ` +${it.plus}` : ""}</b>${itemStats(it).map(statLabel).join(", ")}</span>${it.id === usando ? `<em>Em uso</em>` : ""}</button>`).join("")}</div></section>` : ""}
+      ${massaBloco(c)}
       ${materiaisBloco(mats)}
     </div></div>`;
+}
+
+/** Desmontar várias de uma vez: só as peças fora de uso, marcadas uma a uma ou por raridade. */
+function massaBloco(c: Char) {
+  const emUso = new Set(Object.values(c.equipped));
+  const livres = S!.items.filter((i) => !emUso.has(i.id)).sort((a, b) => RARS.indexOf(a.rarity) - RARS.indexOf(b.rarity) || a.slot.localeCompare(b.slot) || a.plus - b.plus);
+  // o que saiu da mochila ou foi equipado desmarca sozinho
+  for (const id of massa) if (!livres.some((i) => i.id === id)) massa.delete(id);
+  if (!livres.length) return "";
+  if (!massaAberta) return `<section class="mats"><button class="btn" data-massa="abrir">Desmontar em massa (${plural(livres.length, "peça fora de uso", "peças fora de uso")})</button></section>`;
+  const total: Partial<Record<MaterialId, number>> = {};
+  for (const it of livres) if (massa.has(it.id)) for (const [m, q] of Object.entries(dismantleYield(it)) as [MaterialId, number][]) total[m] = (total[m] ?? 0) + q;
+  const rende = Object.entries(total).map(([m, q]) => `${q} ${MATERIAL_LABEL[m as MaterialId].toLowerCase()}`).join(", ");
+  const raridades = [...new Set(livres.map((i) => i.rarity))];
+  return `<section class="prat"><h2>Desmontar em massa <small>${massa.size} de ${plural(livres.length, "peça", "peças")}</small></h2>
+    <div class="row">${raridades.map((r) => `<button class="btn sm" data-massa="rar" data-rar="${r}">Marcar ${RARITY_LABEL[r].toLowerCase()} (${livres.filter((i) => i.rarity === r).length})</button>`).join("")}<button class="btn sm" data-massa="limpar" ${massa.size ? "" : "disabled"}>Limpar</button></div>
+    <div>${livres.map((it, i) => `<button class="pz" data-massa="peca" data-id="${it.id}" aria-pressed="${massa.has(it.id)}" style="${RVAR(it.rarity)};--i:${Math.min(i, 12)}">${icon(slotIcon(it.slot))}<span><b>${RARITY_LABEL[it.rarity]}${it.plus ? ` +${it.plus}` : ""}</b>${SLOTS[it.slot].name}: ${itemStats(it).map(statLabel).join(", ")}</span>${massa.has(it.id) ? `<em>Marcada</em>` : ""}</button>`).join("")}</div>
+    <div class="row"><button class="btn danger" data-massa="desmontar" ${massa.size ? "" : "disabled"}>${massaConfirma ? "Confirmar: desmontar" : "Desmontar"} ${plural(massa.size, "peça", "peças")}</button><button class="btn" data-massa="fechar">Fechar</button></div>
+    ${massaConfirma ? `<p>As peças marcadas somem e rendem ${rende}.</p>` : ""}
+  </section>`;
 }
 
 /** Tudo que as peças em uso dão, com o que já bateu no teto. */
@@ -1290,7 +1315,7 @@ document.addEventListener("click", (ev) => {
 });
 
 document.addEventListener("click", (ev) => {
-  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-polish],[data-fuse],[data-reforge],[data-dismantle]");
+  const el = (ev.target as HTMLElement).closest<HTMLElement>("[data-reveal],[data-wkflip],[data-wkflipall],[data-shsub],[data-shop],[data-pass],[data-pir],[data-prola],[data-wk],[data-pack],[data-packm],[data-goto],[data-tact],[data-fact],[data-foco],[data-traco],[data-flowsel],[data-slotgear],[data-sellin],[data-tab],[data-act],[data-step],[data-spend],[data-lin],[data-node],[data-buy],[data-tech],[data-lset],[data-lout],[data-tree],[data-item],[data-equip],[data-unequip],[data-up],[data-polish],[data-fuse],[data-reforge],[data-dismantle],[data-massa]");
   if (!el || !S) return;
   const d = el.dataset;
   const c = S.char!;
@@ -1438,6 +1463,24 @@ document.addEventListener("click", (ev) => {
   if (d.fuse) return void act({ type: "fuse", from: d.fuse }, "Essência fundida");
   if (d.reforge) reforjaAberta = true;
   if (d.reforge) return void act({ type: "reforge", item: d.reforge, index: Number(d.index) }, "Efeito reforjado");
+  if (d.massa) {
+    if (d.massa === "desmontar") {
+      if (!massaConfirma) { massaConfirma = true; render(); return; }
+      const items = [...massa];
+      massaConfirma = false;
+      massa.clear();
+      selItem = null;
+      return void act({ type: "dismantleMany", items }, "Desmontado: materiais na mochila");
+    }
+    massaConfirma = false;
+    if (d.massa === "abrir") massaAberta = true;
+    if (d.massa === "fechar") { massaAberta = false; massa.clear(); }
+    if (d.massa === "limpar") massa.clear();
+    if (d.massa === "rar") for (const it of S.items) { if (it.rarity === d.rar && !Object.values(c.equipped).includes(it.id)) massa.add(it.id); }
+    if (d.massa === "peca" && !massa.delete(d.id!)) massa.add(d.id!);
+    render();
+    return;
+  }
   if (d.dismantle) {
     if (!confirmDismantle) { confirmDismantle = true; render(); return; }
     confirmDismantle = false;

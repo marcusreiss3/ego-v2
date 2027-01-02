@@ -1066,7 +1066,8 @@ export const GUIDES: Guide[] = [
       { t: 'p', text: 'Espaços: **chuteira, caneleira, meião, munhequeira, faixa** e **luvas** (só goleiro). Itens saem nos drops das partidas contra bots e nas cartas do fim de partida.' },
       { t: 'list', items: [
         'Bônus de equipamento na rolagem têm teto de +2. Meião e faixa dão fôlego por turno e Fluxo extra.',
-        `**Reforjar** sorteia de novo um efeito secundário (moedas e fragmentos). **Lapidar** sobe a qualidade em ${POLISH_STEP} pontos (moedas e essência). **Desmontar** devolve material, fragmentos e essência.`,
+        `**Reforjar** sorteia de novo um efeito secundário (moedas e fragmentos). **Lapidar** sobe a qualidade em ${POLISH_STEP} pontos (moedas e essência). **Desmontar** devolve material, fragmentos e essência. Na Mochila do portal dá para desmontar várias peças fora de uso de uma vez.`,
+        'Peça nova só se equipa sozinha se o espaço estiver vazio: o que você já usa não é trocado.',
         'Item lendário pode ter um efeito único (ex.: primeiro chute da partida com vantagem).',
       ] },
       { t: 'h', text: 'Aprimorar' },

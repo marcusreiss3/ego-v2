@@ -143,6 +143,9 @@ function act(repo: Repo, uid: string, a: any): ForgeResult | { ok: true; [k: str
       return repo.progress.builds.swap(uid, Number(a.slot));
     case "dismantle":
       return repo.dismantle(uid, s(a.item));
+    case "dismantleMany":
+      if (!Array.isArray(a.items) || a.items.length > 500) return { ok: false, error: "Seleção inválida" };
+      return repo.dismantleMany(uid, a.items.map(s));
     // girar traço novo e escolher Mítico é só no Discord (/perfil); aqui abre o espaço e regira
     case "traitBuySlot":
       return repo.buyTraitSlot(uid);

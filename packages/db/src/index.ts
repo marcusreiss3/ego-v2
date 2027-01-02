@@ -275,7 +275,7 @@ export interface Repo {
   equippedItems(discordId: string): Item[];
   /** Resumo do equipamento para a partida. */
   gearOf(discordId: string): GearSummary;
-  /** Dá moedas, materiais e itens (registra no ledger e no drop_log). Itens melhores são equipados sozinhos. */
+  /** Dá moedas, materiais e itens (registra no ledger e no drop_log). Item novo só se equipa sozinho em espaço vazio. */
   grant(discordId: string, g: Grant, source: string): CharacterRow | null;
   /** Conta uma partida do dia e a sequência de vitórias. Devolve partidas do dia ANTES desta e a sequência DEPOIS. */
   countMatch(discordId: string, result: 'win' | 'draw' | 'loss', vsBots: boolean): { matchesToday: number; streak: number } | null;
@@ -289,6 +289,8 @@ export interface Repo {
   fuseEssence(discordId: string, from: MaterialId): ForgeResult;
   reforge(discordId: string, itemId: string, index: number, rng?: () => number): ForgeResult;
   dismantle(discordId: string, itemId: string): ForgeResult;
+  /** Desmonta várias peças de uma vez; se alguma não existe ou está em uso, nada é desmontado. */
+  dismantleMany(discordId: string, itemIds: string[]): ForgeResult;
   ledger(discordId: string, limit?: number): { delta: number; balance: number; reason: string; createdAt: number }[];
   /** Shards (moeda paga): saldo e últimas movimentações do currency_ledger (currency = 'shards'). Só leitura por enquanto. */
   shards(discordId: string, limit?: number): { balance: number; history: { delta: number; balance: number; reason: string; createdAt: number }[] };
@@ -490,13 +492,11 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
     ledgerStmt.run(c.discordId, 'coins', delta, c.coins, reason, Date.now());
   };
 
-  /** Equipa o item novo se o espaço está vazio ou se ele é melhor (temporário até existir a mochila no bot/site). */
+  /** Item novo só veste um espaço vazio: o que o jogador já usa nunca é trocado sozinho. */
   const autoEquip = (c: CharacterRow, it: Item) => {
     if (SLOTS[it.slot].keeperOnly && c.position !== 'goleiro') return;
     const curId = c.equipped[it.slot];
-    const cur = curId ? getItem(c.discordId, curId) : null;
-    const main = spendOrder(c.lineages[0]).slice(0, 2);
-    if (!cur || itemScore(it, main) > itemScore(cur, main)) c.equipped[it.slot] = it.id;
+    if (!curId || !getItem(c.discordId, curId)) c.equipped[it.slot] = it.id;
   };
 
   const shardBalance = (discordId: string): number =>
@@ -776,6 +776,30 @@ export function openDb(file: string, opts: OpenDbOptions = {}): Repo {
         for (const [m, q] of Object.entries(gained) as [MaterialId, number][]) c.materials[m] = (c.materials[m] ?? 0) + q;
         if (c.equipped[it.slot] === it.id) delete c.equipped[it.slot];
         delItem.run(it.id, discordId);
+        repo.saveCharacter(c);
+        return { ok: true, item: null, character: c, gained };
+      });
+    },
+
+    dismantleMany(discordId, itemIds) {
+      return mutate(discordId, (c) => {
+        const inUse = new Set(Object.values(c.equipped));
+        const items: Item[] = [];
+        for (const id of new Set(itemIds)) {
+          const it = getItem(discordId, id);
+          if (!it) return { ok: false, error: 'Item não encontrado' };
+          if (inUse.has(it.id)) return { ok: false, error: 'Peça em uso não entra no desmonte em massa' };
+          items.push(it);
+        }
+        if (!items.length) return { ok: false, error: 'Escolha pelo menos uma peça' };
+        const gained: Partial<Record<MaterialId, number>> = {};
+        for (const it of items) {
+          for (const [m, q] of Object.entries(dismantleYield(it)) as [MaterialId, number][]) {
+            gained[m] = (gained[m] ?? 0) + q;
+            c.materials[m] = (c.materials[m] ?? 0) + q;
+          }
+          delItem.run(it.id, discordId);
+        }
         repo.saveCharacter(c);
         return { ok: true, item: null, character: c, gained };
       });

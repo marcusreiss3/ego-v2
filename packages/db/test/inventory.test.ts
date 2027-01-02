@@ -11,7 +11,7 @@ function setup() {
 }
 
 describe('inventário e forja', () => {
-  it('drop entra no inventário, moedas passam pelo ledger e item melhor é equipado sozinho', () => {
+  it('drop entra no inventário, moedas passam pelo ledger e o que está em uso não é trocado sozinho', () => {
     const db = setup();
     const weak = rollItem(Math.random, 'chuteira', 'comum');
     const strong = rollItem(Math.random, 'chuteira', 'lendaria');
@@ -19,11 +19,12 @@ describe('inventário e forja', () => {
     expect(db.getCharacter('u')!.equipped.chuteira).toBe(weak.id);
     db.grant('u', { items: [strong] }, 'teste');
     const c = db.getCharacter('u')!;
-    expect(c.equipped.chuteira).toBe(strong.id);
+    expect(c.equipped.chuteira).toBe(weak.id);
     expect(c.coins).toBe(100);
     expect(c.materials.travas).toBe(5);
     expect(db.items('u').length).toBe(2);
     expect(db.ledger('u')[0]).toMatchObject({ delta: 100, balance: 100 });
+    expect(db.equip('u', strong.id).ok).toBe(true);
     expect(db.gearOf('u').uniques.length).toBe(1);
     db.close();
   });
@@ -61,6 +62,22 @@ describe('inventário e forja', () => {
     db.grant('u', { items: [it] }, 'teste');
     expect(db.upgrade('u', it.id).ok).toBe(false);
     expect(db.reforge('u', it.id, 0).ok).toBe(false);
+    db.close();
+  });
+
+  it('desmontar em massa soma o rendimento e não leva peça em uso', () => {
+    const db = setup();
+    const [a, b, c] = [1, 2, 3].map(() => rollItem(Math.random, 'chuteira', 'rara'));
+    db.grant('u', { items: [a, b, c] }, 'teste'); // a primeira veste o espaço vazio
+    expect(db.dismantleMany('u', [a.id, b.id]).ok).toBe(false);
+    expect(db.dismantleMany('u', [b.id, 'nao-existe']).ok).toBe(false);
+    expect(db.dismantleMany('u', []).ok).toBe(false);
+    expect(db.items('u').length).toBe(3);
+    const r = db.dismantleMany('u', [b.id, c.id, c.id]);
+    expect(r.ok).toBe(true);
+    expect(db.items('u').map((i) => i.id)).toEqual([a.id]);
+    expect(db.getCharacter('u')!.materials.essencia_rara).toBe(2);
+    expect(db.getCharacter('u')!.equipped.chuteira).toBe(a.id);
     db.close();
   });
 

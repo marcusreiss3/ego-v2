@@ -495,7 +495,7 @@ export function renderLobby(msg: LobbyMsg, send: Send) {
           .join("")}</div>
       </div>
       ${p.tutorial?.done ? tutorialHtml(p.tutorial, busy && msg.inMatch) : ""}
-      <div class="foot">${icon("check-in", "ico sm")}Na sala: ${msg.players.map(esc).join(", ")}<br><small>O melhor item de cada espaço é equipado sozinho. Mochila, aprimorar, reforjar e desmontar ficam no bot e no site.</small></div>
+      <div class="foot">${icon("check-in", "ico sm")}Na sala: ${msg.players.map(esc).join(", ")}<br><small>Item novo só se equipa sozinho em espaço vazio. Mochila, aprimorar, reforjar e desmontar ficam no bot e no site.</small></div>
     </div>`;
   root.classList.toggle("show", !(busy && msg.inMatch));
   document.body.classList.toggle("in-lobby", root.classList.contains("show"));
