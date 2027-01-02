@@ -33,6 +33,7 @@ import {
 } from "./event-screens";
 import { championArt, scheduleArt } from "./event-art";
 import { announceCena, groupsCena, joinCena, lineupCena, myEntryCena, phaseCena, resultCena, rulesCena, scheduleCena, spotsCena, tableCena } from "./event-cenas";
+import { pausa } from "./pausa";
 import type { ArtSpec } from "./event-screens";
 import type { BlueLock } from "./bluelock";
 import { CARGO_ESCOLA, CHAMADA_EVENTOS, SEM_CLUBE, type Cargos } from "./cargos";
@@ -233,7 +234,7 @@ export function setupEvents(repo: Repo, client: Client, cargos: Cargos, blueLock
    * rolando. Segunda adiada (`EVENT_RULES.delayedOpenings`) abre no dia marcado.
    */
   async function autoWeekly() {
-    if (AUTO.off) return;
+    if (AUTO.off || pausa.eventosNovos) return;
     const t = Date.now();
     const c = localClock(t);
     if (!opensWeekly(t) || c.hour < AUTO.hour) return;

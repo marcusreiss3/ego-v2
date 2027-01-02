@@ -4,6 +4,7 @@ import { readdirSync } from 'node:fs';
 import sharp from 'sharp';
 import { capaDoDia } from '../src/bluelock-art';
 import { inicioPadrao, lerDia, setupBlueLock } from '../src/bluelock';
+import { pausa } from '../src/pausa';
 
 const JORNAL = '1511387438105235607';
 const HORA = 3_600_000;
@@ -26,7 +27,9 @@ function regionais(repo: Repo, channelId: string) {
   return id;
 }
 vi.setConfig({ testTimeout: 60_000 }); // semanas inteiras simuladas
+// os testes abaixo valem com a abertura automática ligada
 afterEach(() => vi.useRealTimers());
+pausa.eventosNovos = false;
 const em = (iso: string) => (vi.useFakeTimers({ toFake: ['Date'] }), vi.setSystemTime(new Date(iso)));
 
 describe('Blue Lock no bot', () => {
@@ -65,6 +68,23 @@ describe('Blue Lock no bot', () => {
     expect(ed.channelId).not.toBe(JORNAL);
     await bl.tick();
     expect(repo.bluelock.active()!.id).toBe(ed.id);
+  });
+
+  it('com os eventos novos pausados, o fim do Regionais não abre o Blue Lock', async () => {
+    em('2026-12-20T15:00:00Z');
+    const repo = openDb(':memory:');
+    const bl = setupBlueLock(repo, client);
+    await bl.tick();
+    regionais(repo, '1');
+    vi.setSystemTime(Date.now() + 30 * HORA);
+    pausa.eventosNovos = true;
+    try {
+      await bl.tick();
+      expect(repo.bluelock.active()).toBeNull();
+      expect(repo.events.awaitingInvite()).toHaveLength(1);
+    } finally {
+      pausa.eventosNovos = false;
+    }
   });
 
   it('com uma edição no meio da semana, o convite seguinte espera', async () => {

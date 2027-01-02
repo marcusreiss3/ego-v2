@@ -6,6 +6,7 @@ import { BL_RULES, BL_STATUS_LABEL, LINEUP_LABEL, areaReached, type BlRole } fro
 import { BL_STAGES, dayKey, localClock, nextMonday, type BlEdition, type BlPayout, type BlStage, type BlStep, type Repo } from "@ego/db";
 import { ApplicationCommandOptionType, ChannelType, type ButtonInteraction, type ChatInputCommandInteraction, type Client, type RESTPostAPIChatInputApplicationCommandsJSONBody, type StringSelectMenuInteraction } from "discord.js";
 import { BL_COLOR, abriuScreen, admScreen, anuncioCena, convocacaoCena, cortesScreen, fimCena, manhaCena, painelCena, rankingCena, regrasCena, resultadosScreen, roubosScreen, tabelaScreen, timesCenas, triosScreen, ultimaChamadaScreen } from "./bluelock-screens";
+import { pausa } from "./pausa";
 import { CHAMADA_EVENTOS, chamadaEventos, type Cargos } from "./cargos";
 import { noticeCard, ts } from "./event-screens";
 import { canalDeEventos } from "./events";
@@ -103,6 +104,7 @@ export function setupBlueLock(repo: Repo, client: Client, cargos?: Pick<Cargos, 
 
   /** Regionais terminou: abre a próxima edição (ou espera a atual acabar). */
   async function convite() {
+    if (pausa.eventosNovos) return;
     // só vale para Regionais que terminarem depois da estreia do Blue Lock (testes antigos não abrem edição)
     if (!repo.getSetting(BASE)) repo.setSetting(BASE, String(Math.max(0, ...repo.events.awaitingInvite().map((ev) => ev.id))));
     const evs = repo.events.awaitingInvite().filter((ev) => ev.id > Number(repo.getSetting(BASE)));
