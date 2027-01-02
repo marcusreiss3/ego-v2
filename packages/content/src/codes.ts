@@ -62,6 +62,18 @@ export const CODES: RedeemCode[] = [
     startsAt: Date.parse('2026-12-25T00:00:00-03:00'),
     ownAnnouncement: true,
   },
+  {
+    id: '800MEMBROS',
+    label: '800MEMBROS',
+    title: 'Código de 800 Membros',
+    tagline: 'Obrigado por crescer com a gente.',
+    intro: {
+      title: 'Somos 800 membros!',
+      text: 'O servidor chegou a **800 membros**. Obrigado a quem joga, faz RP e chama os amigos.\nE um feliz ano novo, mesmo que atrasado! Que 2027 venha cheio de gols.\n**Em breve o servidor vai receber uma grande update.** Fiquem ligados!\nPara comemorar, tem código novo para todo mundo!',
+    },
+    rewards: { linhagem: 3, flow: 1, traco: 1 },
+    startsAt: Date.parse('2027-01-01T00:00:00-03:00'),
+  },
 ];
 
 const released = (c: RedeemCode, now: number) => (c.startsAt ?? 0) <= now;
